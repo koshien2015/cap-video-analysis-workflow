@@ -129,3 +129,40 @@ def test_設定の誤りは終了コード2(game, tmp_path):
     args = list(game["args"])
     args[args.index("--config") + 1] = str(bad)
     assert cli.main(args) == 2
+
+
+def test_止まった時点で済んでいた区間は書き出されている(tmp_path, video_factory, monkeypatch):
+    many = []
+    for i in range(240):
+        f = stamped(i)
+        if 30 <= i < 60 or 150 <= i < 180:
+            x = 60 + (i % 8) * 15
+            f[100:160, x:x + 30] = 250
+        many.append(f)
+    video = video_factory(many, name="two.mkv")
+    config = tmp_path / "c.json"
+    config.write_text(json.dumps({
+        "activity_roi": [0.1, 0.3, 0.8, 0.5],
+        "activity": {"smooth_sec": 0.1, "pre_sec": 0.3, "post_sec": 0.3, "long_edge": 320},
+        "roles": {"pitcher_roi": [0.0, 0.5, 0.5, 0.5], "batter_roi": [0.5, 0.0, 0.5, 0.55]},
+    }), encoding="utf-8")
+
+    class Crash(FakeBackend):
+        def infer(self, frame):
+            if int(frame[0, 0, 0]) >= 150:
+                raise KeyboardInterrupt
+            return super().infer(frame)
+
+    monkeypatch.setattr(cli, "build_backend", lambda m, r: Crash())
+    out = tmp_path / "ws"
+    args = ["--video", str(video), "--game-id", "g", "--config", str(config), "--out", str(out), "--stage", "pose"]
+    with pytest.raises(KeyboardInterrupt):
+        cli.main(args)
+    assert (out / "pitches" / "pitch-0001" / "verdict.json").exists()
+    assert not (out / "pitches" / "pitch-0002" / "verdict.json").exists()
+
+    backend = FakeBackend()
+    monkeypatch.setattr(cli, "build_backend", lambda m, r: backend)
+    assert cli.main(args) == 0
+    assert min(backend.seen) >= 140
+    assert (out / "pitches" / "pitch-0002" / "verdict.json").exists()

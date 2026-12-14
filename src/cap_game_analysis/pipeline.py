@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import asdict, dataclass
-from typing import Callable
+from typing import Callable, Iterator
 
 import numpy as np
 
@@ -71,30 +71,35 @@ def _pose_key(ws: Workspace, config: GameConfig) -> str:
     return digest([ANALYSIS_VERSION, ws.stage_digest("detect"), config.models, config.roles])
 
 
-def _collect_tracks(info, config, candidates, backend, todo, log) -> dict[int, dict[str, list[PoseSample]]]:
-    """区間ごと・役割ごとに骨格を集める。todo に入っている区間だけ推論する。"""
+def _collect_tracks(info, config, candidates, backend, todo, log) -> Iterator[tuple[int, dict[str, list[PoseSample]]]]:
+    """区間ごと・役割ごとに骨格を集め、区間が終わるたびに返す。todo に入っている区間だけ推論する。"""
     windows = sorted((c.start_frame, c.end_frame, i) for i, c in enumerate(candidates) if i in todo)
-    samples: dict[int, dict[str, list[PoseSample]]] = {i: {r: [] for r in ROLES} for _, _, i in windows}
     tracker, roles = IouTracker(), RoleAssigner(config.roles, info.width, info.height)
-    cursor = 0
+    cursor, current = 0, None
     for index, frame in iter_frames(info, None, config.runtime.ffmpeg_threads):
         while cursor < len(windows) and index >= windows[cursor][1]:
+            if current is not None:
+                yield windows[cursor][2], current
+                current = None
             cursor += 1
         if cursor >= len(windows):
             break
-        start, _end, ci = windows[cursor]
+        start, end, ci = windows[cursor]
         if index < start:
             continue
-        if index == start:
+        if current is None:
             tracker.reset()
             roles.reset()
-            log(f"pose: {pitch_id(ci)}（フレーム {start}〜{windows[cursor][1] - 1}）")
+            current = {r: [] for r in ROLES}
+            log(f"pose: {pitch_id(ci)}（フレーム {start}〜{end - 1}）")
         assigned = roles.assign(tracker.update(index, backend.infer(frame)))
         t = info.time_of(index)
         for role in ROLES:
             hit = assigned.get(role)
-            samples[ci][role].append(PoseSample(index, t, hit.track_id if hit else None, hit.person if hit else None))
-    return samples
+            current[role].append(PoseSample(index, t, hit.track_id if hit else None, hit.person if hit else None))
+    if current is not None and cursor < len(windows):
+        # 動画の最後で終わる区間
+        yield windows[cursor][2], current
 
 
 def run_pose(info, video_id, config, ws, backend_factory: Callable[[], PoseBackend], log: Log) -> StageResult:
@@ -106,10 +111,11 @@ def run_pose(info, video_id, config, ws, backend_factory: Callable[[], PoseBacke
     if not todo and ws.stage_digest("pose") == key:
         return StageResult("pose", True, 0.0, {"pitches": len(candidates)})
     started = time.perf_counter()
-    backend = backend_factory() if todo else None
-    samples = _collect_tracks(info, config, candidates, backend, todo, log) if todo else {}
-    for ci, by_role in samples.items():
-        _write_pitch(ws, ci, by_role, info, video_id, config, backend.describe(), key)
+    if todo:
+        backend = backend_factory()
+        # 区間が終わるたびに書き出す。途中で止まっても、済んだ区間は次の実行で再利用する
+        for ci, by_role in _collect_tracks(info, config, candidates, backend, todo, log):
+            _write_pitch(ws, ci, by_role, info, video_id, config, backend.describe(), key)
     _write_events(ws, candidates, info, video_id, config)
     seconds = time.perf_counter() - started
     ws.mark_stage("pose", key, {"seconds": round(seconds, 2), "processed": len(todo), "reused": len(done)})
