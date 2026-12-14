@@ -185,3 +185,11 @@ def test_判定のしきい値だけ変えたら推論せずに判定をやり�
     assert event["is_pitch"] is False
     stages = {s["stage"]: s["skipped"] for s in read(game["out"] / "reports" / "summary.json")["stages"]}
     assert stages == {"detect": True, "pose": True, "verify": False, "render": False}
+
+
+def test_previewは範囲を重ねた画像だけを作り解析しない(game):
+    assert cli.main(game["args"] + ["--preview"]) == 0
+    image = cv2.imread(str(game["out"] / "reports" / "roi-preview.jpg"))
+    assert image.shape[1] == 1920
+    assert game["backend"].seen == []
+    assert not (game["out"] / "detection").exists()

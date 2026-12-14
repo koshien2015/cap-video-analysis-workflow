@@ -32,3 +32,19 @@ def test_実際の重みで人のいない画像を推論すると空で記録�
     info = backend.describe()
     assert info["inference_threads"] == 1 and info["providers"] == ["CPUExecutionProvider"]
     assert len(info["detector"]["sha256"]) == 16 and info["licence_checked"] is False
+
+
+def test_CUDAの読み込みに失敗してCPUに落ちたらエラーにする(monkeypatch):
+    import onnxruntime as ort
+
+    class FellBack:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def get_providers(self):
+            return ["CPUExecutionProvider"]
+
+    monkeypatch.setattr(ort, "get_available_providers", lambda: ["CUDAExecutionProvider", "CPUExecutionProvider"])
+    monkeypatch.setattr(ort, "InferenceSession", FellBack)
+    with pytest.raises(BackendError, match="CUDA を使えませんでした"):
+        _session("unused.onnx", RuntimeConfig(device="cuda"))

@@ -66,6 +66,9 @@ def _session(model_path: str, runtime: RuntimeConfig):
     if runtime.device.startswith("cuda") and "CUDAExecutionProvider" not in available:
         raise BackendError("device に cuda を指定しましたが、onnxruntime-gpu が入っていないか CUDA が使えません")
     session = ort.InferenceSession(model_path, sess_options=options, providers=providers)
+    # CUDA の読み込みに失敗すると ONNX Runtime は黙って CPU で動くので、実際に使われたかを確かめる
+    if runtime.device.startswith("cuda") and "CUDAExecutionProvider" not in session.get_providers():
+        raise BackendError("CUDA を使えませんでした（CUDA か cuDNN の版が onnxruntime-gpu と合っていない可能性）")
     return session
 
 

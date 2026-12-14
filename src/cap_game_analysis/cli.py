@@ -20,6 +20,7 @@ from .config import ConfigError, load_config
 from .pipeline import run_detect, run_pose, run_render, run_verify
 from .evaluate import TruthError, write_evaluation
 from .labeling import write_labeling_page
+from .preview import write_preview
 from .report import write_review, write_summary
 from .video import VideoError, fingerprint, probe
 from .workspace import Workspace, write_json
@@ -40,6 +41,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--stage", choices=STAGES, default="render", help="ここまで実行する（既定: render）")
     p.add_argument("--render-only-pitches", action="store_true", help="投球と判定した区間だけ重ね描きする")
     p.add_argument("--evaluate", action="store_true", help="reports/truth.csv の正解と比べて精度を出す")
+    p.add_argument("--preview", action="store_true",
+                   help="解析せず、設定した範囲を動画に重ねた画像（reports/roi-preview.jpg）だけを作る")
     return p.parse_args(argv)
 
 
@@ -55,6 +58,9 @@ def main(argv: list[str] | None = None) -> int:
         info = probe(args.video)
         video_id = fingerprint(args.video)
         ws = Workspace(args.out)
+        if args.preview:
+            log(f"範囲の確認用の画像: {write_preview(info, config, ws.reports / 'roi-preview.jpg')}")
+            return 0
         write_json(ws.root / "config.used.json", {"game_id": args.game_id, **config.to_dict()})
         log(f"動画: {info.width}x{info.height} {info.fps:.3f}fps {info.frame_count} フレーム（id {video_id}）")
         if config.roles.pitcher_roi is None or config.roles.batter_roi is None:
