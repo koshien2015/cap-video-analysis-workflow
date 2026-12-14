@@ -106,7 +106,7 @@ def run_pose(info, video_id, config, ws, backend_factory: Callable[[], PoseBacke
     key = _pose_key(ws, config)
     candidates = _candidates(ws)
     done = {i for i in range(len(candidates))
-            if (read_json(ws.pitch_dir(pitch_id(i)) / "verdict.json") or {}).get("digest") == key}
+            if (read_json(ws.pitch_dir(pitch_id(i)) / "pose.done.json") or {}).get("digest") == key}
     todo = set(range(len(candidates))) - done
     if not todo and ws.stage_digest("pose") == key:
         return StageResult("pose", True, 0.0, {"pitches": len(candidates)})
@@ -115,28 +115,44 @@ def run_pose(info, video_id, config, ws, backend_factory: Callable[[], PoseBacke
         backend = backend_factory()
         # 区間が終わるたびに書き出す。途中で止まっても、済んだ区間は次の実行で再利用する
         for ci, by_role in _collect_tracks(info, config, candidates, backend, todo, log):
-            _write_pitch(ws, ci, by_role, info, video_id, config, backend.describe(), key)
-    _write_events(ws, candidates, info, video_id, config)
+            _write_pitch(ws, ci, by_role, info, backend.describe(), key)
     seconds = time.perf_counter() - started
     ws.mark_stage("pose", key, {"seconds": round(seconds, 2), "processed": len(todo), "reused": len(done)})
     log(f"pose: 推論 {len(todo)} 区間・再利用 {len(done)} 区間（{seconds:.1f} 秒）")
     return StageResult("pose", False, seconds, {"processed": len(todo), "reused": len(done)})
 
 
-def _write_pitch(ws, ci, by_role, info, video_id, config, backend_info, key) -> None:
+def _write_pitch(ws, ci, by_role, info, backend_info, key) -> None:
     pid = pitch_id(ci)
     directory = ws.pitch_dir(pid)
-    tracks = {role: PoseTrack(role, tuple(s)) for role, s in by_role.items()}
-    for role, track in tracks.items():
+    for role, samples in by_role.items():
+        track = PoseTrack(role, tuple(samples))
         write_json(directory / f"{role}.pose.json", to_pose_json(track, pid, info.fps, info.path, backend_info))
-    verdict = verify(tracks.get("pitcher"), config.verify)
-    write_json(directory / "verdict.json", {
-        "digest": key,
-        "video_id": video_id,
-        **asdict(verdict),
-        "observed_rate": {role: round(t.observed_rate, 4) for role, t in tracks.items()},
-        "backend": backend_info,
-    })
+    # 完了印は最後に書く（骨格の書き出し中に止まったら、その区間はやり直す）
+    write_json(directory / "pose.done.json", {"digest": key, "backend": backend_info})
+
+
+def run_verify(info: VideoInfo, video_id: str, config: GameConfig, ws: Workspace, log: Log) -> StageResult:
+    """骨格（pose.json）だけを読んで投球かを判定する。推論はしないので、しきい値を変えてもすぐやり直せる。"""
+    key = digest([ANALYSIS_VERSION, ws.stage_digest("pose"), config.verify])
+    if ws.stage_digest("verify") == key:
+        return StageResult("verify", True, 0.0, {})
+    started = time.perf_counter()
+    candidates = _candidates(ws)
+    for i in range(len(candidates)):
+        directory = ws.pitch_dir(pitch_id(i))
+        tracks = {r: from_pose_json(read_json(directory / f"{r}.pose.json")) for r in ROLES}
+        verdict = verify(tracks["pitcher"], config.verify)
+        write_json(directory / "verdict.json", {
+            "video_id": video_id,
+            **asdict(verdict),
+            "observed_rate": {role: round(t.observed_rate, 4) for role, t in tracks.items()},
+        })
+    _write_events(ws, candidates, info, video_id, config)
+    seconds = time.perf_counter() - started
+    ws.mark_stage("verify", key, {"seconds": round(seconds, 2)})
+    log(f"verify: {len(candidates)} 区間を判定（{seconds:.1f} 秒）")
+    return StageResult("verify", False, seconds, {"pitches": len(candidates)})
 
 
 def _write_events(ws: Workspace, candidates: list[Candidate], info: VideoInfo, video_id: str, config: GameConfig) -> None:
@@ -182,7 +198,7 @@ def _write_events(ws: Workspace, candidates: list[Candidate], info: VideoInfo, v
 
 
 def run_render(info: VideoInfo, config: GameConfig, ws: Workspace, log: Log, only_pitches: bool = False) -> StageResult:
-    key = digest([ANALYSIS_VERSION, ws.stage_digest("pose")])
+    key = digest([ANALYSIS_VERSION, ws.stage_digest("verify"), only_pitches])
     if ws.stage_digest("render") == key:
         return StageResult("render", True, 0.0, {})
     started = time.perf_counter()

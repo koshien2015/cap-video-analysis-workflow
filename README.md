@@ -37,7 +37,7 @@ analyze-game --video match.mp4 --game-id 123 \
 
 | 引数 | 内容 |
 |---|---|
-| `--stage detect\|pose\|render` | その工程まで実行する。既定は `render`（全部） |
+| `--stage detect\|pose\|verify\|render` | その工程まで実行する。既定は `render`（全部） |
 | `--device cpu\|cuda\|cuda:0` | 推論の実行先。設定ファイルより優先する |
 | `--inference-threads N`・`--ffmpeg-threads N` | 推論と FFmpeg のスレッド数 |
 | `--render-only-pitches` | 投球と判定した区間だけ重ね描きする |
@@ -73,7 +73,8 @@ analyze-game --video match.mp4 --game-id 123 \
 | 工程 | やること | 出力（作業フォルダの中） |
 |---|---|---|
 | detect | 範囲の中の3フレーム差分で動きの量を測り、普段より大きく続く区間を投球の候補にする。場面の切り替わり（編集の継ぎ目、カメラの切り替え）はまたがない | `detection/candidates.json`、`detection/activity.npy` |
-| pose | 候補の区間だけ、全フレームで人物を検出し、姿勢を推定する。追跡 ID と範囲で投手と打者を決め、投手の手首の最高速度で投球かを判定する | `pitches/pitch-NNNN/{pitcher,batter}.pose.json`、`verdict.json`、`detection/pitch-events.json`、`manifest.json`、`reports/review.csv` |
+| pose | 候補の区間だけ、全フレームで人物を検出し、姿勢を推定する。追跡 ID と範囲で投手と打者を決める。区間が終わるたびに書き出す | `pitches/pitch-NNNN/{pitcher,batter}.pose.json`、`pose.done.json` |
+| verify | pose.json だけを読み、投手の手首の最高速度で投球かを判定する。推論しないので、しきい値を変えてもすぐやり直せる | `verdict.json`、`detection/pitch-events.json`、`manifest.json`、`reports/review.csv` |
 | render | 骨格、追跡 ID、フレーム番号、時刻、判定、リリースの候補を元の映像に重ねる | `pitches/pitch-NNNN/overlay.mp4` |
 
 - フレーム番号は、動画を先頭から順にデコードした順（0始まり）で決める。時刻はパケットの PTS から取る。区間、pose.json、重ね描きは同じ番号を指す。
@@ -86,6 +87,8 @@ analyze-game --video match.mp4 --game-id 123 \
 ## 分かっている限界
 
 - **投球かどうかの判定**: 投手の手首の速さだけで見る。牽制や返球の捕球と区別できない場合がある。しきい値の近くは要確認にする。
+  - 速さは、手首の位置に3フレームの中央値をかけてから出し、続く3つの速さの中央値の最大を取る。点が1フレームだけ飛ぶ誤りを拾わないため。
+  - しきい値（既定 6 S/秒）は仮の値。手元の動画では、構えている間の速さと投球の最高速度が一部重なった。
 - **動きの量の基準**: 動きの量のしきい値は、動画全体の中央値が基準。範囲の中が半分以上の時間で動いている映像では、候補が出ない。
 - **役割の割り当て**: 範囲と枠の大きさで決めるので、打者の範囲に審判や捕手が重なると取り違えることがある。
 - **重み**: 既定の重み（`body7`、`humanart`）の学習データの利用条件は、まだ確認していない。外部提供の前に確認する。

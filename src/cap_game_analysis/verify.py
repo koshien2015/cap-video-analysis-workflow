@@ -14,6 +14,7 @@ from .config import VerifyConfig
 from .posetrack import PoseTrack, joint, torso_length
 
 MIN_SCORE = 0.3
+WRIST_SCORE = 0.5
 
 
 @dataclass(frozen=True)
@@ -29,23 +30,48 @@ class Verdict:
     observed_rate: float
 
 
+def _filtered_positions(track: PoseTrack, name: str) -> list[tuple[int, float, np.ndarray] | None]:
+    """手首の位置に3フレームの中央値をかける。1フレームだけ飛んで戻る点を消す。"""
+    raw = [(s.frame_index, s.timestamp, joint(s.person, name, WRIST_SCORE)) for s in track.samples]
+    result: list[tuple[int, float, np.ndarray] | None] = [None] * len(raw)
+    for k in range(1, len(raw) - 1):
+        trio = raw[k - 1:k + 2]
+        if any(p is None for _, _, p in trio) or trio[2][0] - trio[0][0] != 2:
+            continue
+        result[k] = (raw[k][0], raw[k][1], np.median(np.stack([p for _, _, p in trio]), axis=0))
+    return result
+
+
+def wrist_speeds(track: PoseTrack, name: str, scale: float) -> list[tuple[int, float] | None]:
+    """隣り合うフレームの手首の速さ（S/秒）。どちらかが欠けたり番号が飛んだりしたら None。"""
+    positions = _filtered_positions(track, name)
+    result: list[tuple[int, float] | None] = []
+    for a, b in zip(positions, positions[1:]):
+        if a is None or b is None or b[0] - a[0] != 1 or b[1] <= a[1]:
+            result.append(None)
+        else:
+            result.append((b[0], float(np.linalg.norm(b[2] - a[2])) / scale / (b[1] - a[1])))
+    return result
+
+
 def peak_wrist_speed(track: PoseTrack) -> tuple[float | None, int | None]:
+    """位置の中央値から出した速さの、連続する3つの中央値の最大。
+
+    1フレームだけ飛んで戻る点は位置の中央値で、飛んだまま戻らない点（左右の取り違えなど）は速さの中央値で消す。
+    """
     scale = torso_length(track.samples, MIN_SCORE)
     if scale is None or scale <= 0:
         return None, None
     best: tuple[float, int] | None = None
-    pairs = zip(track.samples, track.samples[1:])
-    for a, b in pairs:
-        dt = b.timestamp - a.timestamp
-        if dt <= 0 or b.frame_index - a.frame_index != 1:
-            continue
-        for name in ("left_wrist", "right_wrist"):
-            pa, pb = joint(a.person, name, MIN_SCORE), joint(b.person, name, MIN_SCORE)
-            if pa is None or pb is None:
+    for name in ("left_wrist", "right_wrist"):
+        speeds = wrist_speeds(track, name, scale)
+        for k in range(1, len(speeds) - 1):
+            trio = speeds[k - 1:k + 2]
+            if any(v is None for v in trio):
                 continue
-            speed = float(np.linalg.norm(pb - pa)) / scale / dt
-            if best is None or speed > best[0]:
-                best = (speed, b.frame_index)
+            value = float(np.median([v[1] for v in trio]))
+            if best is None or value > best[0]:
+                best = (value, trio[1][0])
     return (best[0], best[1]) if best else (None, None)
 
 

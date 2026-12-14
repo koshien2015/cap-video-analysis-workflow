@@ -116,7 +116,7 @@ def test_再実行では済んだ工程を飛ばし人が書いた正解の欄�
 
 def test_途中で止まった区間だけやり直す(game):
     assert cli.main(game["args"] + ["--stage", "pose"]) == 0
-    (game["out"] / "pitches" / "pitch-0001" / "verdict.json").unlink()
+    (game["out"] / "pitches" / "pitch-0001" / "pose.done.json").unlink()
     (game["out"] / "stages" / "pose.json").unlink()
     before = len(game["backend"].seen)
     assert cli.main(game["args"] + ["--stage", "pose"]) == 0
@@ -158,11 +158,26 @@ def test_止まった時点で済んでいた区間は書き出されている(t
     args = ["--video", str(video), "--game-id", "g", "--config", str(config), "--out", str(out), "--stage", "pose"]
     with pytest.raises(KeyboardInterrupt):
         cli.main(args)
-    assert (out / "pitches" / "pitch-0001" / "verdict.json").exists()
-    assert not (out / "pitches" / "pitch-0002" / "verdict.json").exists()
+    assert (out / "pitches" / "pitch-0001" / "pose.done.json").exists()
+    assert not (out / "pitches" / "pitch-0002" / "pose.done.json").exists()
 
     backend = FakeBackend()
     monkeypatch.setattr(cli, "build_backend", lambda m, r: backend)
     assert cli.main(args) == 0
     assert min(backend.seen) >= 140
-    assert (out / "pitches" / "pitch-0002" / "verdict.json").exists()
+    assert (out / "pitches" / "pitch-0002" / "pose.done.json").exists()
+
+
+def test_判定のしきい値だけ変えたら推論せずに判定をやり直す(game, tmp_path):
+    assert cli.main(game["args"]) == 0
+    seen = len(game["backend"].seen)
+    config_path = game["args"][game["args"].index("--config") + 1]
+    raw = json.loads(open(config_path, encoding="utf-8").read())
+    raw["verify"] = {"min_wrist_speed": 10000.0}
+    open(config_path, "w", encoding="utf-8").write(json.dumps(raw))
+    assert cli.main(game["args"]) == 0
+    assert len(game["backend"].seen) == seen
+    event = read(game["out"] / "detection" / "pitch-events.json")["events"][0]
+    assert event["is_pitch"] is False
+    stages = {s["stage"]: s["skipped"] for s in read(game["out"] / "reports" / "summary.json")["stages"]}
+    assert stages == {"detect": True, "pose": True, "verify": False, "render": False}

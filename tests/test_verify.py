@@ -16,12 +16,22 @@ def track(step_px: float, frames: int = 30, missing=()):
     return PoseTrack("pitcher", tuple(samples))
 
 
-def test_手首の最高速度は胴長毎秒で測りその時刻をリリースの候補にする():
-    samples = [PoseSample(i, i / FPS, 1, person(wrist=(122 + (60 if i >= 10 else 2 * i), 110))) for i in range(20)]
+def test_手首の最高速度は3つ続いた速さの中央値で測りその時刻をリリースの候補にする():
+    # 10〜13 フレームで 1フレームに 30px 動く（S=60px なので 15 S/秒）。それ以外は止まっている
+    def x(i):
+        return 122 + 30 * min(max(i - 9, 0), 4)
+    samples = [PoseSample(i, i / FPS, 1, person(wrist=(x(i), 110))) for i in range(20)]
     speed, frame = peak_wrist_speed(PoseTrack("pitcher", tuple(samples)))
-    # 9→10 フレームで 60 − 18 = 42px 動く
-    assert abs(speed - (42 / 60) * FPS) < 1e-9
-    assert frame == 10
+    assert abs(speed - 30 / 60 * FPS) < 1e-9
+    assert 10 <= frame <= 13
+
+
+def test_1フレームだけ飛んで戻る点も飛んだまま戻らない点も速さに数えない():
+    out_and_back = [PoseSample(i, i / FPS, 1, person(wrist=(400 if i == 10 else 122, 110))) for i in range(20)]
+    step = [PoseSample(i, i / FPS, 1, person(wrist=(400 if i >= 10 else 122, 110))) for i in range(20)]
+    for samples in (out_and_back, step):
+        speed, _ = peak_wrist_speed(PoseTrack("pitcher", tuple(samples)))
+        assert speed < 1e-9
 
 
 def test_速く振れば投球で遅ければ投球ではない():

@@ -2,7 +2,7 @@
 
     analyze-game --video match.mp4 --game-id 123 --config config.json --out analysis-workspace/games/123
     analyze-game --video match.mp4 --game-id 123 --out ... --stage pose     # その工程まで
-    analyze-game --video match.mp4 --game-id 123 --out ... --stage render   # 重ね描きだけ作り直す
+    analyze-game --video match.mp4 --game-id 123 --out ... --stage verify   # 判定のしきい値を変えたとき（推論しない）
 
 入力の動画と設定が同じなら、済んだ工程と区間は再利用する（途中で止めても続きから動く）。
 """
@@ -15,12 +15,12 @@ from pathlib import Path
 
 from .backends import BackendError, build_backend
 from .config import ConfigError, load_config
-from .pipeline import run_detect, run_pose, run_render
+from .pipeline import run_detect, run_pose, run_render, run_verify
 from .report import write_review, write_summary
 from .video import VideoError, fingerprint, probe
 from .workspace import Workspace, write_json
 
-STAGES = ("detect", "pose", "render")
+STAGES = ("detect", "pose", "verify", "render")
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -63,8 +63,10 @@ def main(argv: list[str] | None = None) -> int:
         stages = [run_detect(info, video_id, config, ws, log)]
         if STAGES.index(args.stage) >= 1:
             stages.append(run_pose(info, video_id, config, ws, factory, log))
-            write_review(ws)
         if STAGES.index(args.stage) >= 2:
+            stages.append(run_verify(info, video_id, config, ws, log))
+            write_review(ws)
+        if STAGES.index(args.stage) >= 3:
             stages.append(run_render(info, config, ws, log, args.render_only_pitches))
         backend = backend_holder["b"].describe() if "b" in backend_holder else None
         video = {"path": str(args.video), "id": video_id, "fps": info.fps, "frames": info.frame_count,
