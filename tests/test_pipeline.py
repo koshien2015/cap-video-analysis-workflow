@@ -1,0 +1,131 @@
+"""偽の推論器で detect → pose → render を通す。フレーム番号が工程の間でずれないことも確かめる。"""
+
+import csv
+import json
+
+import numpy as np
+import pytest
+
+from cap_game_analysis import cli
+from cap_game_analysis.video import probe
+from conftest import stamped
+from helpers import person
+
+MOVING = range(50, 80)
+
+
+class FakeBackend:
+    def __init__(self):
+        self.seen = []
+
+    def describe(self):
+        return {"name": "fake"}
+
+    def infer(self, frame):
+        index = int(frame[0, 0, 0])
+        self.seen.append(index)
+        # 投手は 55〜75 フレームで手首を速く振る。打者は動かない
+        wrist = (122 + (40 * (index - 55) if 55 <= index <= 75 else 0), 110)
+        return [person(wrist=wrist), person(dx=150, dy=-90)]
+
+
+def frames():
+    result = []
+    for i in range(150):
+        f = stamped(i)
+        if i in MOVING:
+            x = 60 + (i % 8) * 15
+            f[100:160, x:x + 30] = 250
+        result.append(f)
+    return result
+
+
+@pytest.fixture
+def game(tmp_path, video_factory, monkeypatch):
+    video = video_factory(frames())
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({
+        "activity_roi": [0.1, 0.3, 0.8, 0.5],
+        "activity": {"smooth_sec": 0.1, "pre_sec": 0.3, "post_sec": 0.3, "long_edge": 320},
+        "roles": {"pitcher_roi": [0.0, 0.5, 0.5, 0.5], "batter_roi": [0.5, 0.0, 0.5, 0.55]},
+    }), encoding="utf-8")
+    backend = FakeBackend()
+    calls = []
+
+    def build(models, runtime):
+        calls.append(1)
+        return backend
+
+    monkeypatch.setattr(cli, "build_backend", build)
+    out = tmp_path / "ws"
+    args = ["--video", str(video), "--game-id", "g1", "--config", str(config), "--out", str(out)]
+    return {"args": args, "out": out, "backend": backend, "calls": calls}
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_動画から投球区間と骨格と重ね描きを作る(game):
+    assert cli.main(game["args"]) == 0
+    out = game["out"]
+    events = read(out / "detection" / "pitch-events.json")["events"]
+    assert len(events) == 1
+    event = events[0]
+    assert event["start_frame"] <= 50 < event["end_frame"]
+    assert event["is_pitch"] is True
+    assert 55 <= event["evidence"]["release_frame_candidate"] <= 76
+
+    pitcher = read(out / "pitches" / "pitch-0001" / "pitcher.pose.json")
+    batter = read(out / "pitches" / "pitch-0001" / "batter.pose.json")
+    indices = [f["frame_index"] for f in pitcher["frames"]]
+    # pose.json の番号 = 推論器が受け取ったフレームに書かれた番号 = 区間の番号
+    assert indices == game["backend"].seen
+    assert indices == list(range(event["start_frame"], event["end_frame"]))
+    assert pitcher["meta"]["subject"] == "pitcher" and batter["meta"]["subject"] == "batter"
+    assert batter["frames"][0]["box"][0] == 220
+
+    overlay = probe(out / "pitches" / "pitch-0001" / "overlay.mp4")
+    assert overlay.frame_count == event["end_frame"] - event["start_frame"]
+
+    manifest = read(out / "manifest.json")
+    assert [p["pitch_id"] for p in manifest["pitches"]] == ["pitch-0001"]
+    assert manifest["pitches"][0]["scoresheet"] is None
+    summary = read(out / "reports" / "summary.json")
+    assert summary["pitches"] == 1 and summary["backend"] == {"name": "fake"}
+
+
+def test_再実行では済んだ工程を飛ばし人が書いた正解の欄を残す(game):
+    assert cli.main(game["args"]) == 0
+    review = game["out"] / "reports" / "review.csv"
+    rows = list(csv.DictReader(review.open(encoding="utf-8-sig")))
+    rows[0]["truth_is_pitch"] = "1"
+    with review.open("w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    seen_before = len(game["backend"].seen)
+
+    assert cli.main(game["args"]) == 0
+    summary = read(game["out"] / "reports" / "summary.json")
+    assert all(s["skipped"] for s in summary["stages"])
+    assert len(game["backend"].seen) == seen_before
+    again = list(csv.DictReader(review.open(encoding="utf-8-sig")))
+    assert again[0]["truth_is_pitch"] == "1"
+
+
+def test_途中で止まった区間だけやり直す(game):
+    assert cli.main(game["args"] + ["--stage", "pose"]) == 0
+    (game["out"] / "pitches" / "pitch-0001" / "verdict.json").unlink()
+    (game["out"] / "stages" / "pose.json").unlink()
+    before = len(game["backend"].seen)
+    assert cli.main(game["args"] + ["--stage", "pose"]) == 0
+    assert len(game["backend"].seen) == before * 2
+
+
+def test_設定の誤りは終了コード2(game, tmp_path):
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps({"camera_view": "drone"}), encoding="utf-8")
+    args = list(game["args"])
+    args[args.index("--config") + 1] = str(bad)
+    assert cli.main(args) == 2

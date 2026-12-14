@@ -1,0 +1,133 @@
+"""動画の読み出し。ffmpeg / ffprobe を子プロセスで呼ぶ。
+
+フレーム番号は「先頭から順にデコードした順（0始まり）」で決め、時刻は ffprobe のパケットの PTS を
+小さい順に並べたものから取る。シークは使わない（コーデックによってずれるため）。
+区間・pose.json・重ね描きはすべてこの番号を使う。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterator
+
+import numpy as np
+
+
+class VideoError(RuntimeError):
+    pass
+
+
+def find_tool(name: str) -> str:
+    path = shutil.which(name)
+    if path is None:
+        raise VideoError(f"{name} が見つかりません。FFmpeg を入れて PATH を通してください")
+    return path
+
+
+@dataclass(frozen=True)
+class VideoInfo:
+    path: str
+    width: int
+    height: int
+    fps: float
+    timestamps: tuple[float, ...]
+    """各フレームの時刻（秒）。先頭フレームを 0 とする。"""
+
+    @property
+    def frame_count(self) -> int:
+        return len(self.timestamps)
+
+    def time_of(self, index: int) -> float:
+        if 0 <= index < len(self.timestamps):
+            return self.timestamps[index]
+        return index / self.fps
+
+
+def _rational(text: str) -> float:
+    num, _, den = text.partition("/")
+    return float(num) / float(den or 1) if float(den or 1) else 0.0
+
+
+def probe(path: Path) -> VideoInfo:
+    if not Path(path).is_file():
+        raise VideoError(f"動画が見つかりません: {path}")
+    ffprobe = find_tool("ffprobe")
+    stream = subprocess.run(
+        [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
+         "stream=width,height,avg_frame_rate,r_frame_rate", "-of", "json", str(path)],
+        capture_output=True, text=True, check=False,
+    )
+    if stream.returncode != 0:
+        raise VideoError(f"ffprobe が動画を読めません: {stream.stderr.strip()[:300]}")
+    streams = json.loads(stream.stdout).get("streams", [])
+    if not streams:
+        raise VideoError(f"映像のストリームがありません: {path}")
+    s = streams[0]
+    fps = _rational(s.get("avg_frame_rate", "0/1")) or _rational(s.get("r_frame_rate", "0/1"))
+    packets = subprocess.run(
+        [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
+         "-of", "csv=p=0", str(path)],
+        capture_output=True, text=True, check=False,
+    )
+    pts = sorted(float(v) for v in packets.stdout.split() if v not in ("", "N/A"))
+    if not pts:
+        raise VideoError(f"フレームの時刻を読めません: {path}")
+    if fps <= 0:
+        fps = (len(pts) - 1) / (pts[-1] - pts[0]) if pts[-1] > pts[0] else 30.0
+    timestamps = tuple(round(t - pts[0], 6) for t in pts)
+    return VideoInfo(str(path), int(s["width"]), int(s["height"]), fps, timestamps)
+
+
+def scaled_size(info: VideoInfo, long_edge: int | None) -> tuple[int, int]:
+    if not long_edge or max(info.width, info.height) <= long_edge:
+        return info.width, info.height
+    ratio = long_edge / max(info.width, info.height)
+    # 偶数にそろえる（ffmpeg の scale と一致させる）
+    return int(round(info.width * ratio / 2) * 2), int(round(info.height * ratio / 2) * 2)
+
+
+def iter_frames(
+    info: VideoInfo, long_edge: int | None = None, threads: int = 1, gray: bool = False
+) -> Iterator[tuple[int, np.ndarray]]:
+    """全フレームを順に (番号, 画像) で返す。メモリには1枚ずつしか持たない。"""
+    width, height = scaled_size(info, long_edge)
+    channels = 1 if gray else 3
+    cmd = [find_tool("ffmpeg"), "-v", "error", "-threads", str(threads), "-i", info.path,
+           "-map", "0:v:0", "-fps_mode", "passthrough"]
+    if (width, height) != (info.width, info.height):
+        cmd += ["-vf", f"scale={width}:{height}"]
+    cmd += ["-f", "rawvideo", "-pix_fmt", "gray" if gray else "bgr24", "-"]
+    size = width * height * channels
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        index = 0
+        while True:
+            buf = proc.stdout.read(size) if proc.stdout else b""
+            if len(buf) < size:
+                break
+            shape = (height, width) if gray else (height, width, 3)
+            yield index, np.frombuffer(buf, np.uint8).reshape(shape)
+            index += 1
+    finally:
+        if proc.stdout:
+            proc.stdout.close()
+        proc.terminate()
+        proc.wait()
+
+
+def fingerprint(path: Path, chunk: int = 1 << 20) -> str:
+    """動画の識別子。大きさと、先頭・末尾 1MB のハッシュ。全体を読まずに済む。"""
+    p = Path(path)
+    size = p.stat().st_size
+    h = hashlib.sha256(str(size).encode())
+    with p.open("rb") as f:
+        h.update(f.read(chunk))
+        if size > chunk:
+            f.seek(max(chunk, size - chunk))
+            h.update(f.read(chunk))
+    return h.hexdigest()[:16]

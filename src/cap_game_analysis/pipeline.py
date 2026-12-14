@@ -1,0 +1,228 @@
+"""工程の段取り: detect（投球候補）→ pose（姿勢推定と投球の判定）→ render（重ね描き動画）。
+
+どの工程も動画を先頭から1回だけ順に読む。区間の外のフレームは読み飛ばすだけで推論しない。
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import asdict, dataclass
+from typing import Callable
+
+import numpy as np
+
+from .activity import Candidate, activity_series, find_candidates
+from .backends import PoseBackend
+from .config import GameConfig, digest
+from .posetrack import PoseSample, PoseTrack, from_pose_json, to_pose_json
+from .render import OTHER_COLOR, ROLE_COLORS, VideoSink, draw_header, draw_person
+from .roles import ROLES, IouTracker, RoleAssigner
+from .verify import verify
+from .video import VideoInfo, iter_frames
+from .workspace import Workspace, read_json, write_json
+
+ANALYSIS_VERSION = "game-analysis/0.1"
+Log = Callable[[str], None]
+
+
+@dataclass(frozen=True)
+class StageResult:
+    stage: str
+    skipped: bool
+    seconds: float
+    detail: dict
+
+
+def pitch_id(index: int) -> str:
+    return f"pitch-{index + 1:04d}"
+
+
+def _candidates(ws: Workspace) -> list[Candidate]:
+    data = read_json(ws.detection / "candidates.json")
+    return [Candidate(**c) for c in data["candidates"]]
+
+
+def run_detect(info: VideoInfo, video_id: str, config: GameConfig, ws: Workspace, log: Log) -> StageResult:
+    key = digest([ANALYSIS_VERSION, video_id, config.activity, config.activity_roi])
+    if ws.stage_digest("detect") == key:
+        return StageResult("detect", True, 0.0, {"candidates": len(_candidates(ws))})
+    started = time.perf_counter()
+    long_edge = config.activity.long_edge
+    frames = (f for _, f in iter_frames(info, long_edge, config.runtime.ffmpeg_threads, gray=True))
+    activity, cuts = activity_series(frames, config.activity_roi, config.activity)
+    candidates = find_candidates(activity, info.fps, config.activity, cuts)
+    ws.detection.mkdir(parents=True, exist_ok=True)
+    np.save(ws.detection / "activity.npy", activity)
+    write_json(ws.detection / "candidates.json", {
+        "video_id": video_id,
+        "decoded_frames": int(activity.size),
+        "probed_frames": info.frame_count,
+        "fps": info.fps,
+        "scene_cuts": cuts,
+        "candidates": [asdict(c) for c in candidates],
+    })
+    seconds = time.perf_counter() - started
+    ws.mark_stage("detect", key, {"seconds": round(seconds, 2)})
+    log(f"detect: {activity.size} フレームから候補 {len(candidates)} 件・場面の切り替わり {len(cuts)} か所（{seconds:.1f} 秒）")
+    return StageResult("detect", False, seconds, {"candidates": len(candidates)})
+
+
+def _pose_key(ws: Workspace, config: GameConfig) -> str:
+    return digest([ANALYSIS_VERSION, ws.stage_digest("detect"), config.models, config.roles])
+
+
+def _collect_tracks(info, config, candidates, backend, todo, log) -> dict[int, dict[str, list[PoseSample]]]:
+    """区間ごと・役割ごとに骨格を集める。todo に入っている区間だけ推論する。"""
+    windows = sorted((c.start_frame, c.end_frame, i) for i, c in enumerate(candidates) if i in todo)
+    samples: dict[int, dict[str, list[PoseSample]]] = {i: {r: [] for r in ROLES} for _, _, i in windows}
+    tracker, roles = IouTracker(), RoleAssigner(config.roles, info.width, info.height)
+    cursor = 0
+    for index, frame in iter_frames(info, None, config.runtime.ffmpeg_threads):
+        while cursor < len(windows) and index >= windows[cursor][1]:
+            cursor += 1
+        if cursor >= len(windows):
+            break
+        start, _end, ci = windows[cursor]
+        if index < start:
+            continue
+        if index == start:
+            tracker.reset()
+            roles.reset()
+            log(f"pose: {pitch_id(ci)}（フレーム {start}〜{windows[cursor][1] - 1}）")
+        assigned = roles.assign(tracker.update(index, backend.infer(frame)))
+        t = info.time_of(index)
+        for role in ROLES:
+            hit = assigned.get(role)
+            samples[ci][role].append(PoseSample(index, t, hit.track_id if hit else None, hit.person if hit else None))
+    return samples
+
+
+def run_pose(info, video_id, config, ws, backend_factory: Callable[[], PoseBackend], log: Log) -> StageResult:
+    key = _pose_key(ws, config)
+    candidates = _candidates(ws)
+    done = {i for i in range(len(candidates))
+            if (read_json(ws.pitch_dir(pitch_id(i)) / "verdict.json") or {}).get("digest") == key}
+    todo = set(range(len(candidates))) - done
+    if not todo and ws.stage_digest("pose") == key:
+        return StageResult("pose", True, 0.0, {"pitches": len(candidates)})
+    started = time.perf_counter()
+    backend = backend_factory() if todo else None
+    samples = _collect_tracks(info, config, candidates, backend, todo, log) if todo else {}
+    for ci, by_role in samples.items():
+        _write_pitch(ws, ci, by_role, info, video_id, config, backend.describe(), key)
+    _write_events(ws, candidates, info, video_id, config)
+    seconds = time.perf_counter() - started
+    ws.mark_stage("pose", key, {"seconds": round(seconds, 2), "processed": len(todo), "reused": len(done)})
+    log(f"pose: 推論 {len(todo)} 区間・再利用 {len(done)} 区間（{seconds:.1f} 秒）")
+    return StageResult("pose", False, seconds, {"processed": len(todo), "reused": len(done)})
+
+
+def _write_pitch(ws, ci, by_role, info, video_id, config, backend_info, key) -> None:
+    pid = pitch_id(ci)
+    directory = ws.pitch_dir(pid)
+    tracks = {role: PoseTrack(role, tuple(s)) for role, s in by_role.items()}
+    for role, track in tracks.items():
+        write_json(directory / f"{role}.pose.json", to_pose_json(track, pid, info.fps, info.path, backend_info))
+    verdict = verify(tracks.get("pitcher"), config.verify)
+    write_json(directory / "verdict.json", {
+        "digest": key,
+        "video_id": video_id,
+        **asdict(verdict),
+        "observed_rate": {role: round(t.observed_rate, 4) for role, t in tracks.items()},
+        "backend": backend_info,
+    })
+
+
+def _write_events(ws: Workspace, candidates: list[Candidate], info: VideoInfo, video_id: str, config: GameConfig) -> None:
+    events = []
+    for i, c in enumerate(candidates):
+        verdict = read_json(ws.pitch_dir(pitch_id(i)) / "verdict.json") or {}
+        events.append({
+            "pitch_id": pitch_id(i),
+            "start_frame": c.start_frame,
+            "end_frame": c.end_frame,
+            "start_sec": round(info.time_of(c.start_frame), 3),
+            "end_sec": round(info.time_of(c.end_frame - 1), 3),
+            "onset_frame": c.onset_frame,
+            "is_pitch": verdict.get("is_pitch"),
+            "confidence": verdict.get("confidence"),
+            "needs_review": verdict.get("needs_review", True),
+            "evidence": {
+                "activity_peak": round(c.peak_activity, 1),
+                "activity_threshold": round(c.threshold, 1),
+                "peak_wrist_speed": verdict.get("peak_wrist_speed"),
+                "release_frame_candidate": verdict.get("peak_frame"),
+            },
+            "reasons": verdict.get("reasons", []),
+        })
+    write_json(ws.detection / "pitch-events.json", {"video_id": video_id, "fps": info.fps, "events": events})
+    pitches = [e for e in events if e["is_pitch"]]
+    write_json(ws.root / "manifest.json", {
+        "analysis_version": ANALYSIS_VERSION,
+        "video": {"path": info.path, "id": video_id, "fps": info.fps, "frames": info.frame_count},
+        "camera_view": config.camera_view,
+        "pitches": [{
+            "pitch_id": e["pitch_id"],
+            "start_frame": e["start_frame"],
+            "end_frame": e["end_frame"],
+            "pitcher_pose": f"pitches/{e['pitch_id']}/pitcher.pose.json",
+            "batter_pose": f"pitches/{e['pitch_id']}/batter.pose.json",
+            "release_frame_candidate": e["evidence"]["release_frame_candidate"],
+            "needs_review": e["needs_review"],
+            # スコアブックとの照合（Phase 7）で埋める
+            "scoresheet": None,
+        } for e in pitches],
+    })
+
+
+def run_render(info: VideoInfo, config: GameConfig, ws: Workspace, log: Log, only_pitches: bool = False) -> StageResult:
+    key = digest([ANALYSIS_VERSION, ws.stage_digest("pose")])
+    if ws.stage_digest("render") == key:
+        return StageResult("render", True, 0.0, {})
+    started = time.perf_counter()
+    events = read_json(ws.detection / "pitch-events.json")["events"]
+    targets = [e for e in events if e["is_pitch"] or not only_pitches]
+    windows = sorted((e["start_frame"], e["end_frame"], e) for e in targets)
+    tracks = {
+        e["pitch_id"]: {r: _index(from_pose_json(read_json(ws.pitch_dir(e["pitch_id"]) / f"{r}.pose.json"))) for r in ROLES}
+        for e in targets
+    }
+    cursor, sink = 0, None
+    for index, frame in iter_frames(info, None, config.runtime.ffmpeg_threads):
+        while cursor < len(windows) and index >= windows[cursor][1]:
+            sink.close() if sink else None
+            sink, cursor = None, cursor + 1
+        if cursor >= len(windows):
+            break
+        start, _end, event = windows[cursor]
+        if index < start:
+            continue
+        if sink is None:
+            sink = VideoSink(ws.pitch_dir(event["pitch_id"]) / "overlay.mp4", info.width, info.height, info.fps,
+                             config.runtime.ffmpeg_threads)
+        sink.write(_overlay(frame, index, info, event, tracks[event["pitch_id"]]))
+    if sink:
+        sink.close()
+    seconds = time.perf_counter() - started
+    ws.mark_stage("render", key, {"seconds": round(seconds, 2), "videos": len(targets)})
+    log(f"render: {len(targets)} 本（{seconds:.1f} 秒）")
+    return StageResult("render", False, seconds, {"videos": len(targets)})
+
+
+def _index(track: PoseTrack) -> dict[int, PoseSample]:
+    return {s.frame_index: s for s in track.samples}
+
+
+def _overlay(frame, index, info, event, tracks) -> np.ndarray:
+    image = frame.copy()
+    for role, samples in tracks.items():
+        s = samples.get(index)
+        if s is not None and s.person is not None:
+            draw_person(image, s.person, ROLE_COLORS.get(role, OTHER_COLOR), f"{role} #{s.track_id}")
+    marker = " <release?>" if index == event["evidence"]["release_frame_candidate"] else ""
+    review = " needs review" if event["needs_review"] else ""
+    draw_header(image, [
+        f"{event['pitch_id']}  frame {index}  t={info.time_of(index):.3f}s{marker}",
+        f"pitch={event['is_pitch']} conf={event['confidence']}{review}",
+    ])
+    return image

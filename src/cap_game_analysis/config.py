@@ -1,0 +1,176 @@
+"""試合単位の設定。config.json から読み、既定値を補う。
+
+座標の範囲（ROI）は画面に対する比率 (x, y, w, h) で書く。カメラが同じなら試合をまたいで使い回せる。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import asdict, dataclass, field, fields, replace
+from pathlib import Path
+from typing import Any
+
+Rect = tuple[float, float, float, float]
+
+CAMERA_VIEWS = ("behind_pitcher", "behind_catcher", "side", "front", "other")
+
+
+class ConfigError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class ActivityConfig:
+    """投球候補の粗い検出（フレーム差分）。既定値は仮の値で、実動画で調整する。"""
+
+    long_edge: int = 480
+    diff_threshold: int = 12
+    smooth_sec: float = 0.3
+    threshold_factor: float = 2.0
+    min_activity_px: int = 20
+    merge_gap_sec: float = 1.5
+    pre_sec: float = 1.0
+    post_sec: float = 1.5
+    max_window_sec: float = 6.0
+    cut_mean_diff: float = 35.0
+    """画面全体の平均の差（0〜255）がこれを超えたら場面の切り替わり（編集の継ぎ目・カメラの切り替え）とみなす。"""
+
+
+@dataclass(frozen=True)
+class ModelConfig:
+    """推論に使う重み。URL かローカルのパスを明示する（rtmlib の暗黙の既定に任せない）。
+
+    既定の重みは学習データの利用条件を確認していない。外部提供に使う前に確認すること。
+    """
+
+    detector: str = (
+        "https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/"
+        "yolox_m_8xb8-300e_humanart-c2c7a14a.zip"
+    )
+    detector_input_size: tuple[int, int] = (640, 640)
+    detector_score_threshold: float = 0.5
+    pose: str = (
+        "https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/"
+        "rtmpose-m_simcc-body7_pt-body7_420e-256x192-e48f03d0_20230504.zip"
+    )
+    pose_input_size: tuple[int, int] = (192, 256)
+    licence_checked: bool = False
+
+
+@dataclass(frozen=True)
+class RuntimeConfig:
+    """実行環境。device は cpu か cuda（cuda:0 など）。スレッド数は推論と ffmpeg で別に決める。"""
+
+    device: str = "cpu"
+    inference_threads: int = 2
+    ffmpeg_threads: int = 2
+
+
+@dataclass(frozen=True)
+class RoleConfig:
+    """役割を決める範囲。投手・打者とも、範囲の中で最も大きく写る人を選ぶ。"""
+
+    pitcher_roi: Rect | None = None
+    batter_roi: Rect | None = None
+    min_box_height: float = 0.08
+
+
+@dataclass(frozen=True)
+class VerifyConfig:
+    """投球かどうかの判定。投手の手首の最高速度（胴長 S 毎秒）で見る。仮の値。"""
+
+    min_wrist_speed: float = 6.0
+    min_observed_rate: float = 0.5
+    review_band: float = 0.3
+
+
+@dataclass(frozen=True)
+class GameConfig:
+    camera_view: str = "behind_pitcher"
+    activity_roi: Rect | None = None
+    activity: ActivityConfig = field(default_factory=ActivityConfig)
+    models: ModelConfig = field(default_factory=ModelConfig)
+    runtime: RuntimeConfig = field(default_factory=RuntimeConfig)
+    roles: RoleConfig = field(default_factory=RoleConfig)
+    verify: VerifyConfig = field(default_factory=VerifyConfig)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def _rect(value: Any, name: str) -> Rect | None:
+    if value is None:
+        return None
+    if not (isinstance(value, (list, tuple)) and len(value) == 4 and all(isinstance(v, (int, float)) for v in value)):
+        raise ConfigError(f"{name} は [x, y, w, h] の4つの数で書いてください")
+    x, y, w, h = (float(v) for v in value)
+    if w <= 0 or h <= 0 or x < 0 or y < 0 or x + w > 1.0001 or y + h > 1.0001:
+        raise ConfigError(f"{name} は画面に対する比率（0〜1）で、画面からはみ出さないように書いてください")
+    return (x, y, w, h)
+
+
+def _section(cls: type, raw: Any, name: str):
+    if raw is None:
+        return cls()
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{name} はオブジェクトで書いてください")
+    known = {f.name for f in fields(cls)}
+    unknown = set(raw) - known
+    if unknown:
+        raise ConfigError(f"{name} に知らない項目があります: {', '.join(sorted(unknown))}")
+    values = {k: (tuple(v) if isinstance(v, list) else v) for k, v in raw.items()}
+    for key in ("pitcher_roi", "batter_roi"):
+        if key in values:
+            values[key] = _rect(raw[key], f"{name}.{key}")
+    return cls(**values)
+
+
+def parse_config(raw: dict[str, Any]) -> GameConfig:
+    known = {f.name for f in fields(GameConfig)}
+    unknown = set(raw) - known
+    if unknown:
+        raise ConfigError(f"config.json に知らない項目があります: {', '.join(sorted(unknown))}")
+    camera_view = raw.get("camera_view", "behind_pitcher")
+    if camera_view not in CAMERA_VIEWS:
+        raise ConfigError(f"camera_view は {', '.join(CAMERA_VIEWS)} のどれかです")
+    runtime = _section(RuntimeConfig, raw.get("runtime"), "runtime")
+    if not (runtime.device == "cpu" or runtime.device.startswith("cuda")):
+        raise ConfigError("runtime.device は cpu か cuda（cuda:0 など）です")
+    return GameConfig(
+        camera_view=camera_view,
+        activity_roi=_rect(raw.get("activity_roi"), "activity_roi"),
+        activity=_section(ActivityConfig, raw.get("activity"), "activity"),
+        models=_section(ModelConfig, raw.get("models"), "models"),
+        runtime=runtime,
+        roles=_section(RoleConfig, raw.get("roles"), "roles"),
+        verify=_section(VerifyConfig, raw.get("verify"), "verify"),
+    )
+
+
+def load_config(path: Path | None, overrides: dict[str, Any] | None = None) -> GameConfig:
+    raw: dict[str, Any] = {}
+    if path is not None:
+        try:
+            raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        except FileNotFoundError as exc:
+            raise ConfigError(f"設定ファイルが見つかりません: {path}") from exc
+        except json.JSONDecodeError as exc:
+            raise ConfigError(f"設定ファイルが JSON として読めません: {path}（{exc.msg}）") from exc
+    config = parse_config(raw)
+    if overrides:
+        runtime = replace(config.runtime, **{k: v for k, v in overrides.get("runtime", {}).items() if v is not None})
+        view = overrides.get("camera_view") or config.camera_view
+        config = parse_config({**config.to_dict(), "camera_view": view, "runtime": asdict(runtime)})
+    return config
+
+
+def digest(value: Any) -> str:
+    """設定の一部から、再実行の要否を決めるための短いダイジェストを作る。"""
+    def encode(obj: Any) -> Any:
+        if hasattr(obj, "__dataclass_fields__"):
+            return asdict(obj)
+        return list(obj)
+
+    text = json.dumps(value, sort_keys=True, ensure_ascii=False, default=encode)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]

@@ -1,0 +1,17 @@
+# 試合動画・解析結果・重みはリポジトリに入れない
+analysis-workspace/
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.onnx
+*.pt
+*.zip
+*.pose.json
+models/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+htmlcov/
