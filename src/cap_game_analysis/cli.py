@@ -3,6 +3,7 @@
     analyze-game --video match.mp4 --game-id 123 --config config.json --out analysis-workspace/games/123
     analyze-game --video match.mp4 --game-id 123 --out ... --stage pose     # その工程まで
     analyze-game --video match.mp4 --game-id 123 --out ... --stage verify   # 判定のしきい値を変えたとき（推論しない）
+    analyze-game --video match.mp4 --game-id 123 --out ... --evaluate       # reports/truth.csv と比べる
 
 入力の動画と設定が同じなら、済んだ工程と区間は再利用する（途中で止めても続きから動く）。
 """
@@ -10,12 +11,15 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
 from .backends import BackendError, build_backend
 from .config import ConfigError, load_config
 from .pipeline import run_detect, run_pose, run_render, run_verify
+from .evaluate import TruthError, write_evaluation
+from .labeling import write_labeling_page
 from .report import write_review, write_summary
 from .video import VideoError, fingerprint, probe
 from .workspace import Workspace, write_json
@@ -35,6 +39,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--ffmpeg-threads", type=int)
     p.add_argument("--stage", choices=STAGES, default="render", help="ここまで実行する（既定: render）")
     p.add_argument("--render-only-pitches", action="store_true", help="投球と判定した区間だけ重ね描きする")
+    p.add_argument("--evaluate", action="store_true", help="reports/truth.csv の正解と比べて精度を出す")
     return p.parse_args(argv)
 
 
@@ -66,15 +71,21 @@ def main(argv: list[str] | None = None) -> int:
         if STAGES.index(args.stage) >= 2:
             stages.append(run_verify(info, video_id, config, ws, log))
             write_review(ws)
+            write_labeling_page(ws)
         if STAGES.index(args.stage) >= 3:
             stages.append(run_render(info, config, ws, log, args.render_only_pitches))
         backend = backend_holder["b"].describe() if "b" in backend_holder else None
         video = {"path": str(args.video), "id": video_id, "fps": info.fps, "frames": info.frame_count,
                  "width": info.width, "height": info.height, "game_id": args.game_id}
         summary = write_summary(ws, stages, backend, video)
+        if args.evaluate:
+            path = write_evaluation(ws)
+            result = json.loads(path.read_text(encoding="utf-8"))
+            log("評価: " + "、".join(f"{k}={result[k]}" for k in (
+                "labelled", "precision", "recall_of_verify", "recall_of_detection", "recall_end_to_end", "f1")))
         log(f"完了: {summary}")
         return 0
-    except (ConfigError, VideoError, BackendError) as exc:
+    except (ConfigError, VideoError, BackendError, TruthError) as exc:
         log(f"エラー: {exc}")
         return 2
 

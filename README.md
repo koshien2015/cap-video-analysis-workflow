@@ -82,6 +82,8 @@ analyze-game --video match.mp4 --game-id 123 \
   - 信頼度は 0〜1 に丸め、モデルの元の値は `raw_scores` に残す。
   - `track_id`、`box`、`box_score` は追加の項目で、PR #104 では読まれない。
 - `reports/review.csv` は、人が正解を書き込むための一覧。`truth_is_pitch`、`truth_release_frame`、`memo` の欄は、実行し直しても消えない。
+- `reports/index.html` は正解付けのページ。ブラウザで開き、区間ごとに「投球」「投球ではない」「分からない」を選んで、`CSV を書き出す` で保存した `truth.csv` を `reports/` に置く。選んだ内容はブラウザに残るので、途中でやめても続きから付けられる。
+- `--evaluate` を付けて実行すると、`reports/truth.csv` と比べて適合率、再現率（判定・検出・通し）、F1、リリースのフレームのずれを `reports/evaluation.json` に書く。
 - `reports/summary.json` には、工程ごとの時間、ピークメモリ、推論の実行環境（重みのハッシュ、スレッド数、実行先）を書く。
 
 ## 分かっている限界
