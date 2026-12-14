@@ -9,6 +9,7 @@ import time
 from dataclasses import asdict, dataclass
 from typing import Callable, Iterator
 
+import cv2
 import numpy as np
 
 from .activity import Candidate, activity_series, find_candidates
@@ -209,11 +210,11 @@ def run_render(info: VideoInfo, config: GameConfig, ws: Workspace, log: Log, onl
         e["pitch_id"]: {r: _index(from_pose_json(read_json(ws.pitch_dir(e["pitch_id"]) / f"{r}.pose.json"))) for r in ROLES}
         for e in targets
     }
-    cursor, sink = 0, None
+    cursor, sink, sheet = 0, None, {}
     for index, frame in iter_frames(info, None, config.runtime.ffmpeg_threads):
         while cursor < len(windows) and index >= windows[cursor][1]:
-            sink.close() if sink else None
-            sink, cursor = None, cursor + 1
+            _finish(sink, sheet, ws, windows[cursor][2])
+            sink, sheet, cursor = None, {}, cursor + 1
         if cursor >= len(windows):
             break
         start, _end, event = windows[cursor]
@@ -222,13 +223,36 @@ def run_render(info: VideoInfo, config: GameConfig, ws: Workspace, log: Log, onl
         if sink is None:
             sink = VideoSink(ws.pitch_dir(event["pitch_id"]) / "overlay.mp4", info.width, info.height, info.fps,
                              config.runtime.ffmpeg_threads)
-        sink.write(_overlay(frame, index, info, event, tracks[event["pitch_id"]]))
+        image = _overlay(frame, index, info, event, tracks[event["pitch_id"]])
+        sink.write(image)
+        if index in _sheet_frames(event):
+            sheet[index] = image
     if sink:
-        sink.close()
+        _finish(sink, sheet, ws, windows[cursor][2])
     seconds = time.perf_counter() - started
     ws.mark_stage("render", key, {"seconds": round(seconds, 2), "videos": len(targets)})
     log(f"render: {len(targets)} 本（{seconds:.1f} 秒）")
     return StageResult("render", False, seconds, {"videos": len(targets)})
+
+
+def _sheet_frames(event: dict) -> tuple[int, int, int]:
+    """確認用の3コマ: 動き出し・リリース候補（無ければ区間の中ほど）・区間の終わり近く。"""
+    release = event["evidence"]["release_frame_candidate"]
+    middle = (event["start_frame"] + event["end_frame"]) // 2
+    return (event["onset_frame"], release if release is not None else middle, event["end_frame"] - 2)
+
+
+def _finish(sink: VideoSink | None, sheet: dict[int, np.ndarray], ws: Workspace, event: dict) -> None:
+    """区間の終わりで動画を閉じ、3コマを横に並べた sheet.jpg を書く。人が投球かを見分けるための画像。"""
+    if sink is not None:
+        sink.close()
+    if not sheet:
+        return
+    tiles = []
+    for _, image in sorted(sheet.items()):
+        height, width = image.shape[:2]
+        tiles.append(cv2.resize(image, (640, round(height * 640 / width))))
+    cv2.imwrite(str(ws.pitch_dir(event["pitch_id"]) / "sheet.jpg"), np.hstack(tiles), [cv2.IMWRITE_JPEG_QUALITY, 80])
 
 
 def _index(track: PoseTrack) -> dict[int, PoseSample]:

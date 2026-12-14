@@ -3,6 +3,7 @@
 import csv
 import json
 
+import cv2
 import numpy as np
 import pytest
 
@@ -85,6 +86,8 @@ def test_動画から投球区間と骨格と重ね描きを作る(game):
     assert pitcher["meta"]["subject"] == "pitcher" and batter["meta"]["subject"] == "batter"
     assert batter["frames"][0]["box"][0] == 220
 
+    sheet = cv2.imread(str(out / "pitches" / "pitch-0001" / "sheet.jpg"))
+    assert sheet.shape[1] == 640 * 3
     overlay = probe(out / "pitches" / "pitch-0001" / "overlay.mp4")
     assert overlay.frame_count == event["end_frame"] - event["start_frame"]
 

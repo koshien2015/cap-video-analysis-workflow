@@ -75,7 +75,7 @@ analyze-game --video match.mp4 --game-id 123 \
 | detect | 範囲の中の3フレーム差分で動きの量を測り、普段より大きく続く区間を投球の候補にする。場面の切り替わり（編集の継ぎ目、カメラの切り替え）はまたがない | `detection/candidates.json`、`detection/activity.npy` |
 | pose | 候補の区間だけ、全フレームで人物を検出し、姿勢を推定する。追跡 ID と範囲で投手と打者を決める。区間が終わるたびに書き出す | `pitches/pitch-NNNN/{pitcher,batter}.pose.json`、`pose.done.json` |
 | verify | pose.json だけを読み、投手の手首の最高速度で投球かを判定する。推論しないので、しきい値を変えてもすぐやり直せる | `verdict.json`、`detection/pitch-events.json`、`manifest.json`、`reports/review.csv` |
-| render | 骨格、追跡 ID、フレーム番号、時刻、判定、リリースの候補を元の映像に重ねる | `pitches/pitch-NNNN/overlay.mp4` |
+| render | 骨格、追跡 ID、フレーム番号、時刻、判定、リリースの候補を元の映像に重ねる。区間ごとに、動き出し・リリース候補・区間の終わり近くの3コマを並べた画像も作る（投球かを人が見分けるため） | `pitches/pitch-NNNN/overlay.mp4`、`sheet.jpg` |
 
 - フレーム番号は、動画を先頭から順にデコードした順（0始まり）で決める。時刻はパケットの PTS から取る。区間、pose.json、重ね描きは同じ番号を指す。
 - `*.pose.json` は scoresheet-node（PR #104）の `schema_version: 1` と同じ形。番号と時刻は元の試合動画のもの。
