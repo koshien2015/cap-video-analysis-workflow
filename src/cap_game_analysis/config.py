@@ -78,11 +78,16 @@ class RoleConfig:
 
 @dataclass(frozen=True)
 class VerifyConfig:
-    """投球かどうかの判定。投手の手首の最高速度（胴長 S 毎秒）で見る。仮の値。"""
+    """投球かどうかの判定。足首の上がり（胴長 S）と手首の最高速度（S 毎秒）の両方で見る。
 
-    min_wrist_speed: float = 6.0
+    既定値は C1516（投手後方・97区間）の前半で決め、後半で確かめた値。撮り方が違う映像では確かめ直す。
+    """
+
+    min_ankle_lift: float = 0.8
+    min_wrist_speed: float = 4.5
     min_observed_rate: float = 0.5
-    review_band: float = 0.3
+    review_band: float = 0.1
+    """しきい値から ±10% 以内を要確認にする（C1516 で要確認 22/97 件・誤り 2 件のうち 1 件を含む）"""
 
 
 @dataclass(frozen=True)

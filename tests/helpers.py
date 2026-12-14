@@ -15,9 +15,11 @@ STANDING = {
 
 
 def person(dx: float = 0, dy: float = 0, wrist: tuple[float, float] | None = None, score: float = 0.9,
-           box: tuple[float, float, float, float] | None = None) -> Person:
+           box: tuple[float, float, float, float] | None = None, ankle_lift: float = 0) -> Person:
+    """立った姿勢。胴長 S は 60px。ankle_lift で左足首を上げる（px）。"""
     pts = np.array([STANDING[n] for n in KEYPOINT_NAMES], dtype=np.float64) + [dx, dy]
     if wrist is not None:
         pts[KEYPOINT_NAMES.index("right_wrist")] = wrist
+    pts[KEYPOINT_NAMES.index("left_ankle"), 1] -= ankle_lift
     b = box or (70 + dx, 30 + dy, 130 + dx, 205 + dy)
     return Person(b, 0.95, pts, np.full(17, score))

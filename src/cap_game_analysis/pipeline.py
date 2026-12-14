@@ -174,6 +174,7 @@ def _write_events(ws: Workspace, candidates: list[Candidate], info: VideoInfo, v
                 "activity_peak": round(c.peak_activity, 1),
                 "activity_threshold": round(c.threshold, 1),
                 "peak_wrist_speed": verdict.get("peak_wrist_speed"),
+                "ankle_lift": verdict.get("ankle_lift"),
                 "release_frame_candidate": verdict.get("peak_frame"),
             },
             "reasons": verdict.get("reasons", []),

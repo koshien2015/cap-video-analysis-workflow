@@ -4,13 +4,14 @@ from cap_game_analysis.verify import peak_wrist_speed, verify
 from helpers import person
 
 FPS = 30.0
-CONFIG = VerifyConfig(min_wrist_speed=6.0, min_observed_rate=0.5, review_band=0.3)
+CONFIG = VerifyConfig(min_ankle_lift=0.8, min_wrist_speed=6.0, min_observed_rate=0.5, review_band=0.3)
 
 
-def track(step_px: float, frames: int = 30, missing=()):
-    # 胴長 S は 60px。手首が 1フレームに step_px 動く
+def track(step_px: float, frames: int = 30, missing=(), lift_px: float = 90):
+    # 胴長 S は 60px。手首が 1フレームに step_px 動き、10〜19 フレームで左足首を lift_px 上げる
     samples = [
-        PoseSample(i, i / FPS, 1, None if i in missing else person(wrist=(122 + step_px * i, 110)))
+        PoseSample(i, i / FPS, 1, None if i in missing else person(
+            wrist=(122 + step_px * i, 110), ankle_lift=lift_px if 10 <= i < 20 else 0))
         for i in range(frames)
     ]
     return PoseTrack("pitcher", tuple(samples))
@@ -43,7 +44,19 @@ def test_速く振れば投球で遅ければ投球ではない():
 def test_しきい値の近くは要確認():
     near = verify(track(12.5), CONFIG)
     assert near.needs_review
-    assert "しきい値" in near.reasons[0]
+    assert "手首の最高速度" in near.reasons[0]
+
+
+def test_手首が速くても足を上げなければ投球ではない():
+    result = verify(track(30, lift_px=10), CONFIG)
+    assert not result.is_pitch
+    assert result.ankle_lift == round(10 / 60, 3)
+
+
+def test_足首の上がりは区間の中央値の高さから測る():
+    from cap_game_analysis.verify import ankle_lift
+
+    assert abs(ankle_lift(track(0, lift_px=90)) - 1.5) < 1e-9
 
 
 def test_投手が半分以上写らなければ投球にせず要確認():

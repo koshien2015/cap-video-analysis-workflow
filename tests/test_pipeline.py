@@ -27,7 +27,8 @@ class FakeBackend:
         self.seen.append(index)
         # 投手は 55〜75 フレームで手首を速く振る。打者は動かない
         wrist = (122 + (40 * (index - 55) if 55 <= index <= 75 else 0), 110)
-        return [person(wrist=wrist), person(dx=150, dy=-90)]
+        lift = 90 if 55 <= index <= 65 else 0
+        return [person(wrist=wrist, ankle_lift=lift), person(dx=150, dy=-90)]
 
 
 def frames():
