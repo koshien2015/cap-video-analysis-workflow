@@ -185,7 +185,26 @@ mv ~/Downloads/pitch-results-c1516.csv \
 - 自動の判定は、答えが引きずられないようページに表示しない。
 - 比べた結果は `reports/swing-evaluation.json` に書く。
 
+## キャップの軌道
+
+元の試合動画が要る。学習モデルは使わない。
+
+```bash
+.venv/bin/track-cap --video C1516.MP4 --out analysis-workspace/games/c1516   # 1. 軌道を追い、ページを作る
+open analysis-workspace/games/c1516/reports/cap.html                         # 2. 球ごとに正誤を選び、CSV を書き出す
+mv ~/Downloads/cap-truth-c1516.csv \
+  analysis-workspace/games/c1516/reports/cap-truth.csv                       # 3. CSV を置く
+.venv/bin/track-cap --out analysis-workspace/games/c1516 --evaluate          # 4. 正誤を数える
+```
+
+- 軌道は `pitches/pitch-NNNN/cap.json` に書く。座標は画面上の位置（px）で、実際の距離や球速ではない。
+- `score` と `runner_up`（2番目の候補の点）が近い球は、誤りの可能性が高い。
+
 ## 分かっている限界
+
+- **キャップの軌道**: 開発中に画像で見た範囲では、C1516 と C1517 の62球中45球ほどで正しく追えた。条件も同じ62球を見て決めたので、別の試合では下がる可能性がある。
+  - 打者が振った球と、捕手の白い服の前を通る球で失敗しやすい。C1516 では、ボールの17球はすべて追えたが、ストライクとファウルの12球は3球しか追えなかった。追えた球だけで集計すると、ボールに偏る。
+  - 白っぽいキャップ、固定カメラ、1920x1080 の映像を前提にしている。
 
 - **スイングの判定**: 補助として使い、結果は人の入力を正とする。リリース後に、0.2秒の間で手が胴長の1.1倍以上動いたら「振った」とする。
   - 正解を見る前に決めた0.8倍では、51球中39球が正解だった。主な誤りは、見送った後にバットを下ろす動きをスイングと数えたこと。
