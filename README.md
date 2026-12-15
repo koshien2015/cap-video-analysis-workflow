@@ -27,20 +27,37 @@ uv venv -p 3.12
 uv pip install -e ".[cpu,dev]"
 ```
 
-### Windows（NVIDIA GPU で動かす）
+### Windows（NVIDIA GPU、CUDA 12.8）
 
-まだ Windows では動かしていない。以下は想定の手順。
+PowerShell でリポジトリのルートから実行する。NVIDIA ドライバーと Microsoft Visual C++ 再頒布可能パッケージ（x64）を用意する。CUDA 12.8 と cuDNN 9 に対応する ONNX Runtime GPU 1.26 系を使う。PyPI の通常の GPU パッケージは 1.27 以降で CUDA 13 向けに変わるため、この手順ではバージョン範囲を指定する。[ONNX Runtime の対応表](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html#requirements)
 
 ```powershell
-winget install Gyan.FFmpeg astral-sh.uv
+winget install --id Gyan.FFmpeg --exact
+winget install --id astral-sh.uv --exact
 uv venv -p 3.12
-uv pip install -e ".[cuda,dev]"
-.venv\Scripts\analyze-game --help
 ```
 
-- `onnxruntime-gpu` が求める CUDA と cuDNN を入れておく。版の組み合わせは ONNX Runtime の「CUDA Execution Provider」の説明を見る。
-- `cpu` と `cuda` は同時に入れない。入れ替えるときは、もう一方を `uv pip uninstall` してから入れる。
-- 実行するときは `--device cuda` を付ける。GPU が使えないと、エラーで止まる（黙って CPU に切り替えることはしない）。
+導入済みのツールと `.venv` は再利用できる。CPU 版の `onnxruntime` が入っている場合も、以下で同じ仮想環境を GPU 版に揃える。`[cuda,cudnn]` は ONNX Runtime 側の追加依存で、実行に必要な DLL を仮想環境に入れる。
+
+```powershell
+$python = '.\.venv\Scripts\python.exe'
+uv pip uninstall --python $python onnxruntime
+uv pip install --python $python --reinstall-package onnxruntime-gpu -e ".[cuda,dev]" "onnxruntime-gpu[cuda,cudnn]>=1.26,<1.27"
+```
+
+GPU 解析では、DLL を解析と同じ Python プロセスで読み込む。下の動画名と試合 ID は手元のものに置き換える。
+
+```powershell
+$work = '.\analysis-workspace\games\c1517'
+& $python -c "import onnxruntime as ort; ort.preload_dlls(directory=''); from cap_game_analysis.cli import main; raise SystemExit(main())" `
+  --video '.\C1517.MP4' `
+  --game-id c1517 `
+  --out $work `
+  --config "$work\config.json" `
+  --device cuda:0
+```
+
+CUDA が初期化できるかは姿勢推定まで進めて確認する。`--preview` や `--stage detect` は CPU で動く。以前の解析結果を再利用する場合は、姿勢推定を実行した回の `reports/summary.json` で `backend.providers` に `CUDAExecutionProvider` があることを確認する。
 
 重みは、初回の実行で `~/.cache/rtmlib/hub/checkpoints/` に取得される。
 
