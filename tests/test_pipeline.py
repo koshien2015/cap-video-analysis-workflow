@@ -22,13 +22,15 @@ class FakeBackend:
     def describe(self):
         return {"name": "fake"}
 
-    def infer(self, frame):
+    def infer(self, frame, select=None):
         index = int(frame[0, 0, 0])
         self.seen.append(index)
+        self.selected = select
         # 投手は 55〜75 フレームで手首を速く振る。打者は動かない
         wrist = (122 + (40 * (index - 55) if 55 <= index <= 75 else 0), 110)
         lift = 90 if 55 <= index <= 65 else 0
-        return [person(wrist=wrist, ankle_lift=lift), person(dx=150, dy=-90)]
+        people = [person(wrist=wrist, ankle_lift=lift), person(dx=150, dy=-90), person(dx=100, dy=-150)]
+        return [p for p in people if select is None or select(p.box)]
 
 
 def frames():
@@ -152,10 +154,10 @@ def test_止まった時点で済んでいた区間は書き出されている(t
     }), encoding="utf-8")
 
     class Crash(FakeBackend):
-        def infer(self, frame):
+        def infer(self, frame, select=None):
             if int(frame[0, 0, 0]) >= 150:
                 raise KeyboardInterrupt
-            return super().infer(frame)
+            return super().infer(frame, select)
 
     monkeypatch.setattr(cli, "build_backend", lambda m, r: Crash())
     out = tmp_path / "ws"

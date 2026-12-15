@@ -93,7 +93,7 @@ def _collect_tracks(info, config, candidates, backend, todo, log) -> Iterator[tu
             roles.reset()
             current = {r: [] for r in ROLES}
             log(f"pose: {pitch_id(ci)}（フレーム {start}〜{end - 1}）")
-        assigned = roles.assign(tracker.update(index, backend.infer(frame)))
+        assigned = roles.assign(tracker.update(index, backend.infer(frame, roles.eligible)))
         t = info.time_of(index)
         for role in ROLES:
             hit = assigned.get(role)

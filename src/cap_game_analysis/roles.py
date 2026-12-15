@@ -99,6 +99,16 @@ class RoleAssigner:
     def _roi(self, role: str) -> Rect | None:
         return self.config.pitcher_roi if role == "pitcher" else self.config.batter_roi
 
+    def eligible(self, box: Box) -> bool:
+        """どれかの役割に選ばれうる人か（足元が範囲に入り、十分な大きさに写っている）。
+
+        姿勢推定をこの人たちだけに絞る。役割はこの中からしか選ばないので、絞っても結果は変わらない。
+        """
+        if _height(box) / self.height < self.config.min_box_height:
+            return False
+        return any(roi is not None and _in_roi(box, roi, self.width, self.height)
+                   for roi in (self.config.pitcher_roi, self.config.batter_roi))
+
     def assign(self, tracked: Sequence[TrackedPerson]) -> dict[str, TrackedPerson]:
         """役割ごとに1人を返す。範囲が未指定の役割は割り当てない。"""
         result: dict[str, TrackedPerson] = {}

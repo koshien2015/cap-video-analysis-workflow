@@ -55,3 +55,13 @@ def test_同じ人が範囲に残れば引き継ぎずっと大きい人が来�
 def test_範囲が未指定の役割は割り当てない():
     assigner = RoleAssigner(RoleConfig(), 100, 100)
     assert assigner.assign([tracked(1)]) == {}
+
+
+def test_範囲の外と小さい人は姿勢推定の対象にしない():
+    config = RoleConfig(pitcher_roi=(0.0, 0.5, 0.5, 0.5), batter_roi=(0.5, 0.0, 0.5, 0.6), min_box_height=0.1)
+    assigner = RoleAssigner(config, 1000, 400)
+    assert assigner.eligible((100, 100, 200, 390))
+    assert assigner.eligible((600, 100, 650, 220))
+    assert not assigner.eligible((600, 300, 700, 390))
+    assert not assigner.eligible((300, 360, 320, 380))
+    assert not RoleAssigner(RoleConfig(), 1000, 400).eligible((100, 100, 200, 390))

@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol, Sequence
+from typing import Any, Callable, Protocol, Sequence
 
 import numpy as np
 
@@ -40,7 +40,9 @@ class Person:
 class PoseBackend(Protocol):
     def describe(self) -> dict[str, Any]: ...
 
-    def infer(self, frame: np.ndarray) -> list[Person]: ...
+    def infer(self, frame: np.ndarray, select: Callable[[Box], bool] | None = None) -> list[Person]:
+        """人を検出し、select が True を返した枠の人だけ姿勢を推定する（None なら全員）。"""
+        ...
 
 
 class BackendError(RuntimeError):
@@ -153,8 +155,8 @@ class RtmlibBackend:
         # 人（クラス 0）だけ
         return [(tuple(float(v) for v in d[:4]), float(d[4])) for d in dets if int(d[5]) == 0]
 
-    def infer(self, frame: np.ndarray) -> list[Person]:
-        detections = self._detect(frame)
+    def infer(self, frame: np.ndarray, select: Callable[[Box], bool] | None = None) -> list[Person]:
+        detections = [d for d in self._detect(frame) if select is None or select(d[0])]
         if not detections:
             return []
         keypoints, scores = self._pose(frame, bboxes=[list(box) for box, _ in detections])
