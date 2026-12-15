@@ -13,7 +13,7 @@ import numpy as np
 
 from .posetrack import PoseSample, PoseTrack, joint, torso_length
 
-SWING_VERSION = "swing/0.1"
+SWING_VERSION = "swing/0.2"
 MIN_SCORE = 0.3
 FROM_SEC, UNTIL_SEC = 0.13, 1.0
 """リリースからこの間の動きを見る"""
@@ -24,8 +24,8 @@ SPAN_SEC = 0.2
 MIN_SAMPLES = 20
 STANDING_LEG = 0.8
 """腰から足首までの高さ（胴長 S）。立った打者は1.0以上、しゃがんだ捕手は0.6以下だった（C1516・C1517）"""
-MIN_SWING_MOVE = 0.8
-"""仮の値。正解を付ける前に決めた"""
+MIN_SWING_MOVE = 1.1
+"""C1516・C1517 の正解（51球）で決めた値。0.8 では、見送った後にバットを下ろす動きを拾った"""
 REVIEW_BAND = 0.2
 
 SIDES = ("left", "right")

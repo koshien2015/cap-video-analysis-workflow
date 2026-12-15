@@ -34,7 +34,7 @@ def test_振った球と見送った球を分ける():
 
 
 def test_しきい値の近くは要確認にする():
-    assert judge_swing(batter(0.85), RELEASE).needs_review
+    assert judge_swing(batter(1.15), RELEASE).needs_review
 
 
 def test_リリースより前の動きは数えない():
