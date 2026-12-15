@@ -45,6 +45,22 @@ def read_truth(path: Path) -> Truth:
     return Truth(labels, release, missed, unsure)
 
 
+def read_events(ws: Workspace) -> dict:
+    data = read_json(ws.detection / "pitch-events.json")
+    if data is None:
+        raise TruthError(f"解析の結果がありません: {ws.root}（先に analyze-game を実行してください）")
+    return data
+
+
+def true_pitch_ids(ws: Workspace, events: list[dict]) -> list[str]:
+    """人が投球とした区間。正解がまだ無ければ、判定が投球の区間。"""
+    path = ws.reports / "truth.csv"
+    if path.is_file():
+        labels = read_truth(path).labels
+        return [e["pitch_id"] for e in events if labels.get(e["pitch_id"])]
+    return [e["pitch_id"] for e in events if e["is_pitch"]]
+
+
 def _ratio(a: int, b: int) -> float | None:
     return round(a / b, 4) if b else None
 
@@ -69,7 +85,7 @@ class Evaluation:
 
 
 def evaluate(ws: Workspace, truth: Truth) -> Evaluation:
-    events = {e["pitch_id"]: e for e in read_json(ws.detection / "pitch-events.json")["events"]}
+    events = {e["pitch_id"]: e for e in read_events(ws)["events"]}
     unknown = set(truth.labels) - set(events)
     if unknown:
         raise TruthError(f"候補に無い区間の正解があります: {', '.join(sorted(unknown)[:5])}（別の実行の truth.csv では？）")

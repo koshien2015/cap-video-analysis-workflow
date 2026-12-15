@@ -17,6 +17,7 @@ dev = ["pytest>=8", "pytest-cov>=5"]
 
 [project.scripts]
 analyze-game = "cap_game_analysis.cli:main"
+label-pitches = "cap_game_analysis.pitch_label:main"
 label-release = "cap_game_analysis.release_label:main"
 
 [build-system]

@@ -140,7 +140,7 @@ C1516 と C1517（体育館、投手の後ろから固定カメラ、1920x1080�
 |---|---|---|
 | detect | 範囲の中の3フレーム差分で動きの量を測り、普段より大きく続く区間を投球の候補にする。場面の切り替わり（編集の継ぎ目、カメラの切り替え）はまたがない | `detection/candidates.json`、`detection/activity.npy` |
 | pose | 候補の区間だけ、全フレームで人物を検出し、姿勢を推定する。追跡 ID と範囲で投手と打者を決める。区間が終わるたびに書き出す | `pitches/pitch-NNNN/{pitcher,batter}.pose.json`、`pose.done.json` |
-| verify | pose.json だけを読み、投手の足首の上がりと手首の最高速度で投球かを判定し、リリースの候補を出す。推論しないので、しきい値を変えてもすぐやり直せる | `verdict.json`、`detection/pitch-events.json`、`manifest.json`、`reports/review.csv` |
+| verify | pose.json だけを読み、投手の足首の上がりと手首の最高速度で投球かを判定し、リリースの候補を出す。打者の手の動きから、振ったかも推定する。推論しないので、しきい値を変えてもすぐやり直せる | `verdict.json`、`detection/pitch-events.json`、`manifest.json`、`reports/review.csv` |
 | render | 骨格、追跡 ID、フレーム番号、時刻、判定、リリースの候補を元の映像に重ねる。区間ごとに、動き出し・リリース候補・区間の終わり近くの3コマを並べた画像も作る（投球かを人が見分けるため） | `pitches/pitch-NNNN/overlay.mp4`、`sheet.jpg` |
 
 - フレーム番号は、動画を先頭から順にデコードした順（0始まり）で決める。時刻はパケットの PTS から取る。区間、pose.json、重ね描きは同じ番号を指す。
@@ -168,7 +168,27 @@ mv ~/Downloads/release-truth.csv analysis-workspace/games/c1516/reports/ # 3. CS
 - 正解は「キャップが手を離れた最初のコマ」とする。自動の候補は、答えが引きずられないよう表示しない。
 - 結果は `reports/release-evaluation.json` に書く。`median_signed_error` が負なら、候補は正解より早い。
 
+## 1球ごとの結果の入力と、スイングの判定の評価
+
+`render` まで済んだ作業フォルダがあればよく、元の試合動画は要らない。
+
+```bash
+.venv/bin/label-pitches --out analysis-workspace/games/c1516             # 1. ページを作る
+open analysis-workspace/games/c1516/reports/pitches.html                 # 2. 球ごとに結果を選び、CSV を書き出す
+mv ~/Downloads/pitch-results-c1516.csv \
+  analysis-workspace/games/c1516/reports/pitch-results.csv               # 3. CSV を置く
+.venv/bin/label-pitches --out analysis-workspace/games/c1516 --evaluate  # 4. 判定と比べる
+```
+
+- 結果は、見送りストライク、ボール、空振り、ファウル、打球（アウト）、打球（安打）、死球、打者なし、分からない、から選ぶ。
+- 球種は任意。番号は scoresheet の `lib/constants/breakingBall.ts` と同じ。
+- 自動の判定は、答えが引きずられないようページに表示しない。
+- 比べた結果は `reports/swing-evaluation.json` に書く。
+
 ## 分かっている限界
+
+- **スイングの判定**: リリース後に、0.2秒の間で手が胴長の0.8倍以上動いたら「振った」とする。この値は正解を付ける前に決めた仮の値で、精度はまだ測っていない。途中で止めたスイングや、構え直す動きとは区別できない場合がある。
+- **打者の有無**: 脚の伸び具合で、立った打者としゃがんだ捕手を分ける。打者がいないときに、立っている審判を打者とみなす場合がある。
 
 - **リリースの候補**: 投げる手が後ろから打者の方向へ大きく出て、伸び切ったフレームを候補にする。人が付けた正解と比べると、C1516 は20球すべてが±1フレーム以内、C1517 は20球のうち18球が±1フレーム以内で、最大のずれは2フレーム、1球は投球が区間の端で切れて候補なし。条件もこの2本を見ながら決めたので、別の試合での精度はまだ分からない。左投げの実映像でも試していない。
 - **リリース時の関節の角度**: 30fps の映像では、球ごとの比較に使わない。1フレームずれると肘の角度が15〜57度（中央値）変わり、球ごとのばらつき（標準偏差29〜48度）と区別しにくい。

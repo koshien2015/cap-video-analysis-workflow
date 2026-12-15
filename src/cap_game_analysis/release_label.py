@@ -20,7 +20,7 @@ from statistics import median
 import cv2
 
 from .config import ConfigError, parse_config
-from .evaluate import TruthError, read_truth
+from .evaluate import TruthError, read_events, true_pitch_ids
 from .keyframes import KEYFRAMES_VERSION, Release, find_release, home_direction
 from .posetrack import PoseTrack, from_pose_json
 from .workspace import Workspace, read_json, write_json
@@ -73,22 +73,6 @@ document.getElementById("export").addEventListener("click", () => {{
 paint();
 </script></body></html>
 """
-
-
-def _events(ws: Workspace) -> dict:
-    data = read_json(ws.detection / "pitch-events.json")
-    if data is None:
-        raise TruthError(f"解析の結果がありません: {ws.root}（先に analyze-game を実行してください）")
-    return data
-
-
-def _pitch_ids(ws: Workspace, events: list[dict]) -> list[str]:
-    """人が投球とした区間。正解がまだ無ければ、判定が投球の区間。"""
-    path = ws.reports / "truth.csv"
-    if path.is_file():
-        labels = read_truth(path).labels
-        return [e["pitch_id"] for e in events if labels.get(e["pitch_id"])]
-    return [e["pitch_id"] for e in events if e["is_pitch"]]
 
 
 def _spread(items: list[str], limit: int) -> list[str]:
@@ -154,10 +138,10 @@ def _write_tiles(ws: Workspace, pid: str, track: PoseTrack, event: dict, first: 
 
 
 def write_page(ws: Workspace, limit: int) -> Path:
-    data, direction = _events(ws), _direction(ws)
+    data, direction = read_events(ws), _direction(ws)
     events = {e["pitch_id"]: e for e in data["events"]}
     rows = []
-    for pid in _spread(_pitch_ids(ws, data["events"]), limit):
+    for pid in _spread(true_pitch_ids(ws, data["events"]), limit):
         track = _track(ws, pid)
         first, last = _range(find_release(track, direction), events[pid])
         tiles = "".join(
@@ -184,7 +168,7 @@ def read_release_truth(path: Path) -> dict[str, int]:
 
 def evaluate_release(ws: Workspace) -> Path:
     truth, direction = read_release_truth(ws.reports / "release-truth.csv"), _direction(ws)
-    unknown = set(truth) - {e["pitch_id"] for e in _events(ws)["events"]}
+    unknown = set(truth) - {e["pitch_id"] for e in read_events(ws)["events"]}
     if unknown:
         raise TruthError(f"候補に無い区間の正解があります: {', '.join(sorted(unknown)[:5])}")
     found = {pid: find_release(_track(ws, pid), direction) for pid in truth}

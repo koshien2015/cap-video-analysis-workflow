@@ -19,6 +19,7 @@ from .keyframes import KEYFRAMES_VERSION, find_release, home_direction
 from .posetrack import PoseSample, PoseTrack, from_pose_json, to_pose_json
 from .render import OTHER_COLOR, ROLE_COLORS, VideoSink, draw_header, draw_person
 from .roles import ROLES, IouTracker, RoleAssigner
+from .swing import SWING_VERSION, judge_swing
 from .verify import verify
 from .video import VideoInfo, iter_frames
 from .workspace import Workspace, read_json, write_json
@@ -136,7 +137,7 @@ def _write_pitch(ws, ci, by_role, info, backend_info, key) -> None:
 
 def run_verify(info: VideoInfo, video_id: str, config: GameConfig, ws: Workspace, log: Log) -> StageResult:
     """骨格（pose.json）だけを読んで投球かを判定する。推論はしないので、しきい値を変えてもすぐやり直せる。"""
-    key = digest([ANALYSIS_VERSION, ws.stage_digest("pose"), config.verify, KEYFRAMES_VERSION])
+    key = digest([ANALYSIS_VERSION, ws.stage_digest("pose"), config.verify, KEYFRAMES_VERSION, SWING_VERSION])
     if ws.stage_digest("verify") == key:
         return StageResult("verify", True, 0.0, {})
     started = time.perf_counter()
@@ -145,10 +146,12 @@ def run_verify(info: VideoInfo, video_id: str, config: GameConfig, ws: Workspace
         directory = ws.pitch_dir(pitch_id(i))
         tracks = {r: from_pose_json(read_json(directory / f"{r}.pose.json")) for r in ROLES}
         verdict = verify(tracks["pitcher"], config.verify)
+        release = find_release(tracks["pitcher"], home_direction(config.roles))
         write_json(directory / "verdict.json", {
             "video_id": video_id,
             **asdict(verdict),
-            "release": asdict(find_release(tracks["pitcher"], home_direction(config.roles))),
+            "release": asdict(release),
+            "batter": asdict(judge_swing(tracks["batter"], release.frame)),
             "observed_rate": {role: round(t.observed_rate, 4) for role, t in tracks.items()},
         })
     _write_events(ws, candidates, info, video_id, config)
@@ -182,6 +185,7 @@ def _write_events(ws: Workspace, candidates: list[Candidate], info: VideoInfo, v
                 "release_confidence": release.get("confidence"),
                 "release_missing_reason": release.get("reason"),
                 "throwing_hand_estimate": release.get("throwing_hand"),
+                "batter": verdict.get("batter"),
             },
             "reasons": verdict.get("reasons", []),
         })
