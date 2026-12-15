@@ -26,8 +26,8 @@ class FakeBackend:
         index = int(frame[0, 0, 0])
         self.seen.append(index)
         self.selected = select
-        # 投手は 55〜75 フレームで手首を速く振る。打者は動かない
-        wrist = (122 + (40 * (index - 55) if 55 <= index <= 75 else 0), 110)
+        # 投手は 62〜75 フレームで、肩の高さの手首を打者の方向へ速く振る。打者は動かない
+        wrist = (122 + 40 * (index - 62), 60) if 62 <= index <= 75 else (122, 110)
         lift = 90 if 55 <= index <= 65 else 0
         people = [person(wrist=wrist, ankle_lift=lift), person(dx=150, dy=-90), person(dx=100, dy=-150)]
         return [p for p in people if select is None or select(p.box)]
@@ -78,7 +78,8 @@ def test_動画から投球区間と骨格と重ね描きを作る(game):
     event = events[0]
     assert event["start_frame"] <= 50 < event["end_frame"]
     assert event["is_pitch"] is True
-    assert 55 <= event["evidence"]["release_frame_candidate"] <= 76
+    assert event["evidence"]["release_frame_candidate"] == 75
+    assert event["evidence"]["throwing_hand_estimate"] == "right"
 
     pitcher = read(out / "pitches" / "pitch-0001" / "pitcher.pose.json")
     batter = read(out / "pitches" / "pitch-0001" / "batter.pose.json")

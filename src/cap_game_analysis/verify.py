@@ -26,7 +26,7 @@ class Verdict:
     peak_wrist_speed: float | None
     """胴長 S 毎秒"""
     peak_frame: int | None
-    """手首が最も速かったフレーム（リリースの候補）"""
+    """手首が最も速かったフレーム（リリースとは限らない。リリースは keyframes で求める）"""
     observed_rate: float
     ankle_lift: float | None = None
     """足首が最も上がった高さ（区間の中央値の位置から、胴長 S）"""

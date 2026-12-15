@@ -15,6 +15,7 @@ import numpy as np
 from .activity import Candidate, activity_series, find_candidates
 from .backends import PoseBackend
 from .config import GameConfig, digest
+from .keyframes import KEYFRAMES_VERSION, find_release, home_direction
 from .posetrack import PoseSample, PoseTrack, from_pose_json, to_pose_json
 from .render import OTHER_COLOR, ROLE_COLORS, VideoSink, draw_header, draw_person
 from .roles import ROLES, IouTracker, RoleAssigner
@@ -135,7 +136,7 @@ def _write_pitch(ws, ci, by_role, info, backend_info, key) -> None:
 
 def run_verify(info: VideoInfo, video_id: str, config: GameConfig, ws: Workspace, log: Log) -> StageResult:
     """骨格（pose.json）だけを読んで投球かを判定する。推論はしないので、しきい値を変えてもすぐやり直せる。"""
-    key = digest([ANALYSIS_VERSION, ws.stage_digest("pose"), config.verify])
+    key = digest([ANALYSIS_VERSION, ws.stage_digest("pose"), config.verify, KEYFRAMES_VERSION])
     if ws.stage_digest("verify") == key:
         return StageResult("verify", True, 0.0, {})
     started = time.perf_counter()
@@ -147,6 +148,7 @@ def run_verify(info: VideoInfo, video_id: str, config: GameConfig, ws: Workspace
         write_json(directory / "verdict.json", {
             "video_id": video_id,
             **asdict(verdict),
+            "release": asdict(find_release(tracks["pitcher"], home_direction(config.roles))),
             "observed_rate": {role: round(t.observed_rate, 4) for role, t in tracks.items()},
         })
     _write_events(ws, candidates, info, video_id, config)
@@ -160,6 +162,7 @@ def _write_events(ws: Workspace, candidates: list[Candidate], info: VideoInfo, v
     events = []
     for i, c in enumerate(candidates):
         verdict = read_json(ws.pitch_dir(pitch_id(i)) / "verdict.json") or {}
+        release = verdict.get("release") or {}
         events.append({
             "pitch_id": pitch_id(i),
             "start_frame": c.start_frame,
@@ -175,7 +178,10 @@ def _write_events(ws: Workspace, candidates: list[Candidate], info: VideoInfo, v
                 "activity_threshold": round(c.threshold, 1),
                 "peak_wrist_speed": verdict.get("peak_wrist_speed"),
                 "ankle_lift": verdict.get("ankle_lift"),
-                "release_frame_candidate": verdict.get("peak_frame"),
+                "release_frame_candidate": release.get("frame"),
+                "release_confidence": release.get("confidence"),
+                "release_missing_reason": release.get("reason"),
+                "throwing_hand_estimate": release.get("throwing_hand"),
             },
             "reasons": verdict.get("reasons", []),
         })

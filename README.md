@@ -140,7 +140,7 @@ C1516 と C1517（体育館、投手の後ろから固定カメラ、1920x1080�
 |---|---|---|
 | detect | 範囲の中の3フレーム差分で動きの量を測り、普段より大きく続く区間を投球の候補にする。場面の切り替わり（編集の継ぎ目、カメラの切り替え）はまたがない | `detection/candidates.json`、`detection/activity.npy` |
 | pose | 候補の区間だけ、全フレームで人物を検出し、姿勢を推定する。追跡 ID と範囲で投手と打者を決める。区間が終わるたびに書き出す | `pitches/pitch-NNNN/{pitcher,batter}.pose.json`、`pose.done.json` |
-| verify | pose.json だけを読み、投手の手首の最高速度で投球かを判定する。推論しないので、しきい値を変えてもすぐやり直せる | `verdict.json`、`detection/pitch-events.json`、`manifest.json`、`reports/review.csv` |
+| verify | pose.json だけを読み、投手の足首の上がりと手首の最高速度で投球かを判定し、リリースの候補を出す。推論しないので、しきい値を変えてもすぐやり直せる | `verdict.json`、`detection/pitch-events.json`、`manifest.json`、`reports/review.csv` |
 | render | 骨格、追跡 ID、フレーム番号、時刻、判定、リリースの候補を元の映像に重ねる。区間ごとに、動き出し・リリース候補・区間の終わり近くの3コマを並べた画像も作る（投球かを人が見分けるため） | `pitches/pitch-NNNN/overlay.mp4`、`sheet.jpg` |
 
 - フレーム番号は、動画を先頭から順にデコードした順（0始まり）で決める。時刻はパケットの PTS から取る。区間、pose.json、重ね描きは同じ番号を指す。
@@ -150,9 +150,28 @@ C1516 と C1517（体育館、投手の後ろから固定カメラ、1920x1080�
 - `reports/review.csv` は、人が正解を書き込むための一覧。`truth_is_pitch`、`truth_release_frame`、`memo` の欄は、実行し直しても消えない。
 - `reports/index.html` は正解付けのページ。ブラウザで開き、区間ごとに「投球」「投球ではない」「分からない」を選んで、`CSV を書き出す` で保存した `truth.csv` を `reports/` に置く。選んだ内容はブラウザに残るので、途中でやめても続きから付けられる。
 - `--evaluate` を付けて実行すると、`reports/truth.csv` と比べて適合率、再現率（判定・検出・通し）、F1、リリースのフレームのずれを `reports/evaluation.json` に書く。
+- リリースの候補は `detection/pitch-events.json` の `evidence` に入る。`release_frame_candidate`（フレーム）、`release_confidence`、`release_missing_reason`（出せなかった理由）、`throwing_hand_estimate`（骨格から推定した投げる手）の4つ。
 - `reports/summary.json` には、工程ごとの時間、ピークメモリ、推論の実行環境（重みのハッシュ、スレッド数、実行先）を書く。
 
+## リリースの正解付けと評価
+
+`render` まで済んだ作業フォルダがあればよく、元の試合動画は要らない。
+
+```bash
+.venv/bin/label-release --out analysis-workspace/games/c1516             # 1. ページを作る
+open analysis-workspace/games/c1516/reports/release.html                 # 2. リリースのコマを押し、CSV を書き出す
+mv ~/Downloads/release-truth.csv analysis-workspace/games/c1516/reports/ # 3. CSV を置く
+.venv/bin/label-release --out analysis-workspace/games/c1516 --evaluate  # 4. ずれを出す
+```
+
+- 1本につき20球を、試合の全体から均等に選ぶ。球数は `--limit` で変える。
+- 正解は「キャップが手を離れた最初のコマ」とする。自動の候補は、答えが引きずられないよう表示しない。
+- 結果は `reports/release-evaluation.json` に書く。`median_signed_error` が負なら、候補は正解より早い。
+
 ## 分かっている限界
+
+- **リリースの候補**: 投げる手が後ろから打者の方向へ大きく出て、伸び切ったフレームを候補にする。条件は C1516 と C1517 を見ながら決め、正解とのずれはまだ測っていない。左投げの実映像では試していない。
+- **踏み出し足の着地**: 出さない。投手の後ろからの映像では足が軸足に隠れ、空中の足を着地と取り違えた。
 
 - **投球かどうかの判定**: 投手の足首の上がり（胴長の0.8倍以上）と手首の最高速度（4.5 S/秒以上）の両方を満たせば投球とする。しきい値から±10%以内は要確認にする。
   - 投手の後ろから撮ると投げる腕が体に隠れ、手首だけでは取りこぼす。脚を上げる動きと投げた後の跳ねる動きで足首が大きく上がるので、足首も使う。
@@ -162,7 +181,6 @@ C1516 と C1517（体育館、投手の後ろから固定カメラ、1920x1080�
 - **動きの量の基準**: 動きの量のしきい値は、動画全体の中央値が基準。範囲の中が半分以上の時間で動いている映像では、候補が出ない。
 - **役割の割り当て**: 範囲と枠の大きさで決めるので、打者の範囲に審判や捕手が重なると取り違えることがある。
 - **重み**: 既定の重み（`body7`、`humanart`）の学習データの利用条件は、まだ確認していない。外部提供の前に確認する。
-- **精度の評価**: 実動画の正解データでの評価（適合率、再現率、区間のずれ）は、まだしていない。
 
 ## テスト
 
