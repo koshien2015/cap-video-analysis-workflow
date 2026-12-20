@@ -156,7 +156,7 @@ function chart(list, types, metric) {{
   const svg = el("svg", {{ viewBox: `0 0 ${{width}} ${{height}}`, role: "img", "aria-label": metric.label }});
   for (let i = 0; i <= 4; i++) {{
     const v = lo + (hi - lo) * i / 4;
-    svg.append(el("line", {{ x1: x(v), x2: x(v), y1: 4, y2: height - 22, stroke: "var(--line)" }}), el("text", {{ x: x(v), y: height - 6, "text-anchor": "middle" }}, v.toFixed(1)));
+    svg.append(el("line", {{ x1: x(v), x2: x(v), y1: 4, y2: height - 22, stroke: "var(--line)" }}), el("text", {{ x: x(v), y: height - 6, "text-anchor": "middle" }}, v.toFixed(2)));
   }}
   types.forEach((type, i) => {{
     const own = list.filter(r => typeOf(r) === type && r[metric.key] !== null), mid = i * lane + lane / 2 + 2;
