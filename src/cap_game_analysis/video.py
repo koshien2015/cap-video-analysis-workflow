@@ -60,7 +60,7 @@ def probe(path: Path) -> VideoInfo:
     stream = subprocess.run(
         [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
          "stream=width,height,avg_frame_rate,r_frame_rate", "-of", "json", str(path)],
-        capture_output=True, text=True, check=False,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     )
     if stream.returncode != 0:
         raise VideoError(f"ffprobe が動画を読めません: {stream.stderr.strip()[:300]}")
@@ -72,7 +72,7 @@ def probe(path: Path) -> VideoInfo:
     packets = subprocess.run(
         [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
          "-of", "csv=p=0", str(path)],
-        capture_output=True, text=True, check=False,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     )
     pts = sorted(float(v) for v in packets.stdout.split() if v not in ("", "N/A"))
     if not pts:

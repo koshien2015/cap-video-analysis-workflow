@@ -81,6 +81,7 @@ _X264: bool | None = None
 def _has_x264() -> bool:
     global _X264
     if _X264 is None:
-        out = subprocess.run([find_tool("ffmpeg"), "-hide_banner", "-encoders"], capture_output=True, text=True)
+        out = subprocess.run([find_tool("ffmpeg"), "-hide_banner", "-encoders"], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace")
         _X264 = "libx264" in out.stdout
     return _X264

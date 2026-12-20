@@ -21,6 +21,7 @@ import numpy as np
 
 from .captrack import AFTER, BEFORE, CAPTRACK_VERSION, composite, track_cap
 from .config import ConfigError, parse_config
+from .console import tolerate_unprintable
 from .evaluate import TruthError, read_events, true_pitch_ids
 from .keyframes import find_release, home_direction
 from .posetrack import from_pose_json, joint
@@ -172,6 +173,7 @@ def evaluate(ws: Workspace) -> Path:
 
 
 def main(argv: list[str] | None = None) -> int:
+    tolerate_unprintable()
     p = argparse.ArgumentParser(prog="track-cap", description="キャップの軌道を追い、正誤を確かめるページを作る")
     p.add_argument("--out", required=True, type=Path, help="analyze-game の作業フォルダ")
     p.add_argument("--video", type=Path, help="元の試合動画（--evaluate では不要）")

@@ -20,6 +20,7 @@ from statistics import median
 import cv2
 
 from .config import ConfigError, parse_config
+from .console import tolerate_unprintable
 from .evaluate import TruthError, read_events, true_pitch_ids
 from .keyframes import KEYFRAMES_VERSION, Release, find_release, home_direction
 from .posetrack import PoseTrack, from_pose_json
@@ -192,6 +193,7 @@ def evaluate_release(ws: Workspace) -> Path:
 
 
 def main(argv: list[str] | None = None) -> int:
+    tolerate_unprintable()
     p = argparse.ArgumentParser(prog="label-release", description="リリースの正解付けと評価")
     p.add_argument("--out", required=True, type=Path, help="analyze-game の作業フォルダ")
     p.add_argument("--limit", type=int, default=20, help="正解を付ける球数。全体から均等に選ぶ（既定: 20）")

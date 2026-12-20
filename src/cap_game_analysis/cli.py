@@ -18,7 +18,9 @@ from pathlib import Path
 from .backends import BackendError, build_backend
 from .config import ConfigError, load_config
 from .pipeline import run_detect, run_pose, run_render, run_verify
+from .console import tolerate_unprintable
 from .evaluate import TruthError, write_evaluation
+from .form_report import write_report
 from .labeling import write_labeling_page
 from .preview import write_preview
 from .report import write_review, write_summary
@@ -47,6 +49,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
+    tolerate_unprintable()
     args = parse_args(argv)
     log = lambda message: print(message, file=sys.stderr, flush=True)  # noqa: E731
     try:
@@ -78,6 +81,7 @@ def main(argv: list[str] | None = None) -> int:
             stages.append(run_verify(info, video_id, config, ws, log))
             write_review(ws)
             write_labeling_page(ws)
+            write_report(ws)
         if STAGES.index(args.stage) >= 3:
             stages.append(run_render(info, config, ws, log, args.render_only_pitches))
         backend = backend_holder["b"].describe() if "b" in backend_holder else None

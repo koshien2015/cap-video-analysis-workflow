@@ -12,11 +12,14 @@ dependencies = [
 [project.optional-dependencies]
 # onnxruntime と onnxruntime-gpu は同時に入れられないので分ける
 cpu = ["onnxruntime>=1.18"]
-cuda = ["onnxruntime-gpu>=1.18"]
+# 1.27 以降の PyPI の配布物は CUDA 13 向けなので、CUDA 12 の範囲に留める
+cuda = ["onnxruntime-gpu[cuda,cudnn]>=1.26,<1.27"]
 dev = ["pytest>=8", "pytest-cov>=5"]
 
 [project.scripts]
 analyze-game = "cap_game_analysis.cli:main"
+check-env = "cap_game_analysis.check_env:main"
+form-report = "cap_game_analysis.form_report:main"
 track-cap = "cap_game_analysis.cap_cli:main"
 label-pitches = "cap_game_analysis.pitch_label:main"
 label-release = "cap_game_analysis.release_label:main"

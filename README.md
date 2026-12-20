@@ -27,37 +27,32 @@ uv venv -p 3.12
 uv pip install -e ".[cpu,dev]"
 ```
 
-### Windows（NVIDIA GPU、CUDA 12.8）
+### Windows（NVIDIA GPU）
 
-PowerShell でリポジトリのルートから実行する。NVIDIA ドライバーと Microsoft Visual C++ 再頒布可能パッケージ（x64）を用意する。CUDA 12.8 と cuDNN 9 に対応する ONNX Runtime GPU 1.26 系を使う。PyPI の通常の GPU パッケージは 1.27 以降で CUDA 13 向けに変わるため、この手順ではバージョン範囲を指定する。[ONNX Runtime の対応表](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html#requirements)
-
-```powershell
-winget install --id Gyan.FFmpeg --exact
-winget install --id astral-sh.uv --exact
-uv venv -p 3.12
-```
-
-導入済みのツールと `.venv` は再利用できる。CPU 版の `onnxruntime` が入っている場合も、以下で同じ仮想環境を GPU 版に揃える。`[cuda,cudnn]` は ONNX Runtime 側の追加依存で、実行に必要な DLL を仮想環境に入れる。
+NVIDIA のドライバーを入れておく。CUDA と cuDNN は仮想環境の中に入るので、別に入れなくてよい。リポジトリのルートで、PowerShell から実行する。
 
 ```powershell
-$python = '.\.venv\Scripts\python.exe'
-uv pip uninstall --python $python onnxruntime
-uv pip install --python $python --reinstall-package onnxruntime-gpu -e ".[cuda,dev]" "onnxruntime-gpu[cuda,cudnn]>=1.26,<1.27"
+powershell -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1
 ```
 
-GPU 解析では、DLL を解析と同じ Python プロセスで読み込む。下の動画名と試合 ID は手元のものに置き換える。
+FFmpeg、uv、Python の仮想環境、GPU 版の ONNX Runtime をまとめて入れ、最後に GPU で推論できるかを確かめる。足りないものだけを入れるので、更新を取り込んだ後も同じコマンドを実行する。GPU の無い PC では `-Cpu` を付ける。
+
+| 最後の表示 | 意味 |
+|---|---|
+| `[OK] 推論: CUDAExecutionProvider` | GPU で動く |
+| `[NG] 推論: CUDA を使えませんでした` | ドライバーが古い可能性がある。更新して、もう一度実行する |
+
+解析は次のように動かす。
 
 ```powershell
 $work = '.\analysis-workspace\games\c1517'
-& $python -c "import onnxruntime as ort; ort.preload_dlls(directory=''); from cap_game_analysis.cli import main; raise SystemExit(main())" `
-  --video '.\C1517.MP4' `
-  --game-id c1517 `
-  --out $work `
-  --config "$work\config.json" `
-  --device cuda:0
+.\.venv\Scripts\analyze-game.exe --video .\C1517.MP4 --game-id c1517 `
+  --config "$work\config.json" --out $work --device cuda:0
 ```
 
-CUDA が初期化できるかは姿勢推定まで進めて確認する。`--preview` や `--stage detect` は CPU で動く。以前の解析結果を再利用する場合は、姿勢推定を実行した回の `reports/summary.json` で `backend.providers` に `CUDAExecutionProvider` があることを確認する。
+- 環境だけを確かめ直すときは `.\.venv\Scripts\check-env.exe --device cuda:0` を実行する。
+- パッケージを手で入れ直すと、rtmlib が CPU 版の `onnxruntime` を連れてきて GPU 版を壊すことがある。そのときは、上のスクリプトをもう一度実行する。
+- ONNX Runtime GPU は 1.26 系を使う。1.27 以降の PyPI の配布物は CUDA 13 向けに変わっている（[対応表](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html#requirements)）。
 
 重みは、初回の実行で `~/.cache/rtmlib/hub/checkpoints/` に取得される。
 
@@ -201,6 +196,34 @@ mv ~/Downloads/pitch-results-c1516.csv \
 - 球種は任意。番号は scoresheet の `lib/constants/breakingBall.ts` と同じ。
 - 自動の判定は、答えが引きずられないようページに表示しない。
 - 比べた結果は `reports/swing-evaluation.json` に書く。
+
+## フォームの一覧
+
+投手ごとに、フォームの数値を球種と結果に並べて見る。`analyze-game` の実行時に自動で作る。結果や投手の設定を直した後は、次のコマンドで作り直す。
+
+```bash
+.venv/bin/form-report --out analysis-workspace/games/c1516
+open analysis-workspace/games/c1516/reports/form.html
+```
+
+- 表計算ソフト用の `reports/form.csv` も同時に作る。
+- 球種と結果は、`label-pitches` で入力した `reports/pitch-results.csv` から取る。
+- 投手が複数いる試合では、作業フォルダの `config.json` に、投げ始めの区間を書く。表と裏で入れ替わる場合は、そのたびに1行書く。
+
+```json
+"pitchers": [
+  {"name": "13番", "from_pitch": "pitch-0001"},
+  {"name": "7番", "from_pitch": "pitch-0032"}
+]
+```
+
+| 数値 | 意味（胴の長さを1とする） |
+|---|---|
+| リリース時の手首の高さ | 腰から手首までの高さ |
+| 腰の沈み | リリース前の1秒で腰が下がった量 |
+| 頭の移動（横、上下） | リリース前の1秒で頭が動いた幅 |
+
+計算の方法は scoresheet-node の PR #104 と同じで、62球の248個の値が一致することを確かめた。区間だけが違い、PR #104 は投球後の歩きまで含める。
 
 ## キャップの軌道
 

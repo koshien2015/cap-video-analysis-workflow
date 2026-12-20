@@ -59,6 +59,9 @@ def _providers(device: str) -> list[Any]:
 def _session(model_path: str, runtime: RuntimeConfig):
     import onnxruntime as ort
 
+    if runtime.device.startswith("cuda") and hasattr(ort, "preload_dlls"):
+        # 仮想環境に入れた CUDA と cuDNN の DLL を読む（PC 全体への CUDA の導入を不要にする）
+        ort.preload_dlls(directory="")
     options = ort.SessionOptions()
     options.intra_op_num_threads = runtime.inference_threads
     options.inter_op_num_threads = 1
