@@ -15,11 +15,23 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
 
+import cv2
 import numpy as np
 
 
 class VideoError(RuntimeError):
     pass
+
+
+def write_jpeg(path: Path, image: np.ndarray, quality: int) -> None:
+    """Windows の日本語パスも扱えるよう、ファイル操作は Python に任せる。"""
+    try:
+        ok, encoded = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, quality])
+        if not ok:
+            raise VideoError(f"画像をエンコードできません: {path}")
+        path.write_bytes(encoded.tobytes())
+    except (cv2.error, OSError) as exc:
+        raise VideoError(f"画像を書き出せません: {path}") from exc
 
 
 def find_tool(name: str) -> str:

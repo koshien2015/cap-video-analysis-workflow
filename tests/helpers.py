@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+import cv2
 import numpy as np
 
 from cap_game_analysis.backends import KEYPOINT_NAMES, Person
@@ -23,3 +26,7 @@ def person(dx: float = 0, dy: float = 0, wrist: tuple[float, float] | None = Non
     pts[KEYPOINT_NAMES.index("left_ankle"), 1] -= ankle_lift
     b = box or (70 + dx, 30 + dy, 130 + dx, 205 + dy)
     return Person(b, 0.95, pts, np.full(17, score))
+
+
+def read_image(path: Path) -> np.ndarray:
+    return cv2.imdecode(np.frombuffer(path.read_bytes(), dtype=np.uint8), cv2.IMREAD_COLOR)

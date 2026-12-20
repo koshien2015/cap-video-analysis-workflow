@@ -16,7 +16,6 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-import cv2
 import numpy as np
 
 from .captrack import AFTER, BEFORE, CAPTRACK_VERSION, composite, track_cap
@@ -25,7 +24,7 @@ from .console import tolerate_unprintable
 from .evaluate import TruthError, read_events, true_pitch_ids
 from .keyframes import find_release, home_direction
 from .posetrack import from_pose_json, joint
-from .video import VideoError, fingerprint, iter_frames, probe
+from .video import VideoError, fingerprint, iter_frames, probe, write_jpeg
 from .workspace import Workspace, read_json, write_json
 
 ANSWERS = (("ok", "正しい"), ("partial", "途中まで正しい"), ("wrong", "違う"), ("invisible", "キャップが見えない"))
@@ -108,7 +107,7 @@ def _process(ws: Workspace, window: dict, frames: dict[int, np.ndarray], directi
     top, bottom = int(max(0, y1 - 0.6 * h)), int(min(image.shape[0], y2 + 0.3 * h))
     directory = ws.reports / "cap-tracks"
     directory.mkdir(parents=True, exist_ok=True)
-    cv2.imwrite(str(directory / f"{pid}.jpg"), image[top:bottom, left:right], [cv2.IMWRITE_JPEG_QUALITY, 88])
+    write_jpeg(directory / f"{pid}.jpg", image[top:bottom, left:right], 88)
 
 
 def run(ws: Workspace, video: Path, log) -> Path:

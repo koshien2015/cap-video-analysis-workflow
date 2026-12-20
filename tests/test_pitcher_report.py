@@ -6,9 +6,11 @@ import pytest
 
 from cap_game_analysis.config import ConfigError, parse_config
 from cap_game_analysis.evaluate import TruthError
+from cap_game_analysis.form import FORM_VERSION, METRICS
+from cap_game_analysis.form_report import build_rows
 from cap_game_analysis.pitcher_report import main
 from cap_game_analysis.posetrack import PoseSample, PoseTrack, to_pose_json
-from cap_game_analysis.series import STEPS, measure_series
+from cap_game_analysis.series import SERIES_VERSION, STEPS, measure_series
 from cap_game_analysis.store import build_database
 from cap_game_analysis.workspace import Workspace, write_json
 from helpers import person
@@ -76,6 +78,29 @@ def test_名前が同じでも同じ人と書かなければ分ける(tmp_path):
         _game(tmp_path, name, [{"name": "1番", "from_pitch": "pitch-0001"}], count=2)
     assert main(["--workspace", str(tmp_path)]) == 0
     assert sorted(p.name for p in (tmp_path / "pitchers").iterdir()) == ["g1_1番.html", "g2_1番.html"]
+
+
+def test_骨格を差し替えると一覧とSQLiteが同じ値に更新される(tmp_path):
+    ws = _game(tmp_path, "g1", [{"name": "A", "from_pitch": "pitch-0001"}], count=1)
+    path = tmp_path / "cap.sqlite"
+
+    def recalculate():
+        build_database(tmp_path / "games", path)
+        row = build_rows(ws)[0]
+        db = sqlite3.connect(path)
+        try:
+            values = {k: (v, version) for k, v, version in db.execute(
+                "SELECT metric, value, version FROM metrics WHERE at_sec IS NULL")}
+        finally:
+            db.close()
+        for key, _, _ in METRICS:
+            assert values[key] == (row[key], FORM_VERSION)
+        assert values["glove_peak"][1] == SERIES_VERSION
+        return values["glove_peak"][0]
+
+    before = recalculate()
+    write_json(ws.pitch_dir("pitch-0001") / "pitcher.pose.json", to_pose_json(_track(60), "pitch-0001", 30, "v", {}))
+    assert recalculate() > before
 
 
 def test_失敗したら前のSQLiteを残す(tmp_path):

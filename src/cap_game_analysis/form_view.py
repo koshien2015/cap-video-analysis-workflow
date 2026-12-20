@@ -20,11 +20,12 @@ import numpy as np
 from .backends import KEYPOINT_NAMES, Person
 from .config import ConfigError
 from .console import tolerate_unprintable
-from .evaluate import TruthError, read_events
-from .form_report import build_rows
-from .posetrack import PoseTrack, from_pose_json, joint, torso_length
+from .evaluate import TruthError
+from .pitches import iter_pitches
+from .posetrack import PoseTrack, joint, torso_length
 from .render import EDGES
-from .workspace import Workspace, read_json
+from .video import VideoError, write_jpeg
+from .workspace import Workspace
 
 BEFORE, AFTER = 60, 8
 """リリースの前後に見せるフレーム数"""
@@ -88,29 +89,24 @@ def write_sheet(ws: Workspace, pid: str, track: PoseTrack, start: int, release: 
         raise TruthError(f"{pid} の overlay.mp4 が読めません（analyze-game を render まで実行してください）")
     path = ws.reports / "form-view" / f"{pid}.jpg"
     path.parent.mkdir(parents=True, exist_ok=True)
-    if not cv2.imwrite(str(path), sheet, [cv2.IMWRITE_JPEG_QUALITY, 85]):
-        raise TruthError(f"画像を書き出せません: {path}")
+    write_jpeg(path, sheet, 85)
     return f"form-view/{pid}.jpg"
 
 
 def write_view(ws: Workspace) -> tuple[Path, list[str]]:
     """ページの場所と、リリースか骨格が足りずに載せなかった球を返す。"""
-    data = read_events(ws)
-    starts = {e["pitch_id"]: e["start_frame"] for e in data["events"]}
     rows, skipped, fps = [], [], 30.0
-    for r in build_rows(ws):
-        pid, release = r["pitch_id"], r["release_frame"]
-        pose = read_json(ws.pitch_dir(pid) / "pitcher.pose.json")
-        track = from_pose_json(pose)
+    for pitch in iter_pitches(ws):
+        pid, release, track = pitch.pitch_id, pitch.release.frame, pitch.track
         scale = None if release is None else torso_length([s for s in track.samples if s.frame_index <= release], 0.5)
         frames = normalized_frames(track, release, scale) if scale else []
         if not any(frames):
             skipped.append(pid)
             continue
-        fps = pose["meta"]["fps"]
-        rows.append({"id": pid, "pitcher": r["pitcher"], "type": r["pitch_type"], "outcome": r["outcome"],
-                     "group": r["group"], "hand": r["throwing_hand_estimate"], "frames": frames,
-                     "sheet": write_sheet(ws, pid, track, starts[pid], release, scale)})
+        fps = pitch.fps
+        rows.append({"id": pid, "pitcher": pitch.pitcher, "type": pitch.pitch_type, "outcome": pitch.outcome,
+                     "group": pitch.group, "hand": pitch.release.throwing_hand, "frames": frames,
+                     "sheet": write_sheet(ws, pid, track, pitch.start_frame, release, scale)})
     if not rows:
         raise TruthError("見比べられる投球がありません")
     payload = {"rows": rows, "joints": KEYPOINT_NAMES, "fps": fps, "before": BEFORE, "after": AFTER, "tile": TILE,
@@ -130,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", required=True, type=Path, help="analyze-game の作業フォルダ")
     try:
         path, skipped = write_view(Workspace(p.parse_args(argv).out))
-    except (TruthError, ConfigError) as exc:
+    except (TruthError, ConfigError, VideoError) as exc:
         print(f"エラー: {exc}", file=sys.stderr)
         return 2
     if skipped:

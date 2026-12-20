@@ -21,26 +21,12 @@ from .config import ConfigError, parse_config
 from .console import tolerate_unprintable
 from .evaluate import TruthError, read_events, true_pitch_ids
 from .keyframes import find_release, home_direction
+from .pitches import OUTCOMES, PITCH_TYPES
 from .posetrack import PoseTrack, from_pose_json
 from .swing import SWING_VERSION, judge_swing
 from .workspace import Workspace, read_json, write_json
 
-# (CSV に書く値, 表示, 振ったか)
-OUTCOMES = (
-    ("called_strike", "見送りストライク", False),
-    ("ball", "ボール", False),
-    ("swinging_strike", "空振り", True),
-    ("foul", "ファウル", True),
-    ("in_play_out", "打球（アウト）", True),
-    ("in_play_hit", "打球（安打）", True),
-    ("hit_by_pitch", "死球", False),
-    ("no_batter", "打者なし", None),
-    ("unknown", "分からない", None),
-)
 SWUNG = {key: swung for key, _, swung in OUTCOMES}
-# 番号は scoresheet の lib/constants/breakingBall.ts と同じ
-PITCH_TYPES = ("ストレート", "カーブ", "スライダー", "シンカー", "シュート", "フォーク", "チェンジアップ", "不明", "ライズ",
-               "カットボール", "縦スライダー", "ナックル", "ツーシーム")
 
 _PAGE = """<!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><title>1球ごとの結果: {title}</title>

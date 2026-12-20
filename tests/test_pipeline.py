@@ -3,14 +3,13 @@
 import csv
 import json
 
-import cv2
 import numpy as np
 import pytest
 
 from cap_game_analysis import cli
 from cap_game_analysis.video import probe
 from conftest import stamped
-from helpers import person
+from helpers import person, read_image
 
 MOVING = range(50, 80)
 
@@ -90,7 +89,7 @@ def test_動画から投球区間と骨格と重ね描きを作る(game):
     assert pitcher["meta"]["subject"] == "pitcher" and batter["meta"]["subject"] == "batter"
     assert batter["frames"][0]["box"][0] == 220
 
-    sheet = cv2.imread(str(out / "pitches" / "pitch-0001" / "sheet.jpg"))
+    sheet = read_image(out / "pitches" / "pitch-0001" / "sheet.jpg")
     assert sheet.shape[1] == 640 * 3
     overlay = probe(out / "pitches" / "pitch-0001" / "overlay.mp4")
     assert overlay.frame_count == event["end_frame"] - event["start_frame"]
@@ -192,7 +191,7 @@ def test_判定のしきい値だけ変えたら推論せずに判定をやり�
 
 def test_previewは範囲を重ねた画像だけを作り解析しない(game):
     assert cli.main(game["args"] + ["--preview"]) == 0
-    image = cv2.imread(str(game["out"] / "reports" / "roi-preview.jpg"))
+    image = read_image(game["out"] / "reports" / "roi-preview.jpg")
     assert image.shape[1] == 1920
     assert game["backend"].seen == []
     assert not (game["out"] / "detection").exists()

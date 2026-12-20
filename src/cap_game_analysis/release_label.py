@@ -24,6 +24,7 @@ from .console import tolerate_unprintable
 from .evaluate import TruthError, read_events, true_pitch_ids
 from .keyframes import KEYFRAMES_VERSION, Release, find_release, home_direction
 from .posetrack import PoseTrack, from_pose_json
+from .video import VideoError, write_jpeg
 from .workspace import Workspace, read_json, write_json
 
 BEFORE, AFTER, WITHOUT_CANDIDATE = 14, 10, 40
@@ -129,7 +130,7 @@ def _write_tiles(ws: Workspace, pid: str, track: PoseTrack, event: dict, first: 
             tile = image[y1:y2, x1:x2]
             scale = TILE_HEIGHT * 1.5 / tile.shape[0]
             tile = cv2.resize(tile, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-            cv2.imwrite(str(directory / f"{index}.jpg"), tile, [cv2.IMWRITE_JPEG_QUALITY, 85])
+            write_jpeg(directory / f"{index}.jpg", tile, 85)
             written.append(index)
     finally:
         video.release()
@@ -205,7 +206,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         print(evaluate_release(ws) if args.evaluate else write_page(ws, args.limit))
         return 0
-    except (TruthError, ConfigError) as exc:
+    except (TruthError, ConfigError, VideoError) as exc:
         print(f"エラー: {exc}", file=sys.stderr)
         return 2
 

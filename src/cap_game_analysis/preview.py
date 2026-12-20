@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 
 from .config import GameConfig, Rect
-from .video import VideoError, VideoInfo, find_tool
+from .video import VideoError, VideoInfo, find_tool, write_jpeg
 
 # BGR。動きを見る範囲は緑、投手は橙、打者は水色（重ね描き動画の骨格と同じ色）
 COLORS = {"activity_roi": (0, 200, 0), "pitcher_roi": (0, 140, 255), "batter_roi": (255, 200, 0)}
@@ -65,5 +65,5 @@ def write_preview(info: VideoInfo, config: GameConfig, path: Path) -> Path:
         tiles.append(cv2.resize(image, (960, round(info.height * 960 / info.width))))
     grid = np.vstack([np.hstack(tiles[:2]), np.hstack(tiles[2:])])
     path.parent.mkdir(parents=True, exist_ok=True)
-    cv2.imwrite(str(path), grid, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    write_jpeg(path, grid, 85)
     return path
