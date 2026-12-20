@@ -20,6 +20,7 @@ dev = ["pytest>=8", "pytest-cov>=5"]
 analyze-game = "cap_game_analysis.cli:main"
 check-env = "cap_game_analysis.check_env:main"
 form-report = "cap_game_analysis.form_report:main"
+form-view = "cap_game_analysis.form_view:main"
 track-cap = "cap_game_analysis.cap_cli:main"
 label-pitches = "cap_game_analysis.pitch_label:main"
 label-release = "cap_game_analysis.release_label:main"
