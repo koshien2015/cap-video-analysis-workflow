@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>投手のまとめ: __TITLE__</title>
+<style>
+:root { color-scheme: light; --page: #f5f5f5; --surface: #fff; --text: #191919; --sub: #666; --line: #ddd; --c0: #257de0; --c1: #f47230; --c2: #00a383; --c3: #8a4fd0; --none: #8a8a8a; }
+@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --page: #101010; --surface: #191919; --text: #efefef; --sub: #9c9c9c; --line: #383838; --c0: #338ced; --c1: #e76624; --c2: #00a888; --c3: #a06be0; } }
+* { box-sizing: border-box; }
+body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 1120px; padding: 16px; background: var(--page); color: var(--text); line-height: 1.6; }
+h1 { font-size: 24px; margin: 0; } h2 { font-size: 18px; margin: 40px 0 8px; } h3 { font-size: 14px; margin: 0 0 4px; }
+p { margin: 4px 0; } .sub { color: var(--sub); font-size: 13px; }
+.answers, .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); margin-top: 16px; }
+.card { background: var(--surface); border-radius: 8px; padding: 14px; min-width: 0; } .answers .card { font-size: 15px; } .answers h3 { color: var(--sub); font-weight: 500; }
+.photos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 640px; } canvas { width: 100%; display: block; aspect-ratio: 4 / 5; background: #000; border-radius: 4px; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 12px 0; font-size: 14px; } .bar input { flex: 1; min-width: 160px; max-width: 640px; } select, button { font: inherit; padding: 4px 8px; }
+.key i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; }
+svg { display: block; width: 100%; height: auto; } svg text { fill: var(--sub); font-size: 12px; } a { color: inherit; }
+.scroll { overflow-x: auto; background: var(--surface); border-radius: 8px; margin-top: 12px; } table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; } .n { text-align: right; font-variant-numeric: tabular-nums; }
+#tip { position: fixed; pointer-events: none; display: none; background: var(--text); color: var(--surface); padding: 6px 10px; border-radius: 6px; font-size: 13px; z-index: 2; }
+</style></head><body>
+<h1>__TITLE__</h1><p class="sub" id="counts"></p><div class="bar" id="legend"></div>
+<div class="answers" id="answers"></div>
+<section id="s1"><h2>球種の差は、いつ出るか</h2><div class="bar" id="pairbar"></div>
+<div class="photos" id="photos"></div><p class="sub" id="nophoto" hidden>映像は、form-view を実行すると表示されます。</p>
+<div class="bar"><button id="play">再生</button><input id="time" type="range" aria-label="リリースまでの時間"><span id="now"></span></div>
+<div class="grid" id="lines"></div><p class="sub">細い線が1球、太い線が中央値。塗った範囲は、偶然では説明しにくい差が出始めてからリリースまで。投げ分けに必要な動作も含むので、直すべき点とは限りません。打者から見えるかは、この映像では分かりません。</p></section>
+<section><h2>同じ形で投げられているか</h2><div class="grid" id="dots"></div><p class="sub">点が1球、縦線が中央値、輪で囲んだ点が大きく外れた球。点を押すと動画を開きます。</p>
+<div id="odd"></div><div class="scroll"><table id="t2"></table></div><p class="sub" id="n2">「リリースの誤差」は、リリースを1コマ（30fps で 1/30 秒）ずらしたときに値が変わる大きさ。ばらつきがこれ以下なら、投げ方の違いか測り方の誤差かを区別できません。</p></section>
+<section><h2>投げるうちに形が変わるか</h2><div class="grid" id="order"></div><p class="sub">横軸は投げた順（投球練習も数える）。試合が複数あるときは、縦線で区切ります。</p><div class="scroll"><table id="t3"></table></div>
+<p class="sub" id="n3">差は、前半と後半の中央値の差。球種の違いは除いてあります。確率が 5% 未満のものだけを変化とみなします。</p></section>
+<p class="sub" style="margin-top:32px">長さは胴の長さを 1 とした値。1台のカメラに写った動きなので、比べるのは同じ試合の球だけです。フォームの良し悪しは示していません。</p>
+<div id="tip" role="status"></div>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+const D = JSON.parse(document.getElementById("data").textContent), $ = id => document.getElementById(id), NS = "http://www.w3.org/2000/svg";
+const NONE = "球種未入力", typeOf = p => p.type || NONE, names = [...D.types, ...(D.untyped ? [NONE] : [])];
+const color = t => t === NONE || D.types.indexOf(t) > 3 ? "var(--none)" : `var(--c${D.types.indexOf(t)})`;
+const byKey = Object.fromEntries(D.pitches.map(p => [p.key, p])), games = [...new Set(D.pitches.map(p => p.game))];
+const median = a => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+function node(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
+function el(tag, attrs, text) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text !== undefined) e.textContent = text; return e; }
+const video = p => `../games/${encodeURIComponent(p.game)}/pitches/${p.id}/overlay.mp4`;
+const title = p => `${games.length > 1 ? p.game + " " : ""}${p.id}・${typeOf(p)}・${p.outcome || "結果未入力"}`;
+function table(target, head, rows) { const tr = cells => { const r = node("tr"); r.append(...cells); return r; }; $(target).replaceChildren(tr(head.map((h, i) => node("th", h[0], h[1]))), ...rows.map(r => tr(r.map((c, i) => node("td", c, head[i][1]))))); $(target).parentElement.hidden = !rows.length; }
+function dot(svg, p, x, y, value, ring) {
+  if (ring) svg.append(el("circle", { cx: x, cy: y, r: 9, fill: "none", stroke: "var(--text)", "stroke-width": 1.5 }));
+  svg.append(el("circle", { cx: x, cy: y, r: 4.5, fill: color(typeOf(p)), stroke: "var(--surface)", "stroke-width": 1.5 }));
+  const a = el("a", { href: video(p), target: "_blank", "aria-label": `${title(p)} ${value.toFixed(2)}` }), hit = el("circle", { cx: x, cy: y, r: 10, fill: "transparent" }); a.append(hit); svg.append(a);
+  const show = () => { const t = $("tip"), b = hit.getBoundingClientRect(); t.textContent = `${value.toFixed(2)}　${title(p)}`; t.style.display = "block"; t.style.left = Math.max(8, Math.min(b.left, innerWidth - t.offsetWidth - 8)) + "px"; t.style.top = Math.max(8, b.top - t.offsetHeight - 6) + "px"; };
+  a.addEventListener("pointerenter", show); a.addEventListener("focus", show); for (const n of ["pointerleave", "blur"]) a.addEventListener(n, () => $("tip").style.display = "none");
+}
+function card(label, note, svg) { const c = node("div", undefined, "card"); c.append(node("h3", label)); if (note) c.append(node("p", note, "sub")); c.append(svg); return c; }
+function scale(values) { const lo = Math.min(...values), hi = Math.max(...values), pad = (hi - lo) * 0.08 || 0.1; return [lo - pad, hi + pad]; }
+
+$("counts").textContent = `${games.join("、")}　${D.pitches.length}球（投球練習を除く）`;
+$("legend").append(...names.map(t => { const s = node("span", undefined, "key"), i = node("i"); i.style.background = color(t); s.append(i, `${t} ${t === NONE ? D.untyped : D.counts[t]}球`); return s; }));
+[["球種の差は、いつ出るか", D.q1], ["同じ形で投げられているか", D.q2], ["投げるうちに形が変わるか", D.q3]].forEach(([q, r]) => { const c = node("div", undefined, "card"); c.append(node("h3", q), ...r.answer.map(a => node("p", a))); $("answers").append(c); });
+
+// 1: 球種の差
+let pair = D.q1.pairs[0], step = D.hz, timer = null; const marks = [], images = {};
+function photo(canvas, p) {
+  const c = canvas.getContext("2d"), [w, h] = D.tile, k = D.before - D.hz + step; c.clearRect(0, 0, w, h); if (!p.sheet) return;
+  if (!images[p.key]) { images[p.key] = new Image(); images[p.key].onload = move; images[p.key].src = `../games/${encodeURIComponent(p.game)}/reports/form-view/${p.id}.jpg`; }
+  const im = images[p.key]; if (im.complete && im.naturalWidth) c.drawImage(im, k % D.columns * w, Math.floor(k / D.columns) * h, w, h, 0, 0, w, h);
+}
+const X = i => 36 + i / D.hz * 314;
+function move() {
+  if (!pair) return; $("time").value = step; const s = (D.hz - step) / D.hz; $("now").textContent = s ? `リリースの${s.toFixed(2)}秒前` : "リリース";
+  marks.forEach(m => { m.setAttribute("x1", X(step)); m.setAttribute("x2", X(step)); });
+  [...$("photos").querySelectorAll("canvas")].forEach((c, i) => photo(c, byKey[pair.example[i]]));
+}
+function lines() {
+  marks.length = 0; const own = pair.types.map(t => D.pitches.filter(p => p.type === t));
+  $("photos").replaceChildren(...pair.types.map((t, i) => { const d = node("div"), c = node("canvas"), p = byKey[pair.example[i]]; [c.width, c.height] = D.tile; c.setAttribute("role", "img"); c.setAttribute("aria-label", `${t}の映像`); const h = node("h3", t), a = node("a", `${p.id}（${p.outcome || "結果未入力"}）の動画を開く`, "sub"); h.style.borderTop = `4px solid ${color(t)}`; a.href = video(p); a.target = "_blank"; d.append(h, c, a); return d; }));
+  const has = pair.example.every(k => byKey[k].sheet); $("photos").hidden = !has; $("photos").style.display = has ? "" : "none"; $("nophoto").hidden = has;
+  $("lines").replaceChildren(...D.seriesInfo.map(([key, label, note], n) => {
+    const svg = el("svg", { viewBox: "0 0 360 200", role: "img", "aria-label": label + "の推移" }), all = own.flat().flatMap(p => p.series[key]).filter(v => v !== null), [lo, hi] = scale(all), y = v => 8 + (hi - v) / (hi - lo) * 160, q = pair.series[n];
+    if (q.start !== null) svg.append(el("rect", { x: X(D.hz - q.start * D.hz), y: 8, width: q.start * 314, height: 160, fill: "var(--sub)", opacity: 0.12 }));
+    for (let i = 0; i < 4; i++) { const v = lo + (hi - lo) * i / 3; svg.append(el("line", { x1: 36, x2: 350, y1: y(v), y2: y(v), stroke: "var(--line)" }), el("text", { x: 2, y: y(v) + 4 }, v.toFixed(1))); }
+    [[0, "-1秒", "start"], [D.hz / 2, "-0.5秒", "middle"], [D.hz, "リリース", "end"]].forEach(([i, t, anchor]) => svg.append(el("text", { x: X(i), y: 188, "text-anchor": anchor }, t)));
+    const path = v => { let pen = false; return v.map((q, i) => { if (q === null) { pen = false; return ""; } const s = `${pen ? "L" : "M"}${X(i).toFixed(1)} ${y(q).toFixed(1)}`; pen = true; return s; }).join(""); };
+    own.forEach((ps, i) => ps.forEach(p => svg.append(el("path", { d: path(p.series[key]), fill: "none", stroke: color(pair.types[i]), opacity: 0.25 }))));
+    own.forEach((ps, i) => svg.append(el("path", { d: path(Array.from({ length: D.hz + 1 }, (_, k) => { const v = ps.map(p => p.series[key][k]).filter(q => q !== null); return v.length * 2 >= ps.length ? median(v) : null; })), fill: "none", stroke: color(pair.types[i]), "stroke-width": 3 })));
+    const m = el("line", { y1: 4, y2: 170, stroke: "var(--text)", "stroke-width": 1.5 }); marks.push(m); svg.append(m);
+    const when = v => v >= 1 ? "1秒以上前" : `約${v.toFixed(1)}秒前`;
+    return card(label, q.start === null ? note + "。はっきりした差は無し" : `${note}。差は${when(q.start)}から${q.apart !== null ? `、範囲が重ならなくなるのは${when(q.apart)}` : ""}`, svg);
+  })); move();
+}
+if (pair) {
+  const reset = () => { step = pair.step === null ? D.hz : pair.step; };
+  if (D.q1.pairs.length > 1) { const s = node("select"); s.setAttribute("aria-label", "比べる球種"); D.q1.pairs.forEach((p, i) => s.append(new Option(p.types.join(" と "), i))); s.onchange = () => { pair = D.q1.pairs[s.value]; reset(); lines(); }; $("pairbar").append("比べる球種", s); }
+  const stop = () => { clearInterval(timer); timer = null; $("play").textContent = "再生"; };
+  $("time").max = D.hz; $("time").oninput = () => { stop(); step = +$("time").value; move(); };
+  $("play").onclick = () => { if (timer) return stop(); $("play").textContent = "停止"; timer = setInterval(() => { step = (step + 1) % (D.hz + 1); move(); }, 130); };
+  reset(); lines();
+} else $("s1").hidden = true;
+
+// 2: ばらつき、3: 投げた順
+D.scalars.forEach(([key, label]) => {
+  const ps = D.pitches.filter(p => p.scalar[key] !== null); if (!ps.length) return;
+  const [lo, hi] = scale(ps.map(p => p.scalar[key])), H = names.length * 44 + 28, x = v => 92 + (v - lo) / (hi - lo) * 256;
+  const strip = el("svg", { viewBox: `0 0 360 ${H}`, role: "group", "aria-label": label });
+  for (let i = 0; i < 4; i++) { const v = lo + (hi - lo) * i / 3; strip.append(el("line", { x1: x(v), x2: x(v), y1: 2, y2: H - 22, stroke: "var(--line)" }), el("text", { x: x(v), y: H - 6, "text-anchor": i === 3 ? "end" : "middle" }, v.toFixed(2))); }
+  names.forEach((t, i) => { const own = ps.filter(p => typeOf(p) === t), mid = i * 44 + 24; strip.append(el("text", { x: 0, y: mid + 4 }, t)); if (!own.length) return; const m = x(median(own.map(p => p.scalar[key]))); strip.append(el("line", { x1: m, x2: m, y1: mid - 18, y2: mid + 18, stroke: "var(--text)", "stroke-width": 2 })); own.forEach((p, k) => dot(strip, p, x(p.scalar[key]), mid + (k % 5 - 2) * 6, p.scalar[key], (D.q2.odd[p.key] || []).includes(label))); });
+  $("dots").append(card(label, "", strip));
+  const svg = el("svg", { viewBox: "0 0 360 200", role: "group", "aria-label": label + "と投げた順" }), y = v => 8 + (hi - v) / (hi - lo) * 156, offset = {}; let total = 0;
+  games.forEach(g => { offset[g] = total; total += Math.max(...D.pitches.filter(p => p.game === g).map(p => p.seq)); });
+  const at = p => 40 + (offset[p.game] + p.seq - 0.5) / total * 310;
+  for (let i = 0; i < 4; i++) { const v = lo + (hi - lo) * i / 3; svg.append(el("line", { x1: 40, x2: 350, y1: y(v), y2: y(v), stroke: "var(--line)" }), el("text", { x: 2, y: y(v) + 4 }, v.toFixed(2))); }
+  games.forEach(g => { if (offset[g]) { const gx = 40 + offset[g] / total * 310; svg.append(el("line", { x1: gx, x2: gx, y1: 4, y2: 168, stroke: "var(--sub)" })); } });
+  svg.append(el("text", { x: 40, y: 190 }, "1球目"), el("text", { x: 350, y: 190, "text-anchor": "end" }, games.length > 1 ? "→" : `${total}球目`)); ps.forEach(p => dot(svg, p, at(p), y(p.scalar[key]), p.scalar[key])); $("order").append(card(label, "", svg));
+});
+const odd = Object.entries(D.q2.odd); if (odd.length) { const ul = node("ul"); odd.forEach(([k, why]) => { const li = node("li"), a = node("a", title(byKey[k])); a.href = video(byKey[k]); a.target = "_blank"; li.append(a, `：${why.join("、")}が外れている`); ul.append(li); }); $("odd").append(ul); }
+$("n2").hidden = !D.q2.table.length; $("n3").hidden = !D.q3.table.length;
+const f = v => v === null ? "—" : v.toFixed(2);
+table("t2", [["球種"], ["数値"], ["球数", "n"], ["中央値", "n"], ["ばらつき（標準偏差）", "n"], ["リリースの誤差", "n"]], D.q2.table.map(r => [r.type, r.label, r.count, f(r.median), f(r.spread), f(r.error)]));
+table("t3", [["数値"], ["前半と後半の差", "n"], ["偶然でも出る確率", "n"]], D.q3.table.map(r => [r.label, (r.change > 0 ? "+" : "") + f(r.change), Math.round(r.p * 100) + "%"]));
+</script></body></html>

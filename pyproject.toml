@@ -23,6 +23,7 @@ form-report = "cap_game_analysis.form_report:main"
 form-view = "cap_game_analysis.form_view:main"
 track-cap = "cap_game_analysis.cap_cli:main"
 label-pitches = "cap_game_analysis.pitch_label:main"
+pitcher-report = "cap_game_analysis.pitcher_report:main"
 label-release = "cap_game_analysis.release_label:main"
 
 [build-system]

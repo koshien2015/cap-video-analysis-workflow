@@ -31,7 +31,7 @@ GROUPS = {"ball": "ball", "hit_by_pitch": "ball", "no_batter": "other", "unknown
 """図の色分け。ここに無い結果（見送り・空振り・ファウル・打球）はストライク"""
 
 
-def _config(ws: Workspace) -> GameConfig:
+def game_config(ws: Workspace) -> GameConfig:
     """人が直した config.json を優先し、無ければ解析で使った設定を読む。"""
     path = ws.root / "config.json"
     if path.is_file():
@@ -60,7 +60,7 @@ def pitcher_of(pid: str, spans: tuple[PitcherSpan, ...]) -> str:
 
 
 def build_rows(ws: Workspace) -> list[dict]:
-    config, labels = _config(ws), _labels(ws)
+    config, labels = game_config(ws), _labels(ws)
     direction, events = home_direction(config.roles), read_events(ws)["events"]
     times = {e["pitch_id"]: e["start_sec"] for e in events}
     rows = []

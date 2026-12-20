@@ -9,6 +9,7 @@ import hashlib
 import json
 import re
 from dataclasses import asdict, dataclass, field, fields, replace
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -97,6 +98,16 @@ class PitcherSpan:
 
     name: str
     from_pitch: str
+    person: str = ""
+    """試合をまたいで同じ人を指す名前。空なら、その試合だけの投手として扱う"""
+
+
+@dataclass(frozen=True)
+class GameInfo:
+    """集計に使う試合の情報。解析の結果には影響しない。"""
+
+    played_on: str = ""
+    venue: str = ""
 
 
 @dataclass(frozen=True)
@@ -109,6 +120,7 @@ class GameConfig:
     roles: RoleConfig = field(default_factory=RoleConfig)
     verify: VerifyConfig = field(default_factory=VerifyConfig)
     pitchers: tuple[PitcherSpan, ...] = ()
+    game: GameInfo = field(default_factory=GameInfo)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -146,11 +158,24 @@ def _pitchers(raw: Any) -> tuple[PitcherSpan, ...]:
         raise ConfigError("pitchers は一覧で書いてください")
     spans = []
     for item in raw:
-        if not (isinstance(item, dict) and set(item) == {"name", "from_pitch"} and isinstance(item["name"], str)
+        if not (isinstance(item, dict) and {"name", "from_pitch"} <= set(item) <= {"name", "from_pitch", "person"}
+                and isinstance(item["name"], str) and isinstance(item.get("person", ""), str)
                 and re.fullmatch(r"pitch-\d{4}", str(item["from_pitch"]))):
             raise ConfigError('pitchers は {"name": "投手の名前", "from_pitch": "pitch-0001"} の形で書いてください')
-        spans.append(PitcherSpan(item["name"], item["from_pitch"]))
+        spans.append(PitcherSpan(item["name"], item["from_pitch"], item.get("person", "")))
     return tuple(sorted(spans, key=lambda s: s.from_pitch))
+
+
+def _game(raw: Any) -> GameInfo:
+    info = _section(GameInfo, raw, "game")
+    if not all(isinstance(v, str) for v in asdict(info).values()):
+        raise ConfigError("game の項目は文字で書いてください")
+    if info.played_on:
+        try:
+            date.fromisoformat(info.played_on)
+        except ValueError as exc:
+            raise ConfigError("game.played_on は 2026-12-20 の形で書いてください") from exc
+    return info
 
 
 def parse_config(raw: dict[str, Any]) -> GameConfig:
@@ -173,6 +198,7 @@ def parse_config(raw: dict[str, Any]) -> GameConfig:
         roles=_section(RoleConfig, raw.get("roles"), "roles"),
         verify=_section(VerifyConfig, raw.get("verify"), "verify"),
         pitchers=_pitchers(raw.get("pitchers") or ()),
+        game=_game(raw.get("game")),
     )
 
 
