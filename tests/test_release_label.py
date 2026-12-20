@@ -7,7 +7,7 @@ import pytest
 from cap_game_analysis.posetrack import PoseSample, PoseTrack, to_pose_json
 from cap_game_analysis.release_label import _spread, main
 from cap_game_analysis.workspace import Workspace, write_json
-from helpers import person
+from helpers import person, read_image
 from test_keyframes import RELEASE, throw
 
 START = 1000
@@ -41,7 +41,7 @@ def test_ページのコマの番号は元の動画のフレームと一致す�
     page = (ws.reports / "release.html").read_text(encoding="utf-8")
     assert page.count('class="row"') == 1 and "pitch-0002" not in page
     for k in (RELEASE - 14, RELEASE, RELEASE + 10):
-        tile = cv2.imread(str(ws.reports / "release-tiles" / "pitch-0001" / f"{START + k}.jpg"))
+        tile = read_image(ws.reports / "release-tiles" / "pitch-0001" / f"{START + k}.jpg")
         assert abs(float(tile.mean()) - shade(k)) <= 3
     assert f'data-frame="{START + RELEASE + 11}"' not in page
 

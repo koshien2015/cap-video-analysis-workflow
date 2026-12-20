@@ -17,65 +17,24 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from .config import ConfigError, GameConfig, PitcherSpan, load_config, parse_config
+from .config import ConfigError
 from .console import tolerate_unprintable
-from .evaluate import TruthError, read_events, true_pitch_ids
+from .evaluate import TruthError
 from .form import FORM_VERSION, METRICS, measure_form
-from .keyframes import find_release, home_direction
-from .pitch_label import OUTCOMES, PITCH_TYPES
-from .posetrack import from_pose_json
-from .workspace import Workspace, read_json
-
-OUTCOME_LABELS = {key: label for key, label, _ in OUTCOMES}
-GROUPS = {"ball": "ball", "hit_by_pitch": "ball", "no_batter": "other", "unknown": "other", "": "other"}
-"""図の色分け。ここに無い結果（見送り・空振り・ファウル・打球）はストライク"""
-
-
-def game_config(ws: Workspace) -> GameConfig:
-    """人が直した config.json を優先し、無ければ解析で使った設定を読む。"""
-    path = ws.root / "config.json"
-    if path.is_file():
-        return load_config(path)
-    return parse_config({k: v for k, v in (read_json(ws.root / "config.used.json") or {}).items() if k != "game_id"})
-
-
-def _labels(ws: Workspace) -> dict[str, dict[str, str]]:
-    path = ws.reports / "pitch-results.csv"
-    if not path.is_file():
-        return {}
-    with path.open(encoding="utf-8-sig", newline="") as f:
-        rows = {r["pitch_id"]: r for r in csv.DictReader(f)}
-    for pid, row in rows.items():
-        kind = row.get("pitch_type") or ""
-        if row["outcome"] and row["outcome"] not in OUTCOME_LABELS:
-            raise TruthError(f"{pid} の結果が分かりません: {row['outcome']}")
-        if kind and not (kind.isdigit() and int(kind) < len(PITCH_TYPES)):
-            raise TruthError(f"{pid} の球種が分かりません: {kind}")
-    return rows
-
-
-def pitcher_of(pid: str, spans: tuple[PitcherSpan, ...]) -> str:
-    names = [s.name for s in spans if s.from_pitch <= pid]
-    return names[-1] if names else "投手"
+from .pitches import iter_pitches, pitcher_of as pitcher_of
+from .workspace import Workspace
 
 
 def build_rows(ws: Workspace) -> list[dict]:
-    config, labels = game_config(ws), _labels(ws)
-    direction, events = home_direction(config.roles), read_events(ws)["events"]
-    times = {e["pitch_id"]: e["start_sec"] for e in events}
     rows = []
-    for pid in true_pitch_ids(ws, events):
-        track = from_pose_json(read_json(ws.pitch_dir(pid) / "pitcher.pose.json"))
-        release = find_release(track, direction)
-        form = asdict(measure_form(track, release.frame, release.throwing_hand))
-        label = labels.get(pid, {})
-        kind, outcome = label.get("pitch_type") or "", label.get("outcome") or ""
+    for pitch in iter_pitches(ws):
+        release = pitch.release
+        form = measure_form(pitch.track, release.frame, release.throwing_hand)
         rows.append({
-            "pitcher": pitcher_of(pid, config.pitchers), "pitch_id": pid, "start_sec": times[pid],
-            "pitch_type": PITCH_TYPES[int(kind)] if kind else "", "outcome": OUTCOME_LABELS.get(outcome, ""),
-            "group": GROUPS.get(outcome, "strike"), "release_frame": release.frame,
-            "throwing_hand_estimate": release.throwing_hand,
-            **form, "reason": form["reason"] or "", "memo": label.get("memo") or "",
+            "pitcher": pitch.pitcher, "pitch_id": pitch.pitch_id, "start_sec": pitch.start_sec,
+            "pitch_type": pitch.pitch_type, "outcome": pitch.outcome, "group": pitch.group,
+            "release_frame": release.frame, "throwing_hand_estimate": release.throwing_hand,
+            **asdict(form), "reason": form.reason or "", "memo": pitch.memo,
         })
     return rows
 

@@ -21,11 +21,19 @@ import numpy as np
 from .config import ConfigError
 from .console import tolerate_unprintable
 from .evaluate import TruthError
-from .form_report import OUTCOME_LABELS
+from .pitches import OUTCOME_LABELS
 from .form_view import ABOVE, BEFORE, COLUMNS, SPAN, TILE
 from .insights import MIN_FOR_TREND, MIN_PER_TYPE, LEVEL, divergence, outliers, spread, trends
 from .series import SERIES, STEP_HZ, STEPS
-from .store import SCALARS, build_database
+from .store import build_database
+
+SCALARS = (
+    ("wrist_height", "投げる手の高さ（リリース時）"),
+    ("glove_peak", "投げない手の最高の高さ"),
+    ("lean_release", "体の傾き（リリース時）"),
+    ("hip_drop", "腰の沈み"),
+)
+
 
 PRACTICE = OUTCOME_LABELS["no_batter"]
 SERIES_LABELS = {key: label for key, label, _ in SERIES}

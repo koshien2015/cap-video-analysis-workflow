@@ -7,7 +7,7 @@ import pytest
 from cap_game_analysis.backends import KEYPOINT_NAMES
 from cap_game_analysis.form_view import ABOVE, AFTER, BEFORE, SPAN, TILE, crop, main, normalized_frames
 from cap_game_analysis.render import VideoSink
-from helpers import person
+from helpers import person, read_image
 from cap_game_analysis.posetrack import PoseSample, PoseTrack
 from test_form import ws  # noqa: F401
 from test_keyframes import RELEASE
@@ -16,7 +16,8 @@ from test_keyframes import RELEASE
 def _video(ws, frames=70):
     sink = VideoSink(ws.pitch_dir("pitch-0001") / "overlay.mp4", 320, 240, 30, 1)
     for i in range(frames):
-        sink.write(np.full((240, 320, 3), i * 3, np.uint8))
+        # 圧縮による数階調のずれと、隣のフレームへのずれを区別する。
+        sink.write(np.full((240, 320, 3), 255 if i == RELEASE else 0, np.uint8))
     sink.close()
 
 
@@ -46,10 +47,10 @@ def test_リリースの画像が決まった位置に入る(ws):  # noqa: F811
     page = (ws.reports / "form-view.html").read_text(encoding="utf-8")
     data = json.loads(page.split('id="data">')[1].split("</script>")[0])
     assert (data["rows"][0]["type"], data["rows"][0]["group"]) == ("スライダー", "ball")
-    sheet = cv2.imread(str(ws.reports / data["rows"][0]["sheet"]))
+    sheet = read_image(ws.reports / data["rows"][0]["sheet"])
     row, column = divmod(BEFORE, data["columns"])
     centre = sheet[int((row + ABOVE / SPAN[1]) * TILE[1]), int((column + 0.5) * TILE[0])]
-    assert centre.mean() == pytest.approx(RELEASE * 3, abs=2)
+    assert centre.mean() > 240
 
 
 def test_動画が無ければ止まる(ws, capsys):  # noqa: F811

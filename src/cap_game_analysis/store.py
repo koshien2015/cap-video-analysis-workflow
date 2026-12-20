@@ -8,17 +8,12 @@ from __future__ import annotations
 import os
 import sqlite3
 import tempfile
-from dataclasses import asdict
 from pathlib import Path
 
-import numpy as np
-
 from .evaluate import TruthError, read_events
-from .form import FORM_VERSION, METRICS, measure_form
-from .form_report import build_rows, game_config
-from .posetrack import from_pose_json
-from .series import SERIES_VERSION, STEP_HZ, STEPS, measure_series, summarize
-from .workspace import Workspace, read_json
+from .features import measure_features
+from .pitches import game_config, iter_pitches
+from .workspace import Workspace
 
 SCHEMA = """
 CREATE TABLE games (
@@ -39,36 +34,6 @@ CREATE UNIQUE INDEX metrics_key ON metrics (pitch_key, metric, ifnull(at_sec, 1)
 """metrics の at_sec はリリースからの秒。1球に1つの値は NULL。
 release_error は、リリースを1フレームずらしたときに値が変わる大きさ。"""
 
-SCALARS = (
-    ("wrist_height", "投げる手の高さ（リリース時）"),
-    ("glove_peak", "投げない手の最高の高さ"),
-    ("lean_release", "体の傾き（リリース時）"),
-    ("hip_drop", "腰の沈み"),
-)
-
-
-def _scalars(track, release: int | None, hand: str | None, fps: float) -> dict[str, float | None]:
-    form = asdict(measure_form(track, release, hand))
-    return {**{key: form[key] for key, _, _ in METRICS}, **summarize(measure_series(track, release, hand, fps))}
-
-
-def _metric_rows(key: str, track, release: int | None, hand: str | None, fps: float) -> list[tuple]:
-    if release is None:
-        return []
-    now = _scalars(track, release, hand, fps)
-    near = [_scalars(track, release + d, hand, fps) for d in (-1, 1)]
-    form_keys, rows = {k for k, _, _ in METRICS}, []
-    for name, value in now.items():
-        if value is None:
-            continue
-        moved = [abs(n[name] - value) for n in near if n[name] is not None]
-        rows.append((key, name, None, value, max(moved) if moved else None,
-                     FORM_VERSION if name in form_keys else SERIES_VERSION))
-    for name, values in measure_series(track, release, hand, fps).items():
-        rows += [(key, name, round(step / STEP_HZ, 4), float(v), None, SERIES_VERSION)
-                 for step, v in zip(STEPS, values) if not np.isnan(v)]
-    return rows
-
 
 def _add_game(db: sqlite3.Connection, ws: Workspace) -> None:
     game, config, data = ws.root.name, game_config(ws), read_events(ws)
@@ -77,18 +42,21 @@ def _add_game(db: sqlite3.Connection, ws: Workspace) -> None:
         game, data.get("video_id"), config.game.played_on or None, config.game.venue or None,
         config.camera_view, data["fps"]))
     order: dict[str, int] = {}
-    for row in build_rows(ws):
-        pid, name = row["pitch_id"], row["pitcher"]
+    for pitch in iter_pitches(ws):
+        pid, name = pitch.pitch_id, pitch.pitcher
         pitcher = people.get(name, f"{game}_{name}")
         order[pitcher] = order.get(pitcher, 0) + 1
-        key, release, hand = f"{game}/{pid}", row["release_frame"], row["throwing_hand_estimate"]
-        track = from_pose_json(read_json(ws.pitch_dir(pid) / "pitcher.pose.json"))
+        key = f"{game}/{pid}"
+        release, hand = pitch.release.frame, pitch.release.throwing_hand
+        features = measure_features(pitch.track, release, hand, data["fps"])
         db.execute("INSERT OR IGNORE INTO pitchers VALUES (?,?)", (pitcher, name))
         db.execute("INSERT INTO pitches VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
-            key, game, pitcher, pid, order[pitcher], row["pitch_type"] or None, row["outcome"] or None, row["group"],
+            key, game, pitcher, pid, order[pitcher], pitch.pitch_type or None, pitch.outcome or None, pitch.group,
             None if release is None else release / data["fps"], hand,
-            "・".join(v for v in (row["reason"], row["memo"]) if v) or None))
-        db.executemany("INSERT INTO metrics VALUES (?,?,?,?,?,?)", _metric_rows(key, track, release, hand, data["fps"]))
+            "・".join(v for v in (features.form.reason, pitch.memo) if v) or None))
+        db.executemany("INSERT INTO metrics VALUES (?,?,?,?,?,?)", (
+            (key, m.name, m.at_sec, m.value, m.release_error, m.version) for m in features.metrics
+        ))
 
 
 def build_database(games: Path, path: Path) -> tuple[list[str], list[str]]:

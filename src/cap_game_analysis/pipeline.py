@@ -21,7 +21,7 @@ from .render import OTHER_COLOR, ROLE_COLORS, VideoSink, draw_header, draw_perso
 from .roles import ROLES, IouTracker, RoleAssigner
 from .swing import SWING_VERSION, judge_swing
 from .verify import verify
-from .video import VideoInfo, iter_frames
+from .video import VideoInfo, iter_frames, write_jpeg
 from .workspace import Workspace, read_json, write_json
 
 ANALYSIS_VERSION = "game-analysis/0.1"
@@ -263,7 +263,7 @@ def _finish(sink: VideoSink | None, sheet: dict[int, np.ndarray], ws: Workspace,
     for _, image in sorted(sheet.items()):
         height, width = image.shape[:2]
         tiles.append(cv2.resize(image, (640, round(height * 640 / width))))
-    cv2.imwrite(str(ws.pitch_dir(event["pitch_id"]) / "sheet.jpg"), np.hstack(tiles), [cv2.IMWRITE_JPEG_QUALITY, 80])
+    write_jpeg(ws.pitch_dir(event["pitch_id"]) / "sheet.jpg", np.hstack(tiles), 80)
 
 
 def _index(track: PoseTrack) -> dict[int, PoseSample]:
