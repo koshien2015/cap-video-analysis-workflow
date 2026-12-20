@@ -45,7 +45,7 @@ def _load(db: sqlite3.Connection, pitcher: str) -> list[dict]:
             if m["at_sec"] is None:
                 row["scalar"][m["metric"]], row["error"][m["metric"]] = m["value"], m["release_error"]
             elif m["metric"] in row["series"]:
-                row["series"][m["metric"]][round(m["at_sec"] * STEP_HZ) + STEP_HZ] = m["value"]
+                row["series"][m["metric"]][round(m["at_sec"] * STEP_HZ) - STEPS[0]] = m["value"]
     return rows
 
 
@@ -58,7 +58,7 @@ def _column(rows: list[dict], key: str, part: str = "scalar") -> np.ndarray:
 
 
 def _typical(rows: list[dict]) -> dict:
-    """リリース前の1秒を通して、組の中央値にいちばん近い球。"""
+    """系列の全部の時刻を通して、組の中央値にいちばん近い球。"""
     x = np.array([np.concatenate([r["series"][key] for key, _, _ in SERIES]) for r in rows])
     seen = ~np.isnan(x).all(axis=0)
     away = np.abs(x[:, seen] - np.nanmedian(x[:, seen], axis=0))
@@ -80,7 +80,7 @@ def _first_question(rows: list[dict], types: list[str]) -> dict:
         if found:
             step = min(found.values())
             parts = "」「".join(SERIES_LABELS[k] for k, v in found.items() if v == step)
-            when = "1秒以上前から" if step == 0 else f"約{_seconds(step):.1f}秒前から"
+            when = f"{_seconds(0):.0f}秒以上前から" if step == 0 else f"約{_seconds(step):.1f}秒前から"
             answers.append(f"{a}と{b}は、リリースの{when}「{parts}」に差が出ています。")
             full = {k: v for k, v in d.apart.items() if v is not None}
             if full:
@@ -172,7 +172,7 @@ def write_pages(database: Path, games: Path, out: Path) -> tuple[list[Path], lis
             if not rows:
                 skipped.append(name)
                 continue
-            data = {**analyze(rows, games), "scalars": SCALARS, "seriesInfo": SERIES, "hz": STEP_HZ,
+            data = {**analyze(rows, games), "scalars": SCALARS, "seriesInfo": SERIES, "hz": STEP_HZ, "last": len(STEPS) - 1,
                     "tile": TILE, "columns": COLUMNS, "before": BEFORE, "span": SPAN, "above": ABOVE}
             text = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
             path = out / (re.sub(r'[\\/:*?"<>|\s]+', "_", pitcher) + ".html")

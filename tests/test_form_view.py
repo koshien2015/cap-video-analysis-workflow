@@ -21,8 +21,8 @@ def _video(ws, frames=70):
 
 
 def test_骨格は腰を原点に胴の長さで揃える():
-    samples = tuple(PoseSample(i, i / 30, 1, person(dx=i, dy=2 * i)) for i in range(60))
-    frames = normalized_frames(PoseTrack("pitcher", samples), 55, 60.0)
+    samples = tuple(PoseSample(i, i / 30, 1, person(dx=i, dy=2 * i)) for i in range(90))
+    frames = normalized_frames(PoseTrack("pitcher", samples), 85, 60.0)
     assert len(frames) == BEFORE + AFTER + 1
     assert frames[0] == frames[BEFORE]  # 位置が動いても姿勢は同じ
     assert frames[0][KEYPOINT_NAMES.index("left_shoulder")] == [-0.25, -1.0]

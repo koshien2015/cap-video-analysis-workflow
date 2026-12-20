@@ -104,7 +104,7 @@ function charts() {
     const lo = Math.min(...all), hi = Math.max(...all), x = i => 36 + i / (N - 1) * (W - 46), y = v => 10 + (hi - v) / ((hi - lo) || 1) * (H - 40);
     c.strokeStyle = css("--line"); c.fillStyle = css("--sub"); c.lineWidth = 1;
     for (let i = 0; i < 4; i++) { const v = lo + (hi - lo) * i / 3; c.beginPath(); c.moveTo(36, y(v)); c.lineTo(W - 10, y(v)); c.stroke(); c.fillText(v.toFixed(1), 4, y(v) + 4); }
-    c.textAlign = "center"; for (const s of [-1, -0.5, 0]) c.fillText(s === 0 ? "リリース" : s + "秒", Math.max(50, Math.min(W - 26, x(D.before + s * D.fps))), H - 8);
+    c.textAlign = "center"; for (const s of [-2, -1.5, -1, -0.5, 0]) c.fillText(s === 0 ? "リリース" : s + "秒", Math.max(50, Math.min(W - 26, x(D.before + s * D.fps))), H - 8);
     const path = v => { c.beginPath(); let pen = false; v.forEach((q, i) => { if (q === null) { pen = false; return; } pen ? c.lineTo(x(i), y(q)) : c.moveTo(x(i), y(q)); pen = true; }); c.stroke(); };
     for (const [rows, col] of sets) { c.strokeStyle = col; c.globalAlpha = 0.25; c.lineWidth = 1; rows.forEach(path); }
     c.globalAlpha = 1; for (const [rows, col] of sets) { c.strokeStyle = col; c.lineWidth = 3; path(Array.from({ length: N }, (_, i) => { const v = rows.map(r => r[i]).filter(q => q !== null); return v.length && v.length * 2 >= rows.length ? median(v) : null; })); }

@@ -26,7 +26,7 @@ from .posetrack import PoseTrack, from_pose_json, joint, torso_length
 from .render import EDGES
 from .workspace import Workspace, read_json
 
-BEFORE, AFTER = 30, 8
+BEFORE, AFTER = 60, 8
 """リリースの前後に見せるフレーム数"""
 MIN_SCORE = 0.3
 COLUMNS = 8

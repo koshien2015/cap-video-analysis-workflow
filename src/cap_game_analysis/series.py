@@ -1,4 +1,4 @@
-"""リリース前の1秒の姿勢を、決まった時刻の並びにそろえて出す。球種の差が出始める時点を調べるために使う。
+"""リリース前の2秒の姿勢を、決まった時刻の並びにそろえて出す。球種の差が出始める時点を調べるために使う。
 
 座標は腰の中点を原点、胴の長さを 1 とする。平滑化は、その時刻までの3点の中央値だけにする。
 後の時刻を混ぜると、差の出始めが実際より早く見えるため。
@@ -13,10 +13,10 @@ import numpy as np
 from .backends import Person
 from .posetrack import PoseTrack, joint, torso_length
 
-SERIES_VERSION = "series/0.1"
+SERIES_VERSION = "series/0.2"
 STEP_HZ = 30
-STEPS = tuple(range(-STEP_HZ, 1))
-"""リリースを 0 とした番号。1つが 1/30 秒"""
+STEPS = tuple(range(-2 * STEP_HZ, 1))
+"""リリースを 0 とした番号。1つが 1/30 秒。1秒だけだと、差の出始めが範囲の端に隠れる"""
 MIN_SCORE = 0.3
 SERIES = (
     ("glove_height", "投げない手の高さ", "腰からの高さ"),
@@ -72,8 +72,9 @@ def measure_series(track: PoseTrack, release: int | None, throwing_hand: str | N
 
 
 def summarize(series: dict[str, np.ndarray]) -> dict[str, float | None]:
-    """1球を1つの数で表す値。"""
+    """1球を1つの数で表す値。最高の高さは、リリース前の1秒から取る。"""
     glove, lean = series.get("glove_height"), series.get("lean")
+    glove = None if glove is None else glove[-STEP_HZ - 1:]
     return {
         "glove_peak": None if glove is None or np.isnan(glove).all() else float(np.nanmax(glove)),
         "lean_release": None if lean is None or np.isnan(lean[-1]) else float(lean[-1]),

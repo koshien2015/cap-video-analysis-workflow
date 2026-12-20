@@ -57,15 +57,15 @@ $("legend").append(...names.map(t => { const s = node("span", undefined, "key"),
 [["球種の差は、いつ出るか", D.q1], ["同じ形で投げられているか", D.q2], ["投げるうちに形が変わるか", D.q3]].forEach(([q, r]) => { const c = node("div", undefined, "card"); c.append(node("h3", q), ...r.answer.map(a => node("p", a))); $("answers").append(c); });
 
 // 1: 球種の差
-let pair = D.q1.pairs[0], step = D.hz, timer = null; const marks = [], images = {};
+let pair = D.q1.pairs[0], step = D.last, timer = null; const marks = [], images = {};
 function photo(canvas, p) {
-  const c = canvas.getContext("2d"), [w, h] = D.tile, k = D.before - D.hz + step; c.clearRect(0, 0, w, h); if (!p.sheet) return;
+  const c = canvas.getContext("2d"), [w, h] = D.tile, k = D.before - D.last + step; c.clearRect(0, 0, w, h); if (!p.sheet) return;
   if (!images[p.key]) { images[p.key] = new Image(); images[p.key].onload = move; images[p.key].src = `../games/${encodeURIComponent(p.game)}/reports/form-view/${p.id}.jpg`; }
   const im = images[p.key]; if (im.complete && im.naturalWidth) c.drawImage(im, k % D.columns * w, Math.floor(k / D.columns) * h, w, h, 0, 0, w, h);
 }
-const X = i => 36 + i / D.hz * 314;
+const X = i => 36 + i / D.last * 314;
 function move() {
-  if (!pair) return; $("time").value = step; const s = (D.hz - step) / D.hz; $("now").textContent = s ? `リリースの${s.toFixed(2)}秒前` : "リリース";
+  if (!pair) return; $("time").value = step; const s = (D.last - step) / D.hz; $("now").textContent = s ? `リリースの${s.toFixed(2)}秒前` : "リリース";
   marks.forEach(m => { m.setAttribute("x1", X(step)); m.setAttribute("x2", X(step)); });
   [...$("photos").querySelectorAll("canvas")].forEach((c, i) => photo(c, byKey[pair.example[i]]));
 }
@@ -75,23 +75,23 @@ function lines() {
   const has = pair.example.every(k => byKey[k].sheet); $("photos").hidden = !has; $("photos").style.display = has ? "" : "none"; $("nophoto").hidden = has;
   $("lines").replaceChildren(...D.seriesInfo.map(([key, label, note], n) => {
     const svg = el("svg", { viewBox: "0 0 360 200", role: "img", "aria-label": label + "の推移" }), all = own.flat().flatMap(p => p.series[key]).filter(v => v !== null), [lo, hi] = scale(all), y = v => 8 + (hi - v) / (hi - lo) * 160, q = pair.series[n];
-    if (q.start !== null) svg.append(el("rect", { x: X(D.hz - q.start * D.hz), y: 8, width: q.start * 314, height: 160, fill: "var(--sub)", opacity: 0.12 }));
+    if (q.start !== null) svg.append(el("rect", { x: X(D.last - q.start * D.hz), y: 8, width: q.start * D.hz / D.last * 314, height: 160, fill: "var(--sub)", opacity: 0.12 }));
     for (let i = 0; i < 4; i++) { const v = lo + (hi - lo) * i / 3; svg.append(el("line", { x1: 36, x2: 350, y1: y(v), y2: y(v), stroke: "var(--line)" }), el("text", { x: 2, y: y(v) + 4 }, v.toFixed(1))); }
-    [[0, "-1秒", "start"], [D.hz / 2, "-0.5秒", "middle"], [D.hz, "リリース", "end"]].forEach(([i, t, anchor]) => svg.append(el("text", { x: X(i), y: 188, "text-anchor": anchor }, t)));
+    [[0, `-${D.last / D.hz}秒`, "start"], [D.last / 2, `-${D.last / D.hz / 2}秒`, "middle"], [D.last, "リリース", "end"]].forEach(([i, t, anchor]) => svg.append(el("text", { x: X(i), y: 188, "text-anchor": anchor }, t)));
     const path = v => { let pen = false; return v.map((q, i) => { if (q === null) { pen = false; return ""; } const s = `${pen ? "L" : "M"}${X(i).toFixed(1)} ${y(q).toFixed(1)}`; pen = true; return s; }).join(""); };
     own.forEach((ps, i) => ps.forEach(p => svg.append(el("path", { d: path(p.series[key]), fill: "none", stroke: color(pair.types[i]), opacity: 0.25 }))));
-    own.forEach((ps, i) => svg.append(el("path", { d: path(Array.from({ length: D.hz + 1 }, (_, k) => { const v = ps.map(p => p.series[key][k]).filter(q => q !== null); return v.length * 2 >= ps.length ? median(v) : null; })), fill: "none", stroke: color(pair.types[i]), "stroke-width": 3 })));
+    own.forEach((ps, i) => svg.append(el("path", { d: path(Array.from({ length: D.last + 1 }, (_, k) => { const v = ps.map(p => p.series[key][k]).filter(q => q !== null); return v.length * 2 >= ps.length ? median(v) : null; })), fill: "none", stroke: color(pair.types[i]), "stroke-width": 3 })));
     const m = el("line", { y1: 4, y2: 170, stroke: "var(--text)", "stroke-width": 1.5 }); marks.push(m); svg.append(m);
-    const when = v => v >= 1 ? "1秒以上前" : `約${v.toFixed(1)}秒前`;
+    const when = v => v >= D.last / D.hz ? `${D.last / D.hz}秒以上前` : `約${v.toFixed(1)}秒前`;
     return card(label, q.start === null ? note + "。はっきりした差は無し" : `${note}。差は${when(q.start)}から${q.apart !== null ? `、範囲が重ならなくなるのは${when(q.apart)}` : ""}`, svg);
   })); move();
 }
 if (pair) {
-  const reset = () => { step = pair.step === null ? D.hz : pair.step; };
+  const reset = () => { step = pair.step === null ? D.last : pair.step; };
   if (D.q1.pairs.length > 1) { const s = node("select"); s.setAttribute("aria-label", "比べる球種"); D.q1.pairs.forEach((p, i) => s.append(new Option(p.types.join(" と "), i))); s.onchange = () => { pair = D.q1.pairs[s.value]; reset(); lines(); }; $("pairbar").append("比べる球種", s); }
   const stop = () => { clearInterval(timer); timer = null; $("play").textContent = "再生"; };
-  $("time").max = D.hz; $("time").oninput = () => { stop(); step = +$("time").value; move(); };
-  $("play").onclick = () => { if (timer) return stop(); $("play").textContent = "停止"; timer = setInterval(() => { step = (step + 1) % (D.hz + 1); move(); }, 130); };
+  $("time").max = D.last; $("time").oninput = () => { stop(); step = +$("time").value; move(); };
+  $("play").onclick = () => { if (timer) return stop(); $("play").textContent = "停止"; timer = setInterval(() => { step = (step + 1) % (D.last + 1); move(); }, 130); };
   reset(); lines();
 } else $("s1").hidden = true;
 

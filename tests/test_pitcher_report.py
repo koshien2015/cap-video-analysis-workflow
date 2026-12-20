@@ -48,8 +48,9 @@ def _data(path):
 def test_姿勢の系列はリリースを終わりにしてそろえる():
     s = measure_series(_track(60), RELEASE, "right", 30)
     assert all(len(v) == len(STEPS) for v in s.values())
-    assert s["glove_height"][-1] - s["glove_height"][0] == pytest.approx(1.0, abs=0.1)
-    assert np.abs(s["lean"]).max() < 0.01
+    assert s["glove_height"][-1] - s["glove_height"][-31] == pytest.approx(1.0, abs=0.1)
+    assert np.isnan(s["lean"][0])  # 区間が始まる前
+    assert np.nanmax(np.abs(s["lean"])) < 0.01
     assert measure_series(_track(), None, "right", 30) == {}
 
 
