@@ -70,7 +70,7 @@ def ws(tmp_path, video_factory):
     write_json(w.root / "config.used.json", {"game_id": "g", "roles": {
         "pitcher_roi": [0.0, 0.5, 0.4, 0.5], "batter_roi": [0.6, 0.4, 0.3, 0.2]}})
     write_json(w.detection / "pitch-events.json", {"video_id": fingerprint(video), "fps": 30, "events": [
-        {"pitch_id": "pitch-0001", "start_frame": 0, "end_frame": 80, "is_pitch": True}]})
+        {"pitch_id": "pitch-0001", "start_frame": 0, "start_sec": 0.0, "end_frame": 80, "is_pitch": True}]})
     pitcher = PoseTrack("pitcher", tuple(PoseSample(i, i / 30, 1, person(wrist=throw(i))) for i in range(80)))
     batter = PoseTrack("batter", tuple(PoseSample(i, i / 30, 2, person(dx=150)) for i in range(80)))
     for role, t in (("pitcher", pitcher), ("batter", batter)):
