@@ -110,6 +110,21 @@ class GameInfo:
     venue: str = ""
 
 
+Point = tuple[float, float]
+
+
+@dataclass(frozen=True)
+class MarksConfig:
+    """投手板（テープ）とホームベースの前の辺の、画面上の両端（画面に対する比率、左から右）。固定カメラなら試合ごとに1回書けばよい。"""
+
+    rubber: tuple[Point, Point]
+    plate: tuple[Point, Point]
+    distance_m: float = 9.22
+    """投手板からホームベースまで。野球の 18.44m の半分。会場で違えば config.json に書く"""
+    arrival_sec: float = 0.5
+    """リリースからホームベースに届くまでの秒数。この時刻のキャップの位置をコースとする"""
+
+
 @dataclass(frozen=True)
 class GameConfig:
     camera_view: str = "behind_pitcher"
@@ -121,6 +136,7 @@ class GameConfig:
     verify: VerifyConfig = field(default_factory=VerifyConfig)
     pitchers: tuple[PitcherSpan, ...] = ()
     game: GameInfo = field(default_factory=GameInfo)
+    marks: MarksConfig | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -178,6 +194,33 @@ def _game(raw: Any) -> GameInfo:
     return info
 
 
+def _number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _segment(value: Any) -> tuple[Point, Point] | None:
+    if not (isinstance(value, (list, tuple)) and len(value) == 2
+            and all(isinstance(p, (list, tuple)) and len(p) == 2 and all(_number(v) and 0 <= v <= 1 for v in p) for p in value)):
+        return None
+    left, right = ((float(x), float(y)) for x, y in value)
+    return (left, right) if left[0] < right[0] else None
+
+
+def _marks(raw: Any) -> MarksConfig | None:
+    if raw is None:
+        return None
+    known = {f.name for f in fields(MarksConfig)}
+    if not (isinstance(raw, dict) and {"rubber", "plate"} <= set(raw) <= known):
+        raise ConfigError('marks は {"rubber": [[左x, y], [右x, y]], "plate": [[左x, y], [右x, y]]} の形で書いてください')
+    rubber, plate = _segment(raw["rubber"]), _segment(raw["plate"])
+    if rubber is None or plate is None:
+        raise ConfigError("marks の両端は、画面に対する比率（0〜1）で、左から右の順に書いてください")
+    rest = {k: raw[k] for k in known - {"rubber", "plate"} if k in raw}
+    if not all(_number(v) and v > 0 for v in rest.values()):
+        raise ConfigError("marks.distance_m と marks.arrival_sec は 0 より大きい数で書いてください")
+    return MarksConfig(rubber, plate, **{k: float(v) for k, v in rest.items()})
+
+
 def parse_config(raw: dict[str, Any]) -> GameConfig:
     known = {f.name for f in fields(GameConfig)}
     unknown = set(raw) - known
@@ -199,6 +242,7 @@ def parse_config(raw: dict[str, Any]) -> GameConfig:
         verify=_section(VerifyConfig, raw.get("verify"), "verify"),
         pitchers=_pitchers(raw.get("pitchers") or ()),
         game=_game(raw.get("game")),
+        marks=_marks(raw.get("marks")),
     )
 
 

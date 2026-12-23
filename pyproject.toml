@@ -25,6 +25,8 @@ track-cap = "cap_game_analysis.cap_cli:main"
 label-pitches = "cap_game_analysis.pitch_label:main"
 pitcher-report = "cap_game_analysis.pitcher_report:main"
 label-release = "cap_game_analysis.release_label:main"
+cap-sheet = "cap_game_analysis.course_cli:sheet_main"
+course-report = "cap_game_analysis.course_cli:main"
 
 [build-system]
 requires = ["hatchling"]
