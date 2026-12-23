@@ -16,6 +16,7 @@ from typing import Any
 Rect = tuple[float, float, float, float]
 
 CAMERA_VIEWS = ("behind_pitcher", "behind_catcher", "side", "front", "other")
+TEAMS = ("", "own", "opponent")
 
 
 class ConfigError(ValueError):
@@ -100,6 +101,8 @@ class PitcherSpan:
     from_pitch: str
     person: str = ""
     """試合をまたいで同じ人を指す名前。空なら、その試合だけの投手として扱う"""
+    team: str = ""
+    """own（自チーム）か opponent（相手）。空なら未設定"""
 
 
 @dataclass(frozen=True)
@@ -174,11 +177,13 @@ def _pitchers(raw: Any) -> tuple[PitcherSpan, ...]:
         raise ConfigError("pitchers は一覧で書いてください")
     spans = []
     for item in raw:
-        if not (isinstance(item, dict) and {"name", "from_pitch"} <= set(item) <= {"name", "from_pitch", "person"}
+        if not (isinstance(item, dict) and {"name", "from_pitch"} <= set(item) <= {"name", "from_pitch", "person", "team"}
                 and isinstance(item["name"], str) and isinstance(item.get("person", ""), str)
                 and re.fullmatch(r"pitch-\d{4}", str(item["from_pitch"]))):
             raise ConfigError('pitchers は {"name": "投手の名前", "from_pitch": "pitch-0001"} の形で書いてください')
-        spans.append(PitcherSpan(item["name"], item["from_pitch"], item.get("person", "")))
+        if item.get("team", "") not in TEAMS:
+            raise ConfigError("pitchers の team は own（自チーム）か opponent（相手）です")
+        spans.append(PitcherSpan(item["name"], item["from_pitch"], item.get("person", ""), item.get("team", "")))
     return tuple(sorted(spans, key=lambda s: s.from_pitch))
 
 

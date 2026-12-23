@@ -26,6 +26,7 @@ Invoke-Item "$work\reports\index.html"
 ## 結果を見る
 
 - **投球の確認** — 開いたページで各候補の3コマと動画を確認する。判定を修正したら、書き出した `truth.csv` を `reports/` に置く。
+- **全試合の分析** — `.\.venv\Scripts\dashboard.exe` を実行し、`analysis-workspace/dashboard/index.html` を開く。[見方](docs/analysis.md#分析画面dashboard)
 - **フォームの比較** — [球種や結果を入力](docs/analysis.md#1球ごとの結果の入力とスイングの判定の評価)してから `.\.venv\Scripts\form-view.exe --out $work` を実行し、`reports/form-view.html` を開く。
 
 [解析オプションと出力](docs/game.md) · [フォーム分析・投手別集計・軌道追跡](docs/analysis.md) · [開発方針・精度と限界・テスト](docs/development.md)

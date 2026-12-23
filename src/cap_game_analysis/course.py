@@ -22,7 +22,7 @@ from .evaluate import TruthError
 from .insights import LEVEL
 from .posetrack import PoseTrack, joint, torso_length
 
-COURSE_VERSION = "course/0.2"
+COURSE_VERSION = "course/0.3"
 MAX_GAP_FRAMES = 4
 """読んだコマの間がこれより空いていれば補わない"""
 MAX_EXTEND_FRAMES = 2
@@ -33,6 +33,8 @@ MIN_PITCHES = 8
 SHUFFLES = 4000
 MIN_SCORE = 0.3
 FIELDS = ("pitch_id", "frame_index", "x", "y")
+BOUNCED = "bounced"
+"""任意の列。床に着いた後のコマに 1 を書く"""
 
 Point = tuple[float, float]
 
@@ -83,6 +85,20 @@ def read_points(path: Path) -> dict[str, dict[int, Point]]:
             if not re.fullmatch(r"pitch-\d{4}", row["pitch_id"]) or not (math.isfinite(x) and math.isfinite(y)) or frame in points:
                 raise TruthError(f"{path.name} の{line}行目が正しくないか、同じコマが2回あります")
             points[frame] = (x, y)
+    return result
+
+
+def read_bounces(path: Path) -> dict[str, int]:
+    """投球 → 床に着いた後の最初のコマ。床に着く前の球だけがコースを表すので、ここから先の位置は使わない。"""
+    result: dict[str, int] = {}
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        for line, row in enumerate(csv.DictReader(f), 2):
+            mark = (row.get(BOUNCED) or "").strip()
+            if mark not in ("", "0", "1"):
+                raise TruthError(f"{path.name} の{line}行目の {BOUNCED} は、1 か空欄にしてください")
+            if mark == "1":
+                frame = int(row["frame_index"])
+                result[row["pitch_id"]] = min(frame, result.get(row["pitch_id"], frame))
     return result
 
 
@@ -201,12 +217,14 @@ def in_zone(course: Point, zone: Zone) -> bool:
 
 
 def _ranks(values: np.ndarray, strata: np.ndarray) -> np.ndarray:
-    """組ごとの順位を、0 を中心に -0.5〜0.5 へそろえる。"""
+    """組ごとの順位を、0 を中心に -0.5〜0.5 へそろえる。1つしか無い組は比べる相手がいないので除く。"""
     out = np.full(len(values), np.nan)
     for s in np.unique(strata):
         at = np.flatnonzero((strata == s) & ~np.isnan(values))
+        if len(at) < 2:
+            continue
         _, inverse, counts = np.unique(values[at], return_inverse=True, return_counts=True)
-        out[at] = ((np.cumsum(counts) - (counts - 1) / 2)[inverse] - (len(at) + 1) / 2) / max(len(at), 1)
+        out[at] = ((np.cumsum(counts) - (counts - 1) / 2)[inverse] - (len(at) + 1) / 2) / len(at)
     return out
 
 
@@ -223,18 +241,23 @@ def correlation(metric: np.ndarray, course: np.ndarray, strata: np.ndarray | Non
     return _correlate(_ranks(metric[ok], strata[ok]), _ranks(course[ok], strata[ok]))
 
 
-def relate(metrics: Mapping[str, np.ndarray], course: Mapping[str, np.ndarray], seed: int = 0) -> list[Relation]:
-    """1つの球種の中での関係。球が足りなければ空。"""
-    one = np.zeros(len(next(iter(course.values()))))
-    a, b = ({k: _ranks(v, one) for k, v in group.items()} for group in (metrics, course))
+def relate(metrics: Mapping[str, np.ndarray], course: Mapping[str, np.ndarray], strata: np.ndarray | None = None,
+           seed: int = 0) -> list[Relation]:
+    """1つの球種の中での関係。球が足りなければ空。strata（試合）を渡すと、その中だけで比べ、試合の間の差は見ない。"""
+    count = len(next(iter(course.values())))
+    strata = np.zeros(count) if strata is None else strata
+    members = [np.flatnonzero(strata == s) for s in np.unique(strata)]
+    a, b = ({k: _ranks(v, strata) for k, v in group.items()} for group in (metrics, course))
     pairs = [(axis, name) for axis in b for name in a if (~np.isnan(a[name]) & ~np.isnan(b[axis])).sum() >= MIN_PITCHES]
     if not pairs:
         return []
     rng = np.random.default_rng(seed)
-    # 縦と横を一緒に並べ替え、コースの縦横の関係を保つ
+    # 縦と横を一緒に並べ替え、コースの縦横の関係を保つ。並べ替えは同じ試合の中だけで行う
     shuffled = []
     for _ in range(SHUFFLES):
-        order = rng.permutation(len(one))
+        order = np.arange(count)
+        for at in members:
+            order[at] = rng.permutation(at)
         shuffled.append([abs(_correlate(a[name], b[axis][order])) for axis, name in pairs])
     chance = np.array(shuffled)
     largest, result = chance.max(axis=1), []

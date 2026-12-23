@@ -3,6 +3,7 @@
     cap-sheet     --video C1516.MP4 --out analysis-workspace/games/c1516   # 1. 読み取り用の画像を作る
     （画像からキャップの位置を読み、reports/cap-points.csv に書く。人でも、画像を読めるモデルでもよい）
     course-report --out analysis-workspace/games/c1516                     # 2. reports/course.csv と course.html を作る
+    course-report --workspace analysis-workspace                           # 3. 読み終えた全試合を合わせ、course/ に作る
 """
 
 from __future__ import annotations
@@ -17,36 +18,22 @@ from typing import Callable
 import cv2
 import numpy as np
 
-from .camera import solve_camera
 from .config import ConfigError, MarksConfig
 from .console import tolerate_unprintable
-from .course import (COURSE_VERSION, METRICS, SWEEP_FRACTION, batter_side, correlation, in_zone, measure_delivery, position_at,
-                     read_points, relate, strike_zone)
+from .course import COURSE_VERSION, METRICS, SWEEP_FRACTION, correlation, relate
 from .course_page import render
+from .course_rows import CHECK_FRACTIONS, CHECK_SHIFTS, PRACTICE, build_rows, load_setup, marks_of
 from .evaluate import TruthError, read_events
-from .form import measure_form
-from .keyframes import home_direction
-from .pitches import OUTCOME_LABELS, game_config, iter_pitches
-from .posetrack import from_pose_json
+from .pitches import game_config, iter_pitches
 from .video import VideoError, fingerprint, iter_frames, probe
-from .workspace import Workspace, read_json, write_json
+from .workspace import Workspace, write_json
 
 FIRST, LAST, COLUMNS = 7, 18, 4
 """画像に並べるコマ（リリースからのフレーム数、30fps の場合）"""
 SIDE, ABOVE, BELOW = 2.6, 3.9, 0.1
 """切り出す範囲。ベースの中心からの横幅と、上下の高さ（ベースの幅に対する比）"""
 TILE_WIDTH = 437
-PRACTICE = OUTCOME_LABELS["no_batter"]
 LABELS = {key: label for key, label, _ in METRICS}
-CHECK_SHIFTS, CHECK_FRACTIONS = (-2, 2), (0.5, 0.7, 0.9)
-"""ベースに届く時刻（コマ）と、姿勢を測る瞬間をずらしても、関係が変わらないかを見る"""
-
-
-def _marks(ws: Workspace) -> MarksConfig:
-    marks = game_config(ws).marks
-    if marks is None:
-        raise ConfigError("config.json に marks（投手板とホームベースの位置）が要ります。書き方は docs/analysis.md にあります")
-    return marks
 
 
 def _tile(frame: np.ndarray, marks: MarksConfig, label: str) -> np.ndarray:
@@ -83,7 +70,7 @@ def _write_sheet(path: Path, tiles: list[np.ndarray]) -> None:
 
 
 def make_sheets(ws: Workspace, video: Path, log: Callable[[str], None]) -> Path:
-    marks = _marks(ws)
+    marks = marks_of(ws)
     if fingerprint(video) != read_events(ws)["video_id"]:
         raise VideoError(f"解析したときと違う動画です: {video}")
     info = probe(video)
@@ -111,35 +98,6 @@ def make_sheets(ws: Workspace, video: Path, log: Callable[[str], None]) -> Path:
     return directory
 
 
-def build_rows(ws: Workspace) -> list[dict]:
-    marks, index = _marks(ws), read_json(ws.reports / "cap-sheets" / "index.json")
-    if index is None:
-        raise TruthError("先に cap-sheet を実行してください")
-    points, size, rows = read_points(ws.reports / "cap-points.csv"), (index["width"], index["height"]), []
-    camera, direction = solve_camera(marks, size), home_direction(game_config(ws).roles)
-    for p in iter_pitches(ws):
-        release, hand = p.release.frame, p.release.throwing_hand
-        if p.pitch_id not in points or release is None:
-            continue
-        batter = from_pose_json(read_json(ws.pitch_dir(p.pitch_id) / "batter.pose.json"))
-        head = measure_form(p.track, release, hand).head_range_x
-        found = {s: position_at(points[p.pitch_id], release + round(marks.arrival_sec * p.fps) + s) for s in (0, *CHECK_SHIFTS)}
-        courses = {s: None if at is None else tuple(round(float(v), 4) for v in camera.at_depth((at.x, at.y), 0)[[0, 2]])
-                   for s, at in found.items()}
-        zone = strike_zone(batter, release, camera)
-        rows.append({"pitch_id": p.pitch_id, "pitcher": p.pitcher, "pitch_type": p.pitch_type or "球種未入力", "outcome": p.outcome,
-                     "group": p.group, "side": batter_side(batter, marks, size[0]) or "打者なし", "courses": courses,
-                     "extended": bool(found[0] and found[0].extended), "zone": zone,
-                     "in_zone": None if courses[0] is None or zone is None else in_zone(courses[0], zone),
-                     "values": {f: asdict(measure_delivery(p.track, release, hand, p.fps, camera, marks.distance_m, direction, head, f))
-                                for f in (SWEEP_FRACTION, *CHECK_FRACTIONS)},
-                     "moved": [asdict(measure_delivery(p.track, release + d, hand, p.fps, camera, marks.distance_m, direction,
-                                                       measure_form(p.track, release + d, hand).head_range_x)) for d in (-1, 1)]})
-    if not rows:
-        raise TruthError("集計できる球がありません")
-    return rows
-
-
 def _course(rows: list[dict], shift: int = 0) -> dict[str, np.ndarray]:
     return {axis: np.array([np.nan if r["courses"][shift] is None else r["courses"][shift][i] for r in rows], dtype=float)
             for i, axis in enumerate(("x", "z"))}
@@ -157,17 +115,27 @@ def _error(rows: list[dict], metric: str) -> float | None:
     return float(np.median(changes)) if changes else None
 
 
+def _spread(values: np.ndarray, games: np.ndarray) -> float:
+    """球ごとのばらつき。試合の間の差は含めない。"""
+    apart = [values[at] - np.nanmean(values[at]) for g in np.unique(games) if not np.isnan(values[at := games == g]).all()]
+    return float(np.nanstd(np.concatenate(apart))) if apart else float("nan")
+
+
 def analyze(rows: list[dict]) -> list[dict]:
-    """1人の投手について、球種ごとの関係を出す。球種で姿勢もコースも違うので、混ぜない。"""
+    """1人の投手について、球種ごとの関係を出す。球種で姿勢もコースも違うので、混ぜない。
+
+    カメラの位置も床の印の読み方も試合で違うので、複数の試合があっても、比べるのは同じ試合の球どうしに限る。
+    """
     result = []
     for kind in sorted({r["pitch_type"] for r in rows}, key=lambda t: -sum(r["pitch_type"] == t for r in rows)):
         own = [r for r in rows if r["pitch_type"] == kind]
-        metrics, course, sides = _metrics(own), _course(own), np.array([r["side"] for r in own])
+        metrics, course, sides = _metrics(own), _course(own), np.array([f"{r['game']}/{r['side']}" for r in own])
+        games = np.array([r["game"] for r in own])
         variants = [(metrics, _course(own, s)) for s in CHECK_SHIFTS] + [(_metrics(own, f), course) for f in CHECK_FRACTIONS]
         table = []
-        for r in relate(metrics, course):
-            tried = [correlation(m[r.metric], c[r.axis]) for m, c in variants]
-            error, spread = _error(own, r.metric), float(np.nanstd(metrics[r.metric]))
+        for r in relate(metrics, course, games):
+            tried = [correlation(m[r.metric], c[r.axis], games) for m, c in variants]
+            error, spread = _error(own, r.metric), _spread(metrics[r.metric], games)
             table.append({**asdict(r), "within_side": round(correlation(metrics[r.metric], course[r.axis], sides), 3),
                           "range": [round(min(r.r, *tried), 3), round(max(r.r, *tried), 3)],
                           "spread": round(spread, 4), "error": None if error is None else round(error, 4),
@@ -177,7 +145,7 @@ def analyze(rows: list[dict]) -> list[dict]:
 
 
 def _write_csv(path: Path, rows: list[dict]) -> None:
-    same = ["pitch_id", "pitcher", "pitch_type", "outcome", "side", "extended", "in_zone"]
+    same = ["game", "pitch_id", "pitcher", "pitch_type", "outcome", "side", "extended", "bounced", "in_zone"]
     with path.open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.DictWriter(f, [*same, "course_x_m", "course_z_m", *LABELS])
         writer.writeheader()
@@ -193,12 +161,31 @@ def write_report(ws: Workspace) -> Path:
     _write_csv(ws.reports / "course.csv", rows)
     names = list(dict.fromkeys(r["pitcher"] for r in rows))
     pitchers = [(name, own := [r for r in rows if r["pitcher"] == name], analyze(own)) for name in names]
-    index = read_json(ws.reports / "cap-sheets" / "index.json")
-    camera = solve_camera(_marks(ws), (index["width"], index["height"]))
-    write_json(ws.reports / "course.json", {"course_version": COURSE_VERSION, "camera": asdict(camera),
+    write_json(ws.reports / "course.json", {"course_version": COURSE_VERSION, "camera": asdict(load_setup(ws).camera),
                                             "pitchers": {n: a for n, _, a in pitchers}})
     path = ws.reports / "course.html"
     path.write_text(render(ws.root.name, pitchers, SWEEP_FRACTION), encoding="utf-8")
+    return path
+
+
+def write_pooled(workspace: Path) -> Path:
+    """cap-points.csv がある全試合を合わせる。別の試合の投手は、config.json の person が同じなら1人とみなす。"""
+    games = [Workspace(p.parent.parent) for p in sorted((workspace / "games").glob("*/reports/cap-points.csv"))]
+    if not games:
+        raise TruthError(f"cap-points.csv がある試合がありません: {workspace / 'games'}")
+    rows = [r for ws in games for r in build_rows(ws)]
+    out = workspace / "course"
+    out.mkdir(parents=True, exist_ok=True)
+    _write_csv(out / "course.csv", rows)
+    pitchers = []
+    for person in dict.fromkeys(r["person"] for r in rows):
+        own = [r for r in rows if r["person"] == person]
+        names = dict.fromkeys(r["pitcher"] for r in own)
+        pitchers.append((person, "・".join(names), own, analyze(own)))
+    write_json(out / "course.json", {"course_version": COURSE_VERSION, "games": [ws.root.name for ws in games],
+                                     "pitchers": {person: a for person, _, _, a in pitchers}})
+    path = out / "course.html"
+    path.write_text(render(f"{len(games)}試合", [p[1:] for p in pitchers], SWEEP_FRACTION), encoding="utf-8")
     return path
 
 
@@ -223,9 +210,11 @@ def sheet_main(argv: list[str] | None = None) -> int:
 def main(argv: list[str] | None = None) -> int:
     tolerate_unprintable()
     p = argparse.ArgumentParser(prog="course-report", description="コースとフォームの関係を集計する")
-    p.add_argument("--out", required=True, type=Path, help="analyze-game の作業フォルダ")
+    which = p.add_mutually_exclusive_group(required=True)
+    which.add_argument("--out", type=Path, help="analyze-game の作業フォルダ（1試合）")
+    which.add_argument("--workspace", type=Path, help="games フォルダがある場所（読み終えた全試合を合わせる）")
     args = p.parse_args(argv)
-    return _run(lambda: write_report(Workspace(args.out)))
+    return _run(lambda: write_pooled(args.workspace) if args.workspace else write_report(Workspace(args.out)))
 
 
 if __name__ == "__main__":

@@ -10,16 +10,22 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
+from .config import GameConfig
+from .course import COURSE_VERSION, SWEEP_FRACTION
+from .course_rows import NO_BATTER, PRACTICE, Setup, load_setup, measure_row
 from .evaluate import TruthError, read_events
 from .features import measure_features
-from .pitches import game_config, iter_pitches
+from .pitches import Pitch, game_config, iter_pitches
+from .trajectory import estimate
 from .workspace import Workspace
 
 SCHEMA = """
 CREATE TABLE games (
   game_id TEXT PRIMARY KEY, video_id TEXT, played_on TEXT, venue TEXT, camera_view TEXT NOT NULL, fps REAL NOT NULL
 );
-CREATE TABLE pitchers (pitcher_id TEXT PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE pitchers (
+  pitcher_id TEXT PRIMARY KEY, name TEXT NOT NULL, team TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE pitches (
   pitch_key TEXT PRIMARY KEY, game_id TEXT NOT NULL REFERENCES games, pitcher_id TEXT NOT NULL REFERENCES pitchers,
   pitch_id TEXT NOT NULL, seq INTEGER NOT NULL, pitch_type TEXT, outcome TEXT, outcome_group TEXT NOT NULL,
@@ -30,9 +36,48 @@ CREATE TABLE metrics (
   release_error REAL, version TEXT NOT NULL
 );
 CREATE UNIQUE INDEX metrics_key ON metrics (pitch_key, metric, ifnull(at_sec, 1));
+CREATE TABLE courses (
+  pitch_key TEXT PRIMARY KEY REFERENCES pitches, x REAL, z REAL, extended INTEGER NOT NULL, bounced INTEGER NOT NULL,
+  zone_bottom REAL, zone_top REAL, in_zone INTEGER, batter_side TEXT
+);
+CREATE TABLE trajectory (
+  pitch_key TEXT NOT NULL REFERENCES pitches, at_sec REAL NOT NULL, px REAL NOT NULL, py REAL NOT NULL,
+  x REAL NOT NULL, z REAL NOT NULL, bounced INTEGER NOT NULL, PRIMARY KEY (pitch_key, at_sec)
+);
 """
 """metrics の at_sec はリリースからの秒。1球に1つの値は NULL。
-release_error は、リリースを1フレームずらしたときに値が変わる大きさ。"""
+release_error は、リリースを1フレームずらしたときに値が変わる大きさ。
+courses と trajectory の位置は m。カメラが1台なので、奥行きを仮定した推定。"""
+
+
+def _teams(config: GameConfig, game: str, db: sqlite3.Connection) -> None:
+    for span in config.pitchers:
+        person = span.person or f"{game}_{span.name}"
+        known = db.execute("SELECT team FROM pitchers WHERE pitcher_id = ?", (person,)).fetchone()
+        if known and span.team and known[0] and known[0] != span.team:
+            raise TruthError(f"{person} の team が {known[0]} と {span.team} で食い違っています。config.json の pitchers を確かめてください")
+        db.execute("INSERT INTO pitchers VALUES (?,?,?) ON CONFLICT (pitcher_id) DO UPDATE SET team = excluded.team "
+                   "WHERE pitchers.team = ''", (person, span.name, span.team))
+
+
+def _add_course(db: sqlite3.Connection, key: str, setup: Setup, pitch: Pitch) -> None:
+    release = pitch.release.frame
+    if release is None or pitch.outcome == PRACTICE:
+        return
+    points, bounce = setup.points.get(pitch.pitch_id, {}), setup.bounces.get(pitch.pitch_id)
+    row = measure_row(setup, pitch)
+    course, zone, own = row["courses"][0] or (None, None), row["zone"], row["values"][SWEEP_FRACTION]
+    side = None if row["side"] == NO_BATTER else row["side"]
+    db.execute("INSERT INTO courses VALUES (?,?,?,?,?,?,?,?,?)", (
+        key, *course, row["extended"], row["bounced"], zone and zone.bottom, zone and zone.top, row["in_zone"], side))
+    db.executemany("INSERT INTO trajectory VALUES (?,?,?,?,?,?,?)", (
+        (key, s.at_sec, s.px, s.py, s.x, s.z, s.bounced)
+        for s in estimate(points, release, pitch.fps, setup.camera, setup.marks, bounce)))
+    for name, value in own.items():
+        if value is not None:
+            moved = [abs(m[name] - value) for m in row["moved"] if m[name] is not None]
+            db.execute("INSERT INTO metrics VALUES (?,?,?,?,?,?)",
+                       (key, f"delivery_{name}", None, value, max(moved, default=None), COURSE_VERSION))
 
 
 def _add_game(db: sqlite3.Connection, ws: Workspace) -> None:
@@ -41,6 +86,8 @@ def _add_game(db: sqlite3.Connection, ws: Workspace) -> None:
     db.execute("INSERT INTO games VALUES (?,?,?,?,?,?)", (
         game, data.get("video_id"), config.game.played_on or None, config.game.venue or None,
         config.camera_view, data["fps"]))
+    _teams(config, game, db)
+    setup = load_setup(ws) if config.marks else None
     order: dict[str, int] = {}
     for pitch in iter_pitches(ws):
         pid, name = pitch.pitch_id, pitch.pitcher
@@ -49,7 +96,7 @@ def _add_game(db: sqlite3.Connection, ws: Workspace) -> None:
         key = f"{game}/{pid}"
         release, hand = pitch.release.frame, pitch.release.throwing_hand
         features = measure_features(pitch.track, release, hand, data["fps"])
-        db.execute("INSERT OR IGNORE INTO pitchers VALUES (?,?)", (pitcher, name))
+        db.execute("INSERT OR IGNORE INTO pitchers VALUES (?,?,?)", (pitcher, name, ""))
         db.execute("INSERT INTO pitches VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
             key, game, pitcher, pid, order[pitcher], pitch.pitch_type or None, pitch.outcome or None, pitch.group,
             None if release is None else release / data["fps"], hand,
@@ -57,6 +104,8 @@ def _add_game(db: sqlite3.Connection, ws: Workspace) -> None:
         db.executemany("INSERT INTO metrics VALUES (?,?,?,?,?,?)", (
             (key, m.name, m.at_sec, m.value, m.release_error, m.version) for m in features.metrics
         ))
+        if setup:
+            _add_course(db, key, setup, pitch)
 
 
 def build_database(games: Path, path: Path) -> tuple[list[str], list[str]]:
@@ -91,6 +140,7 @@ def build_database(games: Path, path: Path) -> tuple[list[str], list[str]]:
                     _add_game(db, ws)
                 except TruthError as exc:
                     raise TruthError(f"{ws.root.name}: {exc}") from exc
+            db.execute("DELETE FROM pitchers WHERE pitcher_id NOT IN (SELECT pitcher_id FROM pitches)")
             db.commit()
         finally:
             db.close()

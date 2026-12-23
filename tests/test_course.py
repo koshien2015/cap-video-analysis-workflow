@@ -1,13 +1,14 @@
 import csv
 import json
+import shutil
 
 import numpy as np
 import pytest
 
 from cap_game_analysis.config import ConfigError, MarksConfig, parse_config
 from cap_game_analysis.camera import PLATE_M, RUBBER_M, Camera, solve_camera
-from cap_game_analysis.course import (CapPosition, Zone, _at_sweep, correlation, in_zone, needed_pitches, position_at, read_points,
-                                      relate)
+from cap_game_analysis.course import (CapPosition, Zone, _at_sweep, correlation, in_zone, needed_pitches, position_at, read_bounces,
+                                      read_points, relate)
 from cap_game_analysis.course_cli import main, sheet_main
 from cap_game_analysis.evaluate import TruthError
 from cap_game_analysis.workspace import Workspace, read_json, write_json
@@ -146,10 +147,10 @@ def test_動画から読み取り用の画像を作り軌道のCSVから集計�
     assert "コースとフォーム" in (w.reports / "course.html").read_text(encoding="utf-8")
 
 
-def _row(i, side, lean, course, error=0.1):
+def _row(i, side, lean, course, error=0.1, game="g1"):
     from cap_game_analysis.course_cli import CHECK_FRACTIONS, CHECK_SHIFTS, LABELS, SWEEP_FRACTION
     values = {**dict.fromkeys(LABELS, None), "lean": lean}
-    return {"pitch_id": f"pitch-{i:04d}", "pitch_type": "ストレート", "outcome": "ボール", "group": "ball", "side": side,
+    return {"game": game, "bounced": course is None, "pitch_id": f"pitch-{i:04d}", "pitch_type": "ストレート", "outcome": "ボール", "group": "ball", "side": side,
             "courses": dict.fromkeys((0, *CHECK_SHIFTS), course), "zone": Zone(0.5, 1.0),
             "values": dict.fromkeys((SWEEP_FRACTION, *CHECK_FRACTIONS), values), "moved": [{**values, "lean": lean + error}]}
 
@@ -166,6 +167,84 @@ def test_ページに左右打者別のコースと見つかった関係を書�
     assert "右に行っています" not in page and "関係があるとは言えません" in page
     few = render("試合", [("投手A", rows[:3], analyze(rows[:3]))], SWEEP_FRACTION)
     assert "球が少なく" in few
+
+
+def test_床に着いた後の最初のコマを読む(tmp_path):
+    path = tmp_path / "cap-points.csv"
+    path.write_text("pitch_id,frame_index,x,y,bounced\npitch-0001,12,1,2,1\npitch-0001,11,1,2,1\npitch-0001,10,1,2,\npitch-0002,10,1,2,0\n",
+                    encoding="utf-8")
+    assert read_bounces(path) == {"pitch-0001": 11}
+    path.write_text("pitch_id,frame_index,x,y\npitch-0001,12,1,2\n", encoding="utf-8")
+    assert read_bounces(path) == {}
+    path.write_text("pitch_id,frame_index,x,y,bounced\npitch-0001,12,1,2,yes\n", encoding="utf-8")
+    with pytest.raises(TruthError):
+        read_bounces(path)
+
+
+def test_試合の間の差だけで出る相関は試合をそろえると消える():
+    game = np.repeat([0, 1], 20)
+    rng = np.random.default_rng(1)
+    a, b = game * 9 + rng.normal(size=40), game * 9 + rng.normal(size=40)
+    assert relate({"a": a}, {"x": b})[0].p < 0.05
+    assert relate({"a": a}, {"x": b}, game)[0].p > 0.05
+
+
+def test_試合ごとに足りなくても合わせれば関係を拾う():
+    game, x = np.repeat([0, 1], 6), np.tile(np.arange(6.0), 2)
+    course = x + game * -50
+    assert relate({"a": x[:6]}, {"x": course[:6]}) == []
+    found = relate({"a": x}, {"x": course}, game)[0]
+    assert found.r == pytest.approx(1) and found.p < 0.05
+
+
+def test_1球しか無い試合は球数に数えない():
+    assert relate({"a": np.arange(8.0)}, {"x": np.arange(8.0)}, np.arange(8)) == []
+
+
+def test_複数の試合とバウンドした球をページに書く():
+    from cap_game_analysis.course_cli import SWEEP_FRACTION, analyze
+    from cap_game_analysis.course_page import render
+    rows = [_row(i, "右打者" if i % 4 < 2 else "左打者", i + 100.0 * (i % 2), (i / 20 - 0.5 - 3 * (i % 2), 0.5 + (i * 7 % 11) / 20),
+                 game=f"g{i % 2}") for i in range(20)]
+    page = render("2試合", [("投手A", rows + [_row(20, "右打者", 1.0, None, game="g0")], analyze(rows))], SWEEP_FRACTION)
+    assert "g0 11球、g1 10球" in page and "床に着いた1球" in page and "試合ごとの中央値との差" in page
+    assert "「体の傾き」の値が大きい球ほど、右に行っています" in page
+
+
+def _read_game(w, video, bounced=""):
+    _with_marks(w)
+    assert sheet_main(["--out", str(w.root), "--video", str(video)]) == 0
+    with (w.reports / "cap-points.csv").open("w", encoding="utf-8", newline="") as f:
+        csv.writer(f).writerows([["pitch_id", "frame_index", "x", "y", "bounced"], ["pitch-0001", RELEASE + 14, 144, 100, bounced],
+                                 ["pitch-0001", RELEASE + 16, 144, 104, bounced]])
+
+
+def test_投球練習は位置を読んであっても集計しない(ws):  # noqa: F811
+    w, video = ws
+    _read_game(w, video)
+    assert main(["--out", str(w.root)]) == 0
+    (w.reports / "pitch-results.csv").write_text("pitch_id,outcome,pitch_type,memo\npitch-0001,no_batter,,\n", encoding="utf-8")
+    assert main(["--out", str(w.root)]) == 2
+
+
+def test_全試合を同じ人ごとに合わせる(ws, tmp_path):  # noqa: F811
+    w, video = ws
+    assert main(["--workspace", str(tmp_path / "all")]) == 2
+    for name, bounced in (("a", ""), ("b", "1")):
+        root = tmp_path / "all" / "games" / name
+        shutil.copytree(w.root, root)
+        game = Workspace(root)
+        _read_game(game, video, bounced)
+        config = read_json(root / "config.json")
+        write_json(root / "config.json", {**config, "pitchers": [{"name": f"投手{name}", "from_pitch": "pitch-0001", "person": "self"}]})
+    assert main(["--workspace", str(tmp_path / "all")]) == 0
+    out = tmp_path / "all" / "course"
+    with (out / "course.csv").open(encoding="utf-8-sig", newline="") as f:
+        a, b = csv.DictReader(f)
+    assert (a["game"], a["bounced"], b["game"], b["bounced"], b["course_x_m"]) == ("a", "False", "b", "True", "")
+    assert a["course_x_m"]
+    assert list(read_json(out / "course.json")["pitchers"]) == ["self"]
+    assert "a 1球、b 1球" in (out / "course.html").read_text(encoding="utf-8")
 
 
 def test_設定や軌道が無ければ終了コード2(ws, tmp_path):  # noqa: F811
