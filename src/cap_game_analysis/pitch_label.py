@@ -20,7 +20,8 @@ import numpy as np
 from .config import ConfigError, parse_config
 from .console import tolerate_unprintable
 from .evaluate import TruthError, read_events, true_pitch_ids
-from .keyframes import find_release, home_direction
+from .keyframes import home_direction
+from .pitches import read_fixes, release_of
 from .pitches import OUTCOMES, PITCH_TYPES
 from .posetrack import PoseTrack, from_pose_json
 from .swing import SWING_VERSION, judge_swing
@@ -134,8 +135,8 @@ def _roles(ws: Workspace):
     return parse_config(used).roles
 
 
-def _release(ws: Workspace, pid: str, roles) -> int | None:
-    return find_release(_track(ws, pid, "pitcher"), home_direction(roles)).frame
+def _release(ws: Workspace, pid: str, roles, fixes: dict[str, int]) -> int | None:
+    return release_of(_track(ws, pid, "pitcher"), home_direction(roles), fixes.get(pid)).frame
 
 
 def _zoom_center(track: PoseTrack, roles, size: list[int]) -> tuple[float, float]:
@@ -153,9 +154,9 @@ def write_page(ws: Workspace) -> Path:
     events = {e["pitch_id"]: e for e in data["events"]}
     video = (read_json(ws.reports / "summary.json") or {}).get("video") or {}
     size = [video["width"], video["height"]] if video.get("width") and video.get("height") else []
-    fps, pitches = data["fps"], []
+    fps, pitches, fixes = data["fps"], [], read_fixes(ws, data["events"])
     for pid in true_pitch_ids(ws, data["events"]):
-        event, release = events[pid], _release(ws, pid, roles)
+        event, release = events[pid], _release(ws, pid, roles, fixes)
         start = 0.0 if release is None else max(0.0, (release - event["start_frame"]) / fps - 0.7)
         x, y = _zoom_center(_track(ws, pid, "batter"), roles, size)
         pitches.append({"id": pid, "start": round(start, 3), "x": x, "y": y})
@@ -189,7 +190,7 @@ def evaluate_swings(ws: Workspace) -> Path:
     unknown = set(results) - {e["pitch_id"] for e in read_events(ws)["events"]}
     if unknown:
         raise TruthError(f"候補に無い区間の結果があります: {', '.join(sorted(unknown)[:5])}")
-    judged = {pid: judge_swing(_track(ws, pid, "batter"), _release(ws, pid, roles)) for pid in results}
+    judged = {pid: judge_swing(_track(ws, pid, "batter"), _release(ws, pid, roles, {})) for pid in results}
     swing = {pid: (SWUNG[v], judged[pid].swung) for pid, v in results.items() if SWUNG[v] is not None}
     present = [(v != "no_batter", judged[pid].batter_present) for pid, v in results.items() if v != "unknown"]
     path = ws.reports / "swing-evaluation.json"

@@ -120,6 +120,24 @@ mv ~/Downloads/release-truth.csv analysis-workspace/games/c1516/reports/ # 3. CS
 - 1本につき20球を、試合の全体から均等に選ぶ。球数は `--limit` で変える。
 - 正解は「キャップが手を離れた最初のコマ」とする。自動の候補は、答えが引きずられないよう表示しない。
 - 結果は `reports/release-evaluation.json` に書く。`median_signed_error` が負なら、候補は正解より早い。
+- 正解は評価にだけ使う。集計に使うリリースは変わらない。
+
+## リリースのコマを直す
+
+自動の候補が大きく外れた球だけ、集計に使うコマを手で直す。元の試合動画は要らない。
+
+```bash
+.venv/bin/label-release --out analysis-workspace/games/c1516 --fix pitch-0010 pitch-0013  # 1. ページを作る
+open analysis-workspace/games/c1516/reports/release-fix.html                              # 2. コマを押し、CSV を書き出す
+mv ~/Downloads/release-fixes.csv analysis-workspace/games/c1516/reports/                  # 3. CSV を置く
+.venv/bin/dashboard                                                                       # 4. 集計をやり直す
+```
+
+- 投げる腕が前へ伸び切ったコマを選ぶ。自動の候補と同じ基準で、正解付けの「キャップが手を離れた最初のコマ」とは違う。
+- 青い点線が自動の候補。「自動の候補に戻す」を押すと直しを取り消す。
+- 前に直した球は、ページに出していなくても、書き出す CSV に引き継ぐ。
+- フォーム、コース、分析画面、`track-cap` が直したコマを使う。`--evaluate` は、自動の候補の精度を測るため使わない。
+- 直した球のコースを読むには、`cap-sheet` で画像を作り直す。
 
 ## 1球ごとの結果の入力と、スイングの判定の評価
 

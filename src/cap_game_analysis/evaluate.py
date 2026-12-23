@@ -14,6 +14,23 @@ class TruthError(ValueError):
     pass
 
 
+NOT_VISIBLE = "none"
+
+
+def read_release_frames(path: Path) -> dict[str, int]:
+    """pitch_id と release_frame の CSV。空欄と「分からない」の球は除く。"""
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        rows = {r["pitch_id"]: (r["release_frame"] or "").strip() for r in csv.DictReader(f)}
+    result = {}
+    for pid, value in rows.items():
+        if value and value != NOT_VISIBLE:
+            try:
+                result[pid] = int(value)
+            except ValueError as exc:
+                raise TruthError(f"{pid} のリリースのフレームが数ではありません: {path}") from exc
+    return result
+
+
 @dataclass(frozen=True)
 class Truth:
     labels: dict[str, bool]

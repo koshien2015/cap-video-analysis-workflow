@@ -2,7 +2,7 @@
 
 ## 保存済みの骨格から特徴量を再計算する
 
-`pitches.py` の `iter_pitches` が投手の骨格とラベルを1球ずつまとめる。`truth.csv` がある場合は人が投球とした区間だけ、無い場合は自動判定で投球になった区間を使う。リリースは骨格から推定する。
+`pitches.py` の `iter_pitches` が投手の骨格とラベルを1球ずつまとめる。`truth.csv` がある場合は人が投球とした区間だけ、無い場合は自動判定で投球になった区間を使う。リリースは骨格から推定し、`release-fixes.csv` で人が直した球はそのコマを使う。
 
 - 1球ごとのフォーム指標は `form.py` の `Form`、`measure_form`、`METRICS` に追加し、`FORM_VERSION` を更新する。
 - 時系列は `series.py` の `SERIES` と `measure_series` に、時系列から求める代表値は `summarize` に追加し、`SERIES_VERSION` を更新する。

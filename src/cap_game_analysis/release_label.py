@@ -2,15 +2,17 @@
 
     label-release --out analysis-workspace/games/c1516              # reports/release.html を作る
     label-release --out analysis-workspace/games/c1516 --evaluate   # reports/release-truth.csv と比べる
+    label-release --out analysis-workspace/games/c1516 --fix pitch-0010  # reports/release-fix.html を作る（コマを直す）
 
 作業フォルダの pose.json と overlay.mp4 だけを使うので、元の試合動画は要らない。
-答えが引きずられないよう、ページには自動の候補を表示しない。
+答えが引きずられないよう、正解付けのページには自動の候補を表示しない。
+直すページで書き出す release-fixes.csv は、正解の release-truth.csv と違って集計に使う。自動の候補と基準を揃えるため、
+「手を離れた最初のコマ」ではなく「腕が前へ伸び切ったコマ」を選ぶ。
 """
 
 from __future__ import annotations
 
 import argparse
-import csv
 import html
 import json
 import sys
@@ -21,18 +23,18 @@ import cv2
 
 from .config import ConfigError, parse_config
 from .console import tolerate_unprintable
-from .evaluate import TruthError, read_events, true_pitch_ids
+from .evaluate import NOT_VISIBLE, TruthError, read_events, read_release_frames, true_pitch_ids
 from .keyframes import KEYFRAMES_VERSION, Release, find_release, home_direction
+from .pitches import read_fixes
 from .posetrack import PoseTrack, from_pose_json
 from .video import VideoError, write_jpeg
 from .workspace import Workspace, read_json, write_json
 
 BEFORE, AFTER, WITHOUT_CANDIDATE = 14, 10, 40
 TILE_HEIGHT = 300
-NOT_VISIBLE = "none"
 
 _PAGE = """<!DOCTYPE html>
-<html lang="ja"><head><meta charset="utf-8"><title>リリースの正解付け: {title}</title>
+<html lang="ja"><head><meta charset="utf-8"><title>{heading}: {title}</title>
 <style>
 body {{ font-family: system-ui, sans-serif; margin: 16px; background: #f6f6f6; color: #222; }}
 header {{ position: sticky; top: 0; background: #f6f6f6; padding: 8px 0; z-index: 1; }}
@@ -41,16 +43,17 @@ header {{ position: sticky; top: 0; background: #f6f6f6; padding: 8px 0; z-index
 .strip {{ display: flex; gap: 4px; overflow-x: auto; }}
 .strip button {{ padding: 2px; border: 3px solid transparent; background: none; cursor: pointer; flex: none; }}
 .strip img {{ display: block; height: {height}px; }}
+.strip button.auto {{ border: 3px dashed #06c; }}
 button[aria-pressed=true] {{ border-color: #d00 !important; }}
 </style></head><body>
 <header><strong>{title}</strong>　{count} 球　付けた数 <span id="progress">0</span>
 <button id="export">CSV を書き出す</button>
-<div>キャップが手を離れた最初のコマを押す。見えないときは「分からない」を押す。書き出した release-truth.csv は reports/ に置く。</div></header>
+<div>{guide}</div></header>
 {rows}
 <script>
-const KEY = "release:" + {key};
-let state = {{}};
-try {{ state = JSON.parse(localStorage.getItem(KEY) || "{{}}"); }} catch (e) {{}}
+const KEY = {key};
+let state = {saved};
+try {{ if (KEY) state = JSON.parse(localStorage.getItem(KEY) || "{{}}"); }} catch (e) {{}}
 const rows = [...document.querySelectorAll(".row")];
 function paint() {{
   rows.forEach(row => {{
@@ -64,15 +67,20 @@ rows.forEach(row => row.addEventListener("click", e => {{
   const button = e.target.closest("button");
   if (!button) return;
   state = {{ ...state, [row.dataset.id]: button.dataset.frame }};
-  try {{ localStorage.setItem(KEY, JSON.stringify(state)); }} catch (e) {{}}
+  try {{ if (KEY) localStorage.setItem(KEY, JSON.stringify(state)); }} catch (e) {{}}
   paint();
 }}));
 document.getElementById("export").addEventListener("click", () => {{
-  const lines = ["pitch_id,release_frame", ...rows.map(r => r.dataset.id + "," + (state[r.dataset.id] ?? ""))];
+  const shown = rows.map(r => r.dataset.id), ids = KEY ? shown : [...new Set([...Object.keys(state), ...shown])].sort();
+  const lines = ["pitch_id,release_frame", ...ids.map(id => id + "," + (state[id] ?? ""))];
   const url = URL.createObjectURL(new Blob([lines.join("\\n") + "\\n"], {{ type: "text/csv" }}));
-  Object.assign(document.createElement("a"), {{ href: url, download: "release-truth.csv" }}).click();
+  Object.assign(document.createElement("a"), {{ href: url, download: {filename} }}).click();
 }});
 paint();
+rows.forEach(row => {{
+  const strip = row.querySelector(".strip"), at = strip.querySelector("[aria-pressed=true]") ?? strip.querySelector(".auto");
+  if (at) strip.scrollLeft = at.offsetLeft - strip.offsetLeft - strip.clientWidth / 2;
+}});
 </script></body></html>
 """
 
@@ -113,12 +121,12 @@ def _crop(track: PoseTrack, first: int, last: int, shape: tuple[int, ...]) -> tu
             min(width, int(x2 + margin)), min(height, int(y2 + margin / 2)))
 
 
-def _write_tiles(ws: Workspace, pid: str, track: PoseTrack, event: dict, first: int, last: int) -> list[int]:
-    """overlay.mp4 の k 番目は、元の動画の start_frame + k のフレーム。"""
+def _write_tiles(ws: Workspace, pid: str, track: PoseTrack, event: dict, first: int, last: int) -> tuple[list[int], int]:
+    """書いたコマの番号と、表示するときの幅を返す。overlay.mp4 の k 番目は、元の動画の start_frame + k のフレーム。"""
     video = cv2.VideoCapture(str(ws.pitch_dir(pid) / "overlay.mp4"))
     directory = ws.reports / "release-tiles" / pid
     directory.mkdir(parents=True, exist_ok=True)
-    written = []
+    written, width = [], 0
     try:
         for index in range(event["start_frame"], last):
             ok, image = video.read()
@@ -132,11 +140,24 @@ def _write_tiles(ws: Workspace, pid: str, track: PoseTrack, event: dict, first: 
             tile = cv2.resize(tile, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
             write_jpeg(directory / f"{index}.jpg", tile, 85)
             written.append(index)
+            width = round(tile.shape[1] * TILE_HEIGHT / tile.shape[0])
     finally:
         video.release()
     if not written:
         raise TruthError(f"{pid} の overlay.mp4 が読めません（analyze-game を render まで実行してください）")
-    return written
+    return written, width
+
+
+def _row(ws: Workspace, pid: str, track: PoseTrack, event: dict, span: tuple[int, int], other: tuple[str, str],
+         auto: int | None = None) -> str:
+    """other は、コマを選ばないときのボタンの (値, 表示)。"""
+    marks, (frames, width) = {auto: ' class="auto"'}, _write_tiles(ws, pid, track, event, *span)
+    tiles = "".join(
+        f'<button data-frame="{i}"{marks.get(i, "")}>'
+        f'<img src="release-tiles/{html.escape(pid)}/{i}.jpg" width="{width}" loading="lazy" alt="">{i}</button>'
+        for i in frames)
+    return (f'<div class="row" data-id="{html.escape(pid)}"><strong>{html.escape(pid)}</strong>'
+            f'　<button data-frame="{other[0]}">{other[1]}</button><div class="strip">{tiles}</div></div>')
 
 
 def write_page(ws: Workspace, limit: int) -> Path:
@@ -145,27 +166,42 @@ def write_page(ws: Workspace, limit: int) -> Path:
     rows = []
     for pid in _spread(true_pitch_ids(ws, data["events"]), limit):
         track = _track(ws, pid)
-        first, last = _range(find_release(track, direction), events[pid])
-        tiles = "".join(
-            f'<button data-frame="{i}"><img src="release-tiles/{html.escape(pid)}/{i}.jpg" loading="lazy" alt="">{i}</button>'
-            for i in _write_tiles(ws, pid, track, events[pid], first, last))
-        rows.append(f'<div class="row" data-id="{html.escape(pid)}"><strong>{html.escape(pid)}</strong>'
-                    f'　<button data-frame="{NOT_VISIBLE}">分からない</button><div class="strip">{tiles}</div></div>')
+        rows.append(_row(ws, pid, track, events[pid], _range(find_release(track, direction), events[pid]),
+                         (NOT_VISIBLE, "分からない")))
     path = ws.reports / "release.html"
-    path.write_text(_PAGE.format(title=html.escape(ws.root.name), count=len(rows), rows="\n".join(rows),
-                                 key=json.dumps(data["video_id"]), height=TILE_HEIGHT), encoding="utf-8")
+    path.write_text(_PAGE.format(
+        heading="リリースの正解付け", title=html.escape(ws.root.name), count=len(rows), rows="\n".join(rows),
+        guide="キャップが手を離れた最初のコマを押す。見えないときは「分からない」を押す。書き出した release-truth.csv は reports/ に置く。",
+        key=json.dumps(f'release:{data["video_id"]}'), saved="{}",
+        filename=json.dumps("release-truth.csv"), height=TILE_HEIGHT), encoding="utf-8")
+    return path
+
+
+def write_fix_page(ws: Workspace, pids: list[str]) -> Path:
+    """自動の候補が大きく外れた球のために、区間の全部のコマを並べる。"""
+    data, direction = read_events(ws), _direction(ws)
+    events, saved = {e["pitch_id"]: e for e in data["events"]}, read_fixes(ws, data["events"])
+    unknown = [pid for pid in pids if pid not in events]
+    if unknown:
+        raise TruthError(f"候補に無い区間です: {', '.join(unknown)}")
+    rows = []
+    for pid in dict.fromkeys(pids):
+        track, event = _track(ws, pid), events[pid]
+        rows.append(_row(ws, pid, track, event, (event["start_frame"], event["end_frame"]),
+                         ("", "自動の候補に戻す"), find_release(track, direction).frame))
+    path = ws.reports / "release-fix.html"
+    path.write_text(_PAGE.format(
+        heading="リリースのコマを直す", title=html.escape(ws.root.name), count=len(rows), rows="\n".join(rows),
+        guide="投げる腕が前へ伸び切ったコマを押す。青い点線は自動の候補。書き出した release-fixes.csv は reports/ に置き、集計をやり直す。",
+        key="null", saved=json.dumps({pid: str(frame) for pid, frame in saved.items()}),
+        filename=json.dumps("release-fixes.csv"), height=TILE_HEIGHT), encoding="utf-8")
     return path
 
 
 def read_release_truth(path: Path) -> dict[str, int]:
     if not path.is_file():
         raise TruthError(f"リリースの正解がありません: {path}")
-    with path.open(encoding="utf-8-sig", newline="") as f:
-        rows = {r["pitch_id"]: (r["release_frame"] or "").strip() for r in csv.DictReader(f)}
-    try:
-        return {pid: int(v) for pid, v in rows.items() if v and v != NOT_VISIBLE}
-    except ValueError as exc:
-        raise TruthError(f"リリースのフレームが数ではありません: {path}") from exc
+    return read_release_frames(path)
 
 
 def evaluate_release(ws: Workspace) -> Path:
@@ -198,13 +234,15 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="label-release", description="リリースの正解付けと評価")
     p.add_argument("--out", required=True, type=Path, help="analyze-game の作業フォルダ")
     p.add_argument("--limit", type=int, default=20, help="正解を付ける球数。全体から均等に選ぶ（既定: 20）")
-    p.add_argument("--evaluate", action="store_true", help="reports/release-truth.csv と比べる")
+    what = p.add_mutually_exclusive_group()
+    what.add_argument("--evaluate", action="store_true", help="reports/release-truth.csv と比べる")
+    what.add_argument("--fix", nargs="+", metavar="PITCH_ID", help="自動の候補が外れた球のコマを直すページを作る")
     args = p.parse_args(argv)
     if args.limit < 1:
         p.error("--limit は1以上にしてください")
     ws = Workspace(args.out)
     try:
-        print(evaluate_release(ws) if args.evaluate else write_page(ws, args.limit))
+        print(evaluate_release(ws) if args.evaluate else write_fix_page(ws, args.fix) if args.fix else write_page(ws, args.limit))
         return 0
     except (TruthError, ConfigError, VideoError) as exc:
         print(f"エラー: {exc}", file=sys.stderr)

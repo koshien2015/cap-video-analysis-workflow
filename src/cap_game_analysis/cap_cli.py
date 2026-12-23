@@ -22,7 +22,8 @@ from .captrack import AFTER, BEFORE, CAPTRACK_VERSION, composite, track_cap
 from .config import ConfigError, parse_config
 from .console import tolerate_unprintable
 from .evaluate import TruthError, read_events, true_pitch_ids
-from .keyframes import find_release, home_direction
+from .keyframes import home_direction
+from .pitches import read_fixes, release_of
 from .posetrack import from_pose_json, joint
 from .video import VideoError, fingerprint, iter_frames, probe, write_jpeg
 from .workspace import Workspace, read_json, write_json
@@ -78,10 +79,10 @@ def _track(ws: Workspace, pid: str, role: str):
 
 def _windows(ws: Workspace, data: dict, direction: int | None) -> list[dict]:
     """キャップを追う球。リリースか打者側の人が取れない球は除く。"""
-    result = []
+    result, fixes = [], read_fixes(ws, data["events"])
     for pid in true_pitch_ids(ws, data["events"]):
         pitcher, batter = _track(ws, pid, "pitcher"), _track(ws, pid, "batter")
-        release = find_release(pitcher, direction)
+        release = release_of(pitcher, direction, fixes.get(pid))
         boxes = [s.person.box for s in batter.samples if s.person is not None]
         if release.frame is None or not boxes:
             continue

@@ -7,8 +7,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from .config import GameConfig, PitcherSpan, load_config, parse_config
-from .evaluate import TruthError, read_events, true_pitch_ids
-from .keyframes import Release, find_release, home_direction
+from .evaluate import TruthError, read_events, read_release_frames, true_pitch_ids
+from .keyframes import Release, find_release, fixed_release, home_direction
 from .posetrack import PoseTrack, from_pose_json
 from .workspace import Workspace, read_json
 
@@ -56,6 +56,24 @@ def _labels(ws: Workspace) -> dict[str, dict[str, str]]:
     return rows
 
 
+def read_fixes(ws: Workspace, events: list[dict]) -> dict[str, int]:
+    """人が直したリリースのコマ。書いていない球は自動の候補を使う。"""
+    path = ws.reports / "release-fixes.csv"
+    fixes = read_release_frames(path) if path.is_file() else {}
+    ranges = {e["pitch_id"]: (e["start_frame"], e["end_frame"]) for e in events}
+    for pid, frame in fixes.items():
+        if pid not in ranges:
+            raise TruthError(f"候補に無い区間のリリースを直しています: {pid}")
+        first, end = ranges[pid]
+        if not first <= frame < end:
+            raise TruthError(f"{pid} のリリース {frame} が区間 {first}〜{end - 1} の外にあります: {path}")
+    return fixes
+
+
+def release_of(track: PoseTrack, direction: int | None, fix: int | None) -> Release:
+    return find_release(track, direction) if fix is None else fixed_release(track, direction, fix)
+
+
 def pitcher_of(pid: str, spans: tuple[PitcherSpan, ...]) -> str:
     names = [s.name for s in spans if s.from_pitch <= pid]
     return names[-1] if names else "投手"
@@ -81,7 +99,7 @@ def iter_pitches(ws: Workspace) -> Iterator[Pitch]:
     direction = home_direction(config.roles)
     data = read_events(ws)
     events = data["events"]
-    selected = set(true_pitch_ids(ws, events))
+    selected, fixes = set(true_pitch_ids(ws, events)), read_fixes(ws, events)
     for event in events:
         pid = event["pitch_id"]
         if pid not in selected:
@@ -94,7 +112,7 @@ def iter_pitches(ws: Workspace) -> Iterator[Pitch]:
             pitch_id=pid, pitcher=pitcher_of(pid, config.pitchers),
             start_sec=event["start_sec"], start_frame=event["start_frame"],
             fps=pose["meta"].get("fps", data["fps"]),
-            track=track, release=find_release(track, direction),
+            track=track, release=release_of(track, direction, fixes.get(pid)),
             pitch_type=PITCH_TYPES[int(kind)] if kind else "", outcome=OUTCOME_LABELS.get(outcome, ""),
             group=GROUPS.get(outcome, "strike"), memo=label.get("memo") or "",
         )
