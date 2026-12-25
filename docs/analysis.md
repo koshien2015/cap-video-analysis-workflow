@@ -171,6 +171,21 @@ mv ~/Downloads/cap-truth-c1516.csv \
 - 軌道は `pitches/pitch-NNNN/cap.json` に書く。座標は画面上の位置（px）で、実際の距離や球速ではない。
 - `score` と `runner_up`（2番目の候補の点）が近い球は、誤りの可能性が高い。
 
+### ホームベース付近をモデルで求める
+
+位置の読み取りは、まずモデル（YOLOX）に任せ、決まらない球だけを人か AI が読む。`config.json` に `marks` が要る。モデルの作り方は [cap-detector.md](cap-detector.md)。
+
+```bash
+track-cap --video C1516.MP4 --out analysis-workspace/games/c1516 --detector models/cap.onnx --device cuda  # 1. モデルで求める
+cap-sheet --video C1516.MP4 --out analysis-workspace/games/c1516 --missing                                 # 2. 決まらない球だけ画像にする
+```
+
+- モデルの位置は `reports/cap-auto.csv` に書く。実行するたびに作り直すので、手で直さない。
+- 決まらなかった球は最後に一覧で出る。画像を読んだら `reports/cap-points.csv` に書く。読まなければ、その球のコースは空のままになる。
+- コースの集計と分析画面は、球ごとに `cap-points.csv` を優先し、無ければ `cap-auto.csv` を使う。
+- モデルは床に着いたかどうかを見分けない。床に着いた球は `cap-points.csv` に `bounced` を付けて書く。
+- `cap.json` と `cap.html` も作り直す。前に付けた `cap-truth.csv` の正誤は、作り直す前の軌道に対するもの。
+
 ## コースとフォームの関係
 
 ホームベース付近でのキャップの位置（コース）と、フォームの数値の関係を、投手ごと、同じ球種の中で調べる。元の試合動画が要る。

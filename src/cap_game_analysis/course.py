@@ -33,6 +33,8 @@ MIN_PITCHES = 8
 SHUFFLES = 4000
 MIN_SCORE = 0.3
 FIELDS = ("pitch_id", "frame_index", "x", "y")
+READ_POINTS, AUTO_POINTS = "cap-points.csv", "cap-auto.csv"
+"""読み取った位置と、track-cap がモデルで求めた位置"""
 BOUNCED = "bounced"
 """任意の列。床に着いた後のコマに 1 を書く"""
 
@@ -86,6 +88,11 @@ def read_points(path: Path) -> dict[str, dict[int, Point]]:
                 raise TruthError(f"{path.name} の{line}行目が正しくないか、同じコマが2回あります")
             points[frame] = (x, y)
     return result
+
+
+def read_all_points(reports: Path) -> dict[str, dict[int, Point]]:
+    """人か AI が読んだ球はその位置を、読んでいない球は track-cap がモデルで求めた位置を使う。球の中では混ぜない。"""
+    return {k: v for name in (AUTO_POINTS, READ_POINTS) if (reports / name).is_file() for k, v in read_points(reports / name).items()}
 
 
 def read_bounces(path: Path) -> dict[str, int]:

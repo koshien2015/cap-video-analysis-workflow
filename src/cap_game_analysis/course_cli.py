@@ -20,12 +20,12 @@ import numpy as np
 
 from .config import ConfigError, MarksConfig
 from .console import tolerate_unprintable
-from .course import COURSE_VERSION, METRICS, SWEEP_FRACTION, correlation, relate
+from .course import AUTO_POINTS, COURSE_VERSION, METRICS, READ_POINTS, SWEEP_FRACTION, correlation, read_all_points, relate
 from .course_page import render
 from .course_rows import CHECK_FRACTIONS, CHECK_SHIFTS, PRACTICE, build_rows, load_setup, marks_of
 from .evaluate import TruthError, read_events
 from .pitches import game_config, iter_pitches
-from .video import VideoError, fingerprint, iter_frames, probe
+from .video import VideoError, fingerprint, iter_picked, probe
 from .workspace import Workspace, write_json
 
 FIRST, LAST, COLUMNS = 7, 18, 4
@@ -69,26 +69,25 @@ def _write_sheet(path: Path, tiles: list[np.ndarray]) -> None:
     path.write_bytes(data.tobytes())
 
 
-def make_sheets(ws: Workspace, video: Path, log: Callable[[str], None]) -> Path:
+def make_sheets(ws: Workspace, video: Path, log: Callable[[str], None], missing: bool = False) -> Path:
     marks = marks_of(ws)
     if fingerprint(video) != read_events(ws)["video_id"]:
         raise VideoError(f"解析したときと違う動画です: {video}")
     info = probe(video)
     pace = info.fps / 30
     pitches = [p for p in iter_pitches(ws) if p.release.frame is not None and p.outcome != PRACTICE]
+    known = read_all_points(ws.reports) if missing else {}
+    chosen = [p for p in pitches if p.pitch_id not in known]
     wanted: dict[int, list[str]] = {}
-    for p in pitches:
+    for p in chosen:
         for k in range(FIRST, LAST + 1):
             wanted.setdefault(p.release.frame + round(k * pace), []).append(p.pitch_id)
     directory = ws.reports / "cap-sheets"
     directory.mkdir(parents=True, exist_ok=True)
-    tiles: dict[str, list[np.ndarray]] = {p.pitch_id: [] for p in pitches}
-    last = max(wanted, default=-1)
-    for index, frame in iter_frames(info, None, game_config(ws).runtime.ffmpeg_threads):
-        for pid in wanted.get(index, ()):
+    tiles: dict[str, list[np.ndarray]] = {p.pitch_id: [] for p in chosen}
+    for index, frame in iter_picked(info, wanted, game_config(ws).runtime.ffmpeg_threads):
+        for pid in wanted[index]:
             tiles[pid].append(_tile(frame, marks, str(index)))
-        if index >= last:
-            break
     for pid, own in tiles.items():
         if own:
             _write_sheet(directory / f"{pid}.png", own)
@@ -170,7 +169,8 @@ def write_report(ws: Workspace) -> Path:
 
 def write_pooled(workspace: Path) -> Path:
     """cap-points.csv がある全試合を合わせる。別の試合の投手は、config.json の person が同じなら1人とみなす。"""
-    games = [Workspace(p.parent.parent) for p in sorted((workspace / "games").glob("*/reports/cap-points.csv"))]
+    games = [Workspace(d) for d in sorted((workspace / "games").glob("*"))
+             if any((d / "reports" / name).is_file() for name in (READ_POINTS, AUTO_POINTS))]
     if not games:
         raise TruthError(f"cap-points.csv がある試合がありません: {workspace / 'games'}")
     rows = [r for ws in games for r in build_rows(ws)]
@@ -203,8 +203,9 @@ def sheet_main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="cap-sheet", description="キャップの位置を読むための、目盛り付きの画像を作る")
     p.add_argument("--out", required=True, type=Path, help="analyze-game の作業フォルダ")
     p.add_argument("--video", required=True, type=Path, help="元の試合動画")
+    p.add_argument("--missing", action="store_true", help="track-cap でも読み取りでも、まだ位置が分からない球だけ作る")
     args = p.parse_args(argv)
-    return _run(lambda: make_sheets(Workspace(args.out), args.video, lambda m: print(m, file=sys.stderr, flush=True)))
+    return _run(lambda: make_sheets(Workspace(args.out), args.video, lambda m: print(m, file=sys.stderr, flush=True), args.missing))
 
 
 def main(argv: list[str] | None = None) -> int:
