@@ -1,10 +1,12 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { createInterface } from "node:readline";
 
 import type { z } from "zod";
 
 import { gamesSchema, type Games } from "../shared/contract";
+import { progressSchema, type Progress } from "../shared/jobs";
 import { sheetSchema, type Sheet } from "../shared/inputs";
 import {
   settingsSchema,
@@ -18,6 +20,12 @@ import {
 /** 画面にそのまま見せてよい理由。 */
 export class EngineError extends Error {}
 
+export interface AnalyzeOptions {
+  signal: AbortSignal;
+  onProgress: (progress: Progress) => void;
+  onLog: (line: string) => void;
+}
+
 export interface Engine {
   games(): Promise<Games>;
   /** 入力の画面の材料。inputs.sqlite の準備も済ませる */
@@ -28,6 +36,8 @@ export interface Engine {
   relocate(game: string, path: string): Promise<Settings>;
   settings(game: string): Promise<Settings>;
   saveSettings(game: string, wanted: SaveSettings): Promise<Settings>;
+  /** 解析する。途中で止めても、もう一度呼べば続きから動く */
+  analyze(game: string, options: AnalyzeOptions): Promise<void>;
   /** その時刻の画像（JPEG） */
   frame(game: string, sec: number): Promise<Buffer>;
 }
@@ -38,10 +48,25 @@ interface RunOptions {
   signal?: AbortSignal;
   /** 標準入力に渡す文字 */
   input?: string;
+  /** 1行出るたびに呼ぶ */
+  onOut?: (line: string) => void;
+  onErr?: (line: string) => void;
+}
+
+/** 自分で書いた「エラー:」の行があれば、そこから後だけを理由にする。 */
+function reasonOf(text: string): string {
+  const lines = text.trim().split(/\r?\n/);
+  const at = lines.findLastIndex((line) => line.startsWith("エラー: "));
+  return (at < 0 ? lines.slice(-LAST_LINES) : lines.slice(at)).join("\n").replace(/^エラー: /, "");
 }
 
 /** シェルを通さずに起動し、標準出力を返す。失敗したら、標準エラーの終わりを理由にする。 */
-export function run(command: string, args: string[], cwd: string, { signal, input = "" }: RunOptions = {}) {
+export function run(
+  command: string,
+  args: string[],
+  cwd: string,
+  { signal, input = "", onOut, onErr }: RunOptions = {},
+) {
   return new Promise<Buffer>((resolve, reject) => {
     const env = { ...process.env, PYTHONUTF8: "1", PYTHONPATH: path.join(cwd, "src") };
     const child = spawn(command, args, { cwd, env, signal, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
@@ -49,14 +74,23 @@ export function run(command: string, args: string[], cwd: string, { signal, inpu
     const err: Buffer[] = [];
     child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
     child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
+    if (onOut) createInterface({ input: child.stdout }).on("line", onOut);
+    if (onErr) createInterface({ input: child.stderr }).on("line", onErr);
     // 読まずに終わった相手へ書くと起きる。理由は終了コードと標準エラーから分かる
     child.stdin.on("error", () => undefined);
     child.stdin.end(input);
-    child.on("error", (cause) => reject(new EngineError(`解析エンジンを起動できません: ${cause.message}`, { cause })));
+    child.on("error", (cause) => {
+      // 止めたときは、本当に終わる（close）まで待つ。同じ試合をすぐ始めても、書き込みが重ならない
+      if (child.pid !== undefined) return;
+      reject(new EngineError(`解析エンジンを起動できません: ${cause.message}`, { cause }));
+    });
     child.on("close", (code) => {
       if (code === 0) return resolve(Buffer.concat(out));
-      const reason = Buffer.concat(err).toString("utf8").trim().split(/\r?\n/).slice(-LAST_LINES).join("\n");
-      reject(new EngineError(reason.replace(/^エラー: /, "") || `解析エンジンが止まりました（終了コード ${code}）`));
+      reject(
+        new EngineError(
+          reasonOf(Buffer.concat(err).toString("utf8")) || `解析エンジンが止まりました（終了コード ${code}）`,
+        ),
+      );
     });
   });
 }
@@ -86,17 +120,26 @@ function parse<T>(text: Buffer | string, schema: z.ZodType<T>): T {
   return parsed.data;
 }
 
+/** 進み具合の行でなければ null。推論の部品も標準出力に書くので、ほかの行が混ざる。 */
+export function parseProgress(line: string): Progress | null {
+  try {
+    return progressSchema.safeParse(JSON.parse(line)).data ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export const parseGames = (text: Buffer | string) => parse(text, gamesSchema);
 export const parseSheet = (text: Buffer | string) => parse(text, sheetSchema);
 
 export function pythonEngine(root: string, workspace: string, signal?: AbortSignal): Engine {
   const python = findPython(root);
-  const call = (module: string, args: string[], input?: string) =>
-    run(python, ["-m", `cap_game_analysis.${module}`, ...args, "--workspace", workspace], root, { signal, input });
+  const call = (module: string, args: string[], options?: RunOptions) =>
+    run(python, ["-m", `cap_game_analysis.${module}`, ...args, "--workspace", workspace], root, { signal, ...options });
   // 名前や場所が - で始まっても、引数の名前と取り違えられないように = でつなぐ
   const settings = async (command: string, options: Record<string, string>, input?: string, ...flags: string[]) =>
     parse(
-      await call("engine", [command, ...Object.entries(options).map(([k, v]) => `--${k}=${v}`), ...flags], input),
+      await call("engine", [command, ...Object.entries(options).map(([k, v]) => `--${k}=${v}`), ...flags], { input }),
       settingsSchema,
     );
   return {
@@ -110,6 +153,17 @@ export function pythonEngine(root: string, workspace: string, signal?: AbortSign
     settings: (game) => settings("settings", { game }),
     saveSettings: (game, { revision, values, check }) =>
       settings("save-settings", { game, revision }, JSON.stringify(values), ...(check ? ["--check"] : [])),
+    analyze: async (game, { signal: stop, onProgress, onLog }) => {
+      await call("engine", ["analyze", `--game=${game}`], {
+        signal: signal ? AbortSignal.any([signal, stop]) : stop,
+        onOut: (line) => {
+          const progress = parseProgress(line);
+          if (progress) onProgress(progress);
+          else onLog(line);
+        },
+        onErr: onLog,
+      });
+    },
     frame: (game, sec) => call("engine", ["frame", `--game=${game}`, `--sec=${sec}`]),
   };
 }

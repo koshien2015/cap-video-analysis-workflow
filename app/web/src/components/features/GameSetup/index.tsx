@@ -2,9 +2,11 @@ import { useState } from "react";
 
 import ui from "../../ui/ui.module.css";
 import { VideoPicker } from "../../ui/VideoPicker";
+import { Analysis } from "./Analysis";
 import styles from "./index.module.css";
 import { Pitchers } from "./Pitchers";
 import { Positions } from "./Positions";
+import { useAnalysis, type AnalysisModel } from "./useAnalysis";
 import { useGameSetup, type SetupModel } from "./useGameSetup";
 
 function MissingVideo({ gameId, name, model }: { gameId: string; name: string | null; model: SetupModel }) {
@@ -24,7 +26,7 @@ function MissingVideo({ gameId, name, model }: { gameId: string; name: string | 
   );
 }
 
-function SaveBar({ model }: { model: SetupModel }) {
+function SaveBar({ model, analysis }: { model: SetupModel; analysis: AnalysisModel }) {
   const { state, dirty, warnings, failure } = model;
   return (
     <div className={styles.save}>
@@ -47,8 +49,8 @@ function SaveBar({ model }: { model: SetupModel }) {
             ))}
           </ul>
           <div className={ui.row}>
-            <button type="button" className={ui.primary} onClick={() => void model.save(true)}>
-              このまま保存する
+            <button type="button" className={ui.primary} onClick={() => void analysis.agree()}>
+              このまま{analysis.follows ? "保存して解析する" : "保存する"}
             </button>
             <button type="button" onClick={model.dismiss}>
               直しに戻る
@@ -59,18 +61,29 @@ function SaveBar({ model }: { model: SetupModel }) {
         <div className={ui.row}>
           <button
             type="button"
-            className={ui.primary}
-            disabled={!dirty || state === "saving"}
-            onClick={() => void model.save(false)}
+            className={analysis.offered ? undefined : ui.primary}
+            disabled={!dirty || state === "saving" || analysis.active}
+            onClick={() => void analysis.submit(false)}
           >
             保存する
           </button>
+          {analysis.offered && (
+            <button
+              type="button"
+              className={ui.primary}
+              disabled={!analysis.ready || state === "saving"}
+              onClick={() => void analysis.submit(true)}
+            >
+              {dirty ? "保存して解析する" : analysis.label}
+            </button>
+          )}
           <span role="status">
-            {state === "saving"
-              ? "保存しています…"
-              : dirty
-                ? "まだ保存していません"
-                : state === "saved" && "保存しました"}
+            {analysis.hint ??
+              (state === "saving"
+                ? "保存しています…"
+                : dirty
+                  ? "まだ保存していません"
+                  : state === "saved" && "保存しました")}
           </span>
         </div>
       )}
@@ -80,6 +93,7 @@ function SaveBar({ model }: { model: SetupModel }) {
 
 export function GameSetup({ gameId }: { gameId: string }) {
   const model = useGameSetup(gameId);
+  const analysis = useAnalysis(gameId, model);
   const { settings, draft, error } = model;
   return (
     <div className={ui.page}>
@@ -129,7 +143,8 @@ export function GameSetup({ gameId }: { gameId: string }) {
             {settings.video && <p className={ui.sub}>動画: {settings.video.path}</p>}
           </section>
           <Pitchers gameId={gameId} model={model} />
-          <SaveBar model={model} />
+          <Analysis gameId={gameId} model={model} analysis={analysis} />
+          <SaveBar model={model} analysis={analysis} />
         </>
       )}
     </div>

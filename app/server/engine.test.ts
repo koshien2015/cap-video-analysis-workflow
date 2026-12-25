@@ -5,7 +5,7 @@ import path from "node:path";
 import { expect, test } from "vitest";
 
 import sample from "../shared/samples/games.json";
-import { findPython, parseGames, run } from "./engine";
+import { findPython, parseGames, parseProgress, run } from "./engine";
 
 const text = async (...args: Parameters<typeof run>) => (await run(...args)).toString("utf8");
 const node = (code: string) => text(process.execPath, ["-e", code], process.cwd());
@@ -48,4 +48,19 @@ test("Python の環境が無ければ、準備を案内する", () => {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("出た行をすぐ渡し、自分で書いた理由だけを見せる", async () => {
+  const out: string[] = [];
+  const code =
+    "console.log('1');console.log('2');console.error('記録');console.error('エラー: 範囲がありません');process.exit(2)";
+  const work = run(process.execPath, ["-e", code], process.cwd(), { onOut: (line) => out.push(line) });
+  await expect(work).rejects.toThrow(/^範囲がありません$/);
+  expect(out).toEqual(["1", "2"]);
+});
+
+test("進み具合に混ざったほかの行で止まらない", () => {
+  expect(parseProgress('{"stage":"pose","done":1,"total":9}')).toEqual({ stage: "pose", done: 1, total: 9 });
+  for (const line of ["load C:\\Users\\a.onnx with onnxruntime backend", "", "3", '{"stage":"x"}'])
+    expect(parseProgress(line)).toBeNull();
 });

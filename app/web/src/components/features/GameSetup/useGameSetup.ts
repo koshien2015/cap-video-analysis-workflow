@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import type { PitcherRow, Settings, Values } from "../../../../../shared/setup";
 import { fetchSettings, messageOf, relocateVideo, saveSettings } from "../../../lib/api";
@@ -47,6 +47,15 @@ export function useGameSetup(gameId: string) {
     return () => window.removeEventListener("beforeunload", stay);
   }, [dirty]);
 
+  /** 解析が終わった後など。設定は変わらないので、直しかけの内容はそのまま残す */
+  const refresh = useCallback(async () => {
+    try {
+      setSettings(await fetchSettings(gameId));
+    } catch (e) {
+      setError(messageOf(e));
+    }
+  }, [gameId]);
+
   const change = (patch: Partial<Values>) => {
     setDraft((old) => old && { ...old, ...patch });
     setState("idle");
@@ -92,6 +101,7 @@ export function useGameSetup(gameId: string) {
     warnings,
     change,
     save,
+    refresh,
     dismiss: () => setWarnings([]),
     reload: () => setAttempt((n) => n + 1),
     /** 動画の場所だけを覚え直す。直しかけの設定はそのまま残す */

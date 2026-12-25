@@ -65,6 +65,8 @@ pitcher-report --workspace analysis-workspace     # 全試合のSQLiteと投手�
 - 分析の JSON（`dashboard.json`）も同じ。`dashboard.py` の `VERSION`、`app/shared/analysis.ts`、`app/shared/samples/dashboard.json` を一緒に直す。見本は `UPDATE_SAMPLES=1` を付けて `tests/test_dashboard.py` を実行すると作り直せる。
 - 動画の登録と設定の読み書きは `game_setup.py` が受け持ち、`cap-engine` の `videos`、`register`、`relocate`、`settings`、`save-settings`、`frame` から呼ぶ。設定の検査は `config.py` と `camera.py` だけで行い、TypeScript では形だけを見る。
 - 動画の場所は `inputs.sqlite` の `videos` に置く。登録していない（コマンドで解析した）試合は、`reports/summary.json` の場所を使う。
+- 解析は `cap-engine analyze` が、登録した動画と設定を確かめてから `analyze-game` を呼ぶ。`--progress` を付けると、進み具合を1行に1つの JSON で標準出力に書く。推論の部品も標準出力に書くことがあるので、JSON でない行は記録として扱う。
+- 順番待ちは `app/server/jobs.ts` がメモリに持つ。アプリを閉じると消えるが、済んだ区間は `pose.done.json` と `render.done.json` で分かるので、始め直せば続きから動く。
 - 位置を決める画面の画像は、FFmpeg で1枚ずつ取り出す。ブラウザで再生できない形式の動画でも使えるようにするため。
 - 入力の画面の材料（選択肢、区間、リリースの候補）は `cap-engine pitches` が出す。入力そのものは API が `inputs.sqlite` を直接読み書きする。表を作るのと版を上げるのは Python だけ。表を変えたら、`inputs.py` の `VERSION`、`app/shared/inputs.ts` の `INPUTS_VERSION`、`app/shared/samples/inputs.sql` を一緒に直す。
 - `better-sqlite3` は版12を使う。版13は出来合いの部品が付かず、開発の道具が無い PC では入らない。

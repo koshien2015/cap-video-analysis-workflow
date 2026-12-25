@@ -1,4 +1,6 @@
 import { gameHref, inputHref, registerHref, setupHref } from "../../../useRoute";
+import type { Job } from "../../../../../shared/jobs";
+import { jobText, useJobs } from "../../../lib/useJobs";
 import styles from "./index.module.css";
 import { useGameList, type GameRow, type Progress } from "./useGameList";
 
@@ -12,12 +14,13 @@ function Count({ value }: { value: Progress | null }) {
   );
 }
 
-function Next({ row }: { row: GameRow }) {
+function Next({ row, job }: { row: GameRow; job: Job | undefined }) {
+  if (job) return <a href={setupHref(row.id)}>{jobText(job)}</a>;
   if (row.error) return <span className={styles.error}>読めません: {row.error}</span>;
   return row.nextHref ? <a href={row.nextHref}>{row.next}</a> : <>{row.next}</>;
 }
 
-function Row({ row }: { row: GameRow }) {
+function Row({ row, job }: { row: GameRow; job: Job | undefined }) {
   return (
     <tr>
       <th scope="row">
@@ -48,7 +51,7 @@ function Row({ row }: { row: GameRow }) {
         <Count value={row.caps} />
       </td>
       <td className={styles.next}>
-        <Next row={row} />
+        <Next row={row} job={job} />
       </td>
     </tr>
   );
@@ -56,6 +59,7 @@ function Row({ row }: { row: GameRow }) {
 
 export function GameList() {
   const { rows, error, isLoading, reload } = useGameList();
+  const { jobs } = useJobs(reload);
   return (
     <div className={styles.page}>
       <div className={styles.head}>
@@ -88,7 +92,7 @@ export function GameList() {
               </thead>
               <tbody>
                 {rows.map((row) => (
-                  <Row key={row.id} row={row} />
+                  <Row key={row.id} row={row} job={jobs.find((j) => j.game === row.id)} />
                 ))}
               </tbody>
             </table>
