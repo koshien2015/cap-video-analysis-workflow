@@ -43,6 +43,6 @@ FFmpeg、uv、Python の仮想環境、GPU 版の ONNX Runtime をまとめて�
 uv run --no-sync fetch-cap-model
 ```
 
-- 配布するモデルの版、URL、SHA-256 は `src/cap_game_analysis/cap_model.json` にある。**今は URL が未設定**なので、持っている PC から `models/cap.onnx` をコピーする。
+- 配布するモデルの版、URL、SHA-256 は `src/cap_game_analysis/cap_model.json` にある。置き場所は、このリポジトリの [GitHub Releases](https://github.com/koshien2015/cap-video-analysis-workflow/releases)。
 - 期限付きの URL を受け取ったときは `--url` で渡す。照合は同じ。
 - 新しい版が出たら、前の配布版は置き換える。自分で学習したモデルは残す。配布版に替えるときは `--force` を付ける。

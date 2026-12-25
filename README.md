@@ -44,7 +44,7 @@ flowchart TD
 
 Windows、macOS、Linux で動くように作っている。準備の手順は OS ごとに違うので、[環境の準備](docs/setup.md)を参照。解析は NVIDIA GPU があると速く、無ければ CPU で動く。動作を確かめたのは Windows と Linux で、macOS の実機ではまだ確かめていない。
 
-キャップの軌道をモデルで求めるには、`models/cap.onnx` も要る。準備のスクリプトが取得する（[配布先の URL は未設定](docs/setup.md#キャップ検出モデル)で、今は持っている PC からコピーする）。素材を足して学習し直す手順は[キャップ検出モデル](docs/cap-detector.md)を参照。
+キャップの軌道をモデルで求めるには、`models/cap.onnx` も要る。[準備のスクリプトが GitHub Releases から取得する](docs/setup.md#キャップ検出モデル)。素材を足して学習し直す手順は[キャップ検出モデル](docs/cap-detector.md)を参照。
 
 ## アプリを開く
 
