@@ -1,7 +1,6 @@
 import { useMemo, useState, type RefObject } from "react";
 
 import type { Dashboard, Pitch } from "../../../../../shared/analysis";
-import { videoSrc } from "../../../lib/api";
 import { batterLabel, pitcherLabel, pitchTitle, signed, styleOf } from "../../../lib/pitches";
 import type { PoseLayer } from "../../ui/PoseStage";
 import { usePlayer } from "../../ui/usePlayer";
@@ -53,7 +52,6 @@ export function usePitchView(data: Dashboard, pitch: Pitch, types: Types, video:
     to,
     hasVideo,
     dropVideo: () => setHasVideo(false),
-    videoSrc: videoSrc(pitch.game, pitch.id),
     course,
     curves: curveOf(pitch),
     points: pitch.course ? [{ key: pitch.key, course: pitch.course, style, label: pitchTitle(pitch) }] : [],

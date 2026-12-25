@@ -1,4 +1,4 @@
-"""analyze-game: 試合動画から投球区間・骨格・重ね描き動画を作る。
+"""analyze-game: 試合動画から投球区間・骨格・1球ごとの動画を作る。
 
     analyze-game --video match.mp4 --game-id 123 --config config.json --out analysis-workspace/games/123
     analyze-game --video match.mp4 --game-id 123 --out ... --stage pose     # その工程まで
@@ -32,7 +32,7 @@ STAGES = ("detect", "pose", "verify", "render")
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(prog="analyze-game", description="試合動画から投球区間・骨格・重ね描き動画を作る")
+    p = argparse.ArgumentParser(prog="analyze-game", description="試合動画から投球区間・骨格・1球ごとの動画を作る")
     p.add_argument("--video", required=True, type=Path, help="試合動画")
     p.add_argument("--game-id", required=True, help="scoresheet の試合 ID（照合で使う。今は記録だけ）")
     p.add_argument("--out", required=True, type=Path, help="作業フォルダ（例: analysis-workspace/games/<試合ID>）")
@@ -42,7 +42,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--inference-threads", type=int)
     p.add_argument("--ffmpeg-threads", type=int)
     p.add_argument("--stage", choices=STAGES, default="render", help="ここまで実行する（既定: render）")
-    p.add_argument("--render-only-pitches", action="store_true", help="投球と判定した区間だけ重ね描きする")
+    p.add_argument("--render-only-pitches", action="store_true", help="投球と判定した区間だけ動画を切り出す")
     p.add_argument("--evaluate", action="store_true", help="reports/truth.csv の正解と比べて精度を出す")
     p.add_argument("--preview", action="store_true",
                    help="解析せず、設定した範囲を動画に重ねた画像（reports/roi-preview.jpg）だけを作る")

@@ -3,7 +3,7 @@
     form-view --out analysis-workspace/games/c1516   # reports/form-view.html
 
 リリースの瞬間・腰の位置・胴の長さを揃える。
-作業フォルダの pose.json と overlay.mp4 だけを使うので、元の試合動画は要らない。
+作業フォルダの pose.json と1球ごとの動画だけを使うので、元の試合動画は要らない。
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ import cv2
 import numpy as np
 
 from .backends import KEYPOINT_NAMES, Person
+from .clips import drawn_frames
 from .config import ConfigError
 from .console import tolerate_unprintable
 from .evaluate import TruthError
@@ -66,27 +67,15 @@ def crop(image: np.ndarray, centre: np.ndarray, scale: float) -> np.ndarray:
 
 
 def write_sheet(ws: Workspace, pid: str, track: PoseTrack, start: int, release: int, scale: float) -> str:
-    """1球分の画像を1枚に並べる。overlay.mp4 の k 番目は、元の動画の start + k のフレーム。"""
+    """1球分の画像を1枚に並べる。"""
     first, last = release - BEFORE, release + AFTER
     hips = [h for s in track.samples if first <= s.frame_index <= last and (h := _hip(s.person)) is not None]
     centre = np.median(hips, axis=0)
     rows = (last - first) // COLUMNS + 1
     sheet = np.zeros((rows * TILE[1], COLUMNS * TILE[0], 3), np.uint8)
-    video, found = cv2.VideoCapture(str(ws.pitch_dir(pid) / "overlay.mp4")), False
-    try:
-        for index in range(start, last + 1):
-            ok, image = video.read()
-            if not ok:
-                break
-            if index < first:
-                continue
-            row, column = divmod(index - first, COLUMNS)
-            sheet[row * TILE[1]:(row + 1) * TILE[1], column * TILE[0]:(column + 1) * TILE[0]] = crop(image, centre, scale)
-            found = True
-    finally:
-        video.release()
-    if not found:
-        raise TruthError(f"{pid} の overlay.mp4 が読めません（analyze-game を render まで実行してください）")
+    for index, image in drawn_frames(ws, pid, start, first, last + 1, track):
+        row, column = divmod(index - first, COLUMNS)
+        sheet[row * TILE[1]:(row + 1) * TILE[1], column * TILE[0]:(column + 1) * TILE[0]] = crop(image, centre, scale)
     path = ws.reports / "form-view" / f"{pid}.jpg"
     path.parent.mkdir(parents=True, exist_ok=True)
     write_jpeg(path, sheet, 85)

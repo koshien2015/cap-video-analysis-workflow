@@ -3,8 +3,6 @@ import { useState } from "react";
 import { STAGES, useJobs } from "../../../lib/useJobs";
 import type { SetupModel } from "./useGameSetup";
 
-const ALL = Object.keys(STAGES).length;
-
 export function useAnalysis(gameId: string, model: SetupModel) {
   const { settings, draft, dirty } = model;
   const { jobs, error, start, stop } = useJobs(model.refresh);
@@ -30,13 +28,15 @@ export function useAnalysis(gameId: string, model: SetupModel) {
     follows,
     remaining: remaining.map((stage) => STAGES[stage]),
     /** 途中まで済んでいれば、続きから動く */
-    label: remaining.length < ALL ? "続きから解析する" : "解析する",
+    label: remaining.includes("detect") ? "解析する" : "続きから解析する",
     ready: placed && settings?.video?.found === true,
     hint: active
       ? "解析している間は保存できません"
       : offered && !placed
         ? "投手と打者の範囲を決めると解析できます"
-        : null,
+        : offered && draft && !(draft.rubber.length && draft.plate.length)
+          ? "投手板とベースの位置も決めると、キャップの軌道も続けて求めます"
+          : null,
     submit: (analyze: boolean) => save(false, analyze),
     agree: () => save(true, follows),
     stop: () => stop(gameId),

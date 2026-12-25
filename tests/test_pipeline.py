@@ -3,6 +3,7 @@
 import csv
 import json
 
+import cv2
 import numpy as np
 import pytest
 
@@ -69,7 +70,7 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def test_動画から投球区間と骨格と重ね描きを作る(game):
+def test_動画から投球区間と骨格と1球ごとの動画を作る(game):
     assert cli.main(game["args"]) == 0
     out = game["out"]
     events = read(out / "detection" / "pitch-events.json")["events"]
@@ -91,8 +92,16 @@ def test_動画から投球区間と骨格と重ね描きを作る(game):
 
     sheet = read_image(out / "pitches" / "pitch-0001" / "sheet.jpg")
     assert sheet.shape[1] == 640 * 3
-    overlay = probe(out / "pitches" / "pitch-0001" / "overlay.mp4")
-    assert overlay.frame_count == event["end_frame"] - event["start_frame"]
+    path = out / "pitches" / "pitch-0001" / "clip.mp4"
+    assert probe(path).frame_count == event["end_frame"] - event["start_frame"]
+    # 骨格を描き込まない。投手の骨格のある所も、元の映像のまま
+    video = cv2.VideoCapture(str(path))
+    clip = [video.read()[1] for _ in indices]
+    video.release()
+    source = frames()
+    for k in (0, 10, len(indices) - 1):
+        assert np.abs(clip[k].astype(int) - source[indices[k]].astype(int)).mean() < 3
+        assert np.ptp(clip[k][60:100].astype(int), axis=2).max() < 30  # 灰色の映像に、骨格の色が無い
 
     manifest = read(out / "manifest.json")
     assert [p["pitch_id"] for p in manifest["pitches"]] == ["pitch-0001"]
@@ -129,21 +138,24 @@ def test_途中で止まった区間だけやり直す(game):
     assert len(game["backend"].seen) == before * 2
 
 
-def test_重ね描きも済んだ区間は作り直さず進み具合を出す(game, capsys):
+def test_動画も済んだ区間は作り直さず進み具合を出す(game, capsys):
     assert cli.main(game["args"] + ["--progress"]) == 0
     ticks = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [t["stage"] for t in ticks] == ["detect", "pose", "pose", "render", "render"]
     assert ticks[-1] == {"stage": "render", "done": 1, "total": 1}
-    overlay = game["out"] / "pitches" / "pitch-0001" / "overlay.mp4"
-    before = overlay.stat().st_mtime_ns
+    clip = game["out"] / "pitches" / "pitch-0001" / "clip.mp4"
+    before = clip.stat().st_mtime_ns
     (game["out"] / "stages" / "render.json").unlink()
     assert cli.main(game["args"]) == 0
-    assert overlay.stat().st_mtime_ns == before
+    assert clip.stat().st_mtime_ns == before
     assert capsys.readouterr().out == ""
-    overlay.unlink()
+    clip.unlink()
+    old = clip.with_name("overlay.mp4")
+    old.write_bytes(b"old")
     (game["out"] / "stages" / "render.json").unlink()
     assert cli.main(game["args"]) == 0
-    assert overlay.is_file()
+    assert clip.is_file() and not old.exists()  # 描き込んだ頃の動画は残さない
+    assert not clip.with_name("clip.part.mp4").exists()
 
 
 def test_設定の誤りは終了コード2(game, tmp_path):

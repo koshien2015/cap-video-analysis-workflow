@@ -68,7 +68,9 @@ pitcher-report --workspace analysis-workspace     # 全試合のSQLiteと投手�
 - 解析は `cap-engine analyze` が、登録した動画と設定を確かめてから `analyze-game` を呼ぶ。`--progress` を付けると、進み具合を1行に1つの JSON で標準出力に書く。推論の部品も標準出力に書くことがあるので、JSON でない行は記録として扱う。
 - 打席の直しは `at_bat_review.py` が受け持つ。割り当てを計算し直して、守れない直しを断る必要があるので、API から直接は書かない。決めた区切りは `at_bats.py` の探索に条件として渡す。
 - キャップの画面の材料は `cap_review.py` が出す。読んだ位置は1球ずつ、API が `cap_points` に直接書く。座標は画素の中心を整数とするので、画面の図では 0.5 ずらす。
-- 解析と軌道の仕事は、同じ順番待ちに並ぶ。
+- 軌道は `cap-engine analyze` が、姿勢の推定と動画の切り出しに続けて求める。投手板とベースの位置が無ければ飛ばす。求め直しが要るかは、投球の判定、位置、モデル、プログラムの版から決め、`stages/cap.json` に残す。「軌道をもう一度求める」の仕事も、解析と同じ順番待ちに並ぶ。
+- 1球の動画には骨格を描き込まず、画面の `Film` が重ねる。重ねるもの（骨格、軌道）は `app/server/motion.ts` が `pose.json`、`cap_points`、`cap-auto.csv` から1球分を返す。動画の k 番目のコマが、区間の最初のコマ + k。
+- 重ねるコマは `requestVideoFrameCallback` が返す時刻で決める。`currentTime` は映像より先に進むことがあるので、使えないブラウザだけで使う。
 - 順番待ちは `app/server/jobs.ts` がメモリに持つ。アプリを閉じると消えるが、済んだ区間は `pose.done.json` と `render.done.json` で分かるので、始め直せば続きから動く。
 - 位置を決める画面の画像は、FFmpeg で1枚ずつ取り出す。ブラウザで再生できない形式の動画でも使えるようにするため。
 - 入力の画面の材料（選択肢、区間、リリースの候補）は `cap-engine pitches` が出す。入力そのものは API が `inputs.sqlite` を直接読み書きする。表を作るのと版を上げるのは Python だけ。表を変えたら、`inputs.py` の `VERSION`、`app/shared/inputs.ts` の `INPUTS_VERSION`、`app/shared/samples/inputs.sql` を一緒に直す。

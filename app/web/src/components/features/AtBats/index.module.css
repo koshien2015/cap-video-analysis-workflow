@@ -54,13 +54,6 @@
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
-.panel video {
-  display: block;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  background: #000;
-  border-radius: 6px;
-}
 @media (max-width: 700px) {
   .panel {
     grid-template-columns: minmax(0, 1fr);

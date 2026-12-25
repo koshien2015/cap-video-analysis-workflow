@@ -1,16 +1,10 @@
 import { useState, type RefObject } from "react";
 
 import type { SheetPitch } from "../../../../../shared/inputs";
+import { frameAt, timeOf } from "../../../lib/clip";
 
 /** リリースの少し前から見せる */
 const LEAD_SEC = 0.7;
-
-/** 動画の時刻と、元の動画のコマの番号を行き来する。切り出した動画の k 番目は、startFrame + k のコマ。 */
-export function frameAt(sec: number, fps: number, { startFrame, endFrame }: SheetPitch): number {
-  return Math.min(endFrame - 1, startFrame + Math.floor(sec * fps + 0.01));
-}
-/** そのコマの表示時間の真ん中。端を指すと、隣のコマが出ることがある */
-export const timeOf = (frame: number, fps: number, { startFrame }: SheetPitch) => (frame - startFrame + 0.5) / fps;
 
 function seek(film: HTMLVideoElement, sec: number, rate = film.playbackRate) {
   film.currentTime = sec;

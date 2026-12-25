@@ -13,8 +13,8 @@ from test_form import ws  # noqa: F401
 from test_keyframes import RELEASE
 
 
-def _video(ws, frames=70):
-    sink = VideoSink(ws.pitch_dir("pitch-0001") / "overlay.mp4", 320, 240, 30, 1)
+def _video(ws, frames=70, name="overlay.mp4"):
+    sink = VideoSink(ws.pitch_dir("pitch-0001") / name, 320, 240, 30, 1)
     for i in range(frames):
         # 圧縮による数階調のずれと、隣のフレームへのずれを区別する。
         sink.write(np.full((240, 320, 3), 255 if i == RELEASE else 0, np.uint8))
@@ -53,6 +53,19 @@ def test_リリースの画像が決まった位置に入る(ws):  # noqa: F811
     assert centre.mean() > 240
 
 
+def test_骨格の無い動画には投手の骨格を重ねて載せる(ws):  # noqa: F811
+    from cap_game_analysis.clips import drawn_frames
+    from cap_game_analysis.pitches import iter_pitches
+
+    pitch = next(iter_pitches(ws))
+    def colour(name):
+        _video(ws, name=name)
+        ((index, image),) = drawn_frames(ws, "pitch-0001", pitch.start_frame, pitch.start_frame + 5, pitch.start_frame + 6, pitch.track)
+        assert index == pitch.start_frame + 5
+        return int(np.ptp(image.astype(int), axis=2).max())
+    assert colour("overlay.mp4") < 30 < colour("clip.mp4")  # 両方あれば、骨格の無い方を使う
+
+
 def test_動画が無ければ止まる(ws, capsys):  # noqa: F811
     assert main(["--out", str(ws.root)]) == 2
-    assert "overlay.mp4" in capsys.readouterr().err
+    assert "clip.mp4" in capsys.readouterr().err

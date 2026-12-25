@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass
 import cv2
 
 from .camera import Camera, solve_camera
+from .clips import clip_path
 from .config import ConfigError, MarksConfig
 from .course import (READ_POINTS, SWEEP_FRACTION, Point, batter_side, in_zone, measure_delivery, position_at,
                      strike_zone)
@@ -50,8 +51,8 @@ def frame_size(ws: Workspace) -> tuple[int, int]:
     index = read_json(ws.reports / "cap-sheets" / "index.json")
     if index is not None:
         return index["width"], index["height"]
-    for path in sorted(ws.root.glob("pitches/*/overlay.mp4")):
-        video = cv2.VideoCapture(str(path))
+    for directory in sorted(ws.pitches.glob("*")):
+        video = cv2.VideoCapture(str(clip_path(directory)))
         size = int(video.get(cv2.CAP_PROP_FRAME_WIDTH)), int(video.get(cv2.CAP_PROP_FRAME_HEIGHT))
         video.release()
         if all(size):

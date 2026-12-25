@@ -1,10 +1,11 @@
-"""工程の段取り: detect（投球候補）→ pose（姿勢推定と投球の判定）→ render（重ね描き動画）。
+"""工程の段取り: detect（投球候補）→ pose（姿勢推定と投球の判定）→ render（1球ごとの動画）。
 
 どの工程も動画を先頭から1回だけ順に読む。区間の外のフレームは読み飛ばすだけで推論しない。
 """
 
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -15,6 +16,7 @@ import numpy as np
 
 from .activity import Candidate, activity_series, find_candidates
 from .backends import PoseBackend
+from .clips import BURNED, CLIP
 from .config import GameConfig, digest
 from .keyframes import KEYFRAMES_VERSION, find_release, home_direction
 from .posetrack import PoseSample, PoseTrack, from_pose_json, to_pose_json
@@ -26,6 +28,8 @@ from .video import VideoInfo, iter_frames, write_jpeg
 from .workspace import Workspace, read_json, write_json
 
 ANALYSIS_VERSION = "game-analysis/0.1"
+RENDER_VERSION = "clip/0.1"
+"""0.1 から、動画には骨格を描き込まない"""
 Log = Callable[[str], None]
 Tick = Callable[[str, int, int], None]
 """進み具合（工程、済んだ数、全体の数）の届け先"""
@@ -62,7 +66,7 @@ def _verify_key(ws: Workspace, config: GameConfig) -> str:
 
 
 def _render_key(ws: Workspace, only_pitches: bool) -> str:
-    return digest([ANALYSIS_VERSION, ws.stage_digest("verify"), only_pitches])
+    return digest([ANALYSIS_VERSION, RENDER_VERSION, ws.stage_digest("verify"), only_pitches])
 
 
 def stale_stages(ws: Workspace, video_id: str, config: GameConfig) -> list[str]:
@@ -268,6 +272,12 @@ def run_render(info: VideoInfo, config: GameConfig, ws: Workspace, log: Log, onl
 
     def finish(event: dict) -> None:
         _finish(sink, sheet, ws, event)
+        directory = ws.pitch_dir(event["pitch_id"])
+        os.replace(directory / PART, directory / CLIP)
+        try:
+            (directory / BURNED).unlink(missing_ok=True)
+        except PermissionError:
+            pass  # アプリで再生中。残っても CLIP を先に使う
         write_json(ws.pitch_dir(event["pitch_id"]) / RENDERED, {"digest": key})
         tick("render", reused + cursor + 1, len(wanted))
 
@@ -281,12 +291,11 @@ def run_render(info: VideoInfo, config: GameConfig, ws: Workspace, log: Log, onl
         if index < start:
             continue
         if sink is None:
-            sink = VideoSink(ws.pitch_dir(event["pitch_id"]) / "overlay.mp4", info.width, info.height, info.fps,
+            sink = VideoSink(ws.pitch_dir(event["pitch_id"]) / PART, info.width, info.height, info.fps,
                              config.runtime.ffmpeg_threads)
-        image = _overlay(frame, index, info, event, tracks[event["pitch_id"]])
-        sink.write(image)
+        sink.write(frame)
         if index in _sheet_frames(event):
-            sheet[index] = image
+            sheet[index] = _overlay(frame, index, info, event, tracks[event["pitch_id"]])
     if sink:
         finish(windows[cursor][2])
     seconds = time.perf_counter() - started
@@ -295,11 +304,12 @@ def run_render(info: VideoInfo, config: GameConfig, ws: Workspace, log: Log, onl
     return StageResult("render", False, seconds, {"videos": len(wanted), "reused": reused})
 
 
-RENDERED = "render.done.json"
+RENDERED, PART = "render.done.json", "clip.part.mp4"
+"""書き終わるまでは別の名前にし、途中で止まっても、前の動画を見られるままにする"""
 
 
 def _is_rendered(directory: Path, key: str) -> bool:
-    return (read_json(directory / RENDERED) or {}).get("digest") == key and (directory / "overlay.mp4").is_file()
+    return (read_json(directory / RENDERED) or {}).get("digest") == key and (directory / CLIP).is_file()
 
 
 def _sheet_frames(event: dict) -> tuple[int, int, int]:

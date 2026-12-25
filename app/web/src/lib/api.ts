@@ -5,6 +5,7 @@ import { atBatSheetSchema, type LinkRequest, type SaveFixes, type UnlinkRequest 
 import { capPointsSchema, capsSchema, type CapChange } from "../../../shared/caps";
 import { pitchInputSchema, pitchInputsSchema, type Change } from "../../../shared/inputs";
 import { jobsSchema, type JobKind } from "../../../shared/jobs";
+import { motionSchema } from "../../../shared/motion";
 import { settingsSchema, videosSchema, type Register, type SaveSettings } from "../../../shared/setup";
 import { buildSchema, errorSchema, gamesSchema } from "../../../shared/contract";
 
@@ -61,6 +62,9 @@ export const fetchPitchInputs = (game: string) => call(pitchesPath(game), pitchI
 export const savePitchInput = (game: string, pitch: string, change: Change) =>
   call(`${pitchesPath(game)}/${encodeURIComponent(pitch)}`, pitchInputSchema, send("PUT", change));
 
+export const fetchMotion = (game: string, pitch: string) =>
+  call(`${pitchesPath(game)}/${encodeURIComponent(pitch)}/motion`, motionSchema);
+
 const atBatsPath = (game: string) => `${gamePath(game)}/at-bats`;
 export const fetchAtBats = (game: string) => call(atBatsPath(game), atBatSheetSchema);
 export const saveAtBatFixes = (game: string, wanted: SaveFixes) =>
@@ -78,6 +82,6 @@ export const capFrameSrc = (game: string, pitch: string, frame: number) =>
   `/workspace/games/${encodeURIComponent(game)}/cap-frames/${encodeURIComponent(pitch)}/${frame}.jpg`;
 
 export const videoSrc = (game: string, pitch: string) =>
-  `/workspace/games/${encodeURIComponent(game)}/pitches/${encodeURIComponent(pitch)}/overlay.mp4`;
+  `/workspace/games/${encodeURIComponent(game)}/pitches/${encodeURIComponent(pitch)}/clip.mp4`;
 
 export const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));

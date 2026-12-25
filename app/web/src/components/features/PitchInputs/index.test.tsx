@@ -5,8 +5,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { EMPTY_INPUT, type Change, type PitchInput } from "../../../../../shared/inputs";
 import sample from "../../../../../shared/samples/pitches.json";
+import { frameAt, timeOf } from "../../../lib/clip";
+import { motion } from "../../../test-data";
 import { PitchInputs } from "./index";
-import { frameAt, timeOf } from "./useClip";
 import { parseSpeed } from "./usePitchInputs";
 
 type Reply = { status: number; body: unknown };
@@ -22,6 +23,7 @@ beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockReturnValue(undefined);
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/motion")) return Response.json(motion);
     if (!init) return Response.json({ ...sample, inputs: stored });
     const change = JSON.parse(String(init.body)) as Change;
     const pitch = String(url).split("/").at(-1) ?? "";

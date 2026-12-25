@@ -1,7 +1,7 @@
 [project]
 name = "cap-game-analysis"
 version = "0.1.0"
-description = "キャップ野球の試合動画から、投球区間の抽出・投手と打者の姿勢推定・重ね描き動画の生成を行う"
+description = "キャップ野球の試合動画から、投球区間の抽出・投手と打者の姿勢推定・1球ごとの動画の切り出しを行う"
 requires-python = ">=3.11,<3.13"
 dependencies = [
   "numpy>=1.26",

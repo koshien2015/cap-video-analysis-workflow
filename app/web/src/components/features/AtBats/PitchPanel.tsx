@@ -1,8 +1,8 @@
 import { useState } from "react";
 
 import type { AtBatSheet } from "../../../../../shared/at-bats";
-import { videoSrc } from "../../../lib/api";
 import { inputHref } from "../../../useRoute";
+import { Film } from "../../ui/Film";
 import ui from "../../ui/ui.module.css";
 import styles from "./index.module.css";
 import { guess, linkOf, type AtBatsModel } from "./useAtBats";
@@ -21,14 +21,9 @@ export function PitchPanel({ gameId, sheet, pitch, model }: Props) {
   const [order, setOrder] = useState(() => fixed?.order ?? guess(sheet, pitch));
   return (
     <section className={styles.panel} aria-label={`${pitch} の直し`}>
-      <video
-        src={videoSrc(gameId, pitch)}
-        controls
-        muted
-        playsInline
-        preload="metadata"
-        aria-label={`${pitch} の映像`}
-      />
+      <div>
+        <Film game={gameId} pitch={pitch} controls preload="auto" />
+      </div>
       <div className={ui.stack}>
         <strong>{pitch}</strong>
         {link && (

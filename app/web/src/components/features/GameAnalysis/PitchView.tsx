@@ -3,6 +3,7 @@ import { useRef } from "react";
 import type { Dashboard, Pitch } from "../../../../../shared/analysis";
 import { METRIC_UNITS, metricDigits } from "../../../lib/pitches";
 import { inputHref } from "../../../useRoute";
+import { Film } from "../../ui/Film";
 import { Mark } from "../../ui/Mark";
 import { PlayerControls } from "../../ui/PlayerControls";
 import { PoseStage } from "../../ui/PoseStage";
@@ -53,16 +54,16 @@ export function PitchView({ data, pitch, types }: { data: Dashboard; pitch: Pitc
                   label="投手の骨格とキャップの位置"
                 />
                 {view.hasVideo && (
-                  <video
-                    ref={video}
-                    src={view.videoSrc}
-                    muted
-                    playsInline
-                    preload="auto"
-                    aria-label="投球の映像"
-                    onLoadedMetadata={view.player.align}
-                    onError={view.dropVideo}
-                  />
+                  <div>
+                    <Film
+                      game={pitch.game}
+                      pitch={pitch.id}
+                      video={video}
+                      preload="auto"
+                      onLoadedMetadata={view.player.align}
+                      onError={view.dropVideo}
+                    />
+                  </div>
                 )}
               </div>
               <PlayerControls player={view.player} from={view.from} to={view.to} />
