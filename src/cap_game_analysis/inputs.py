@@ -1,4 +1,4 @@
-"""人が入力したもの（投球かどうか、結果、球種、球速、リリースの直し、キャップの位置）と動画の場所を inputs.sqlite に置く。
+"""人が入力したもの（投球かどうか、結果、球種、球速、リリースの直し、キャップの位置、打席の区切り）と動画の場所を inputs.sqlite に置く。
 
     inputs --workspace analysis-workspace                    # 入力の件数を見る
     inputs --workspace analysis-workspace --export 控え       # 試合ごとの CSV に書き出す
@@ -29,7 +29,7 @@ from .labels import OUTCOME_LABELS, PITCH_TYPES, SPEED_KMH
 from .workspace import Workspace, read_json
 
 FILE = "inputs.sqlite"
-VERSION = 4
+VERSION = 5
 """上げたら、app/shared/inputs.ts の INPUTS_VERSION も合わせる"""
 SCHEMAS = {1: """
 CREATE TABLE pitch_truth (
@@ -65,9 +65,14 @@ CREATE TABLE videos (
   game_id TEXT PRIMARY KEY, path TEXT NOT NULL, video_id TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL,
   duration_sec REAL NOT NULL
 );
+""", 5: """
+CREATE TABLE at_bat_fixes (
+  game_id TEXT NOT NULL, pitch_id TEXT NOT NULL, book_order INTEGER, PRIMARY KEY (game_id, pitch_id)
+);
 """}
 """版ごとに足す表。前の版の SQLite には、足りない版の分だけを順に足す。"""
 """is_pitch と pitch_type の NULL、outcome の空文字は「まだ選んでいない」。
+at_bat_fixes は打席の最初の球で、book_order はスコアブックのその攻撃の何番目の打席か（0始まり）。NULL は区切りだけを決めたもの。
 pitch_speeds は、球速が分かる球だけ。pitch_results の列にすると、球速の無い CSV を取り込んだときに消える。
 imports の rows_hash は、取り込んだ直後の表の中身。今の中身と違えば、CSV 以外から直されている。"""
 
@@ -92,6 +97,8 @@ class Inputs:
     """投球 → 床に着いた後の最初のコマ"""
     speeds: dict[str, float]
     """スピードガンの表示（km/h）。分かる球だけ"""
+    at_bats: dict[str, int | None]
+    """人が決めた打席の最初の球 → スコアブックの何番目の打席か"""
 
 
 def _truth_rows(path: Path) -> list[Row]:
@@ -132,6 +139,15 @@ def _speed_rows(path: Path) -> list[Row]:
     return result
 
 
+def _at_bat_rows(path: Path) -> list[Row]:
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        rows = {r["pitch_id"]: (r["book_order"] or "").strip() for r in csv.DictReader(f)}
+    for pid, order in rows.items():
+        if order and not order.isdigit():
+            raise TruthError(f"{pid} の打席の番号が分かりません: {order}")
+    return [(pid, int(order) if order else None) for pid, order in rows.items()]
+
+
 def _point_rows(path: Path) -> list[Row]:
     bounces = read_bounces(path)
     return [(pid, frame, x, y, int(pid in bounces and frame >= bounces[pid]))
@@ -152,6 +168,7 @@ SOURCES = {
     "release-fixes.csv": _Source("release_fixes", ("pitch_id", "release_frame"), lambda p: list(read_release_frames(p).items())),
     READ_POINTS: _Source("cap_points", (*FIELDS, BOUNCED), _point_rows),
     "pitch-speeds.csv": _Source("pitch_speeds", ("pitch_id", "kmh"), _speed_rows),
+    "at-bat-fixes.csv": _Source("at_bat_fixes", ("pitch_id", "book_order"), _at_bat_rows),
 }
 
 
@@ -228,10 +245,10 @@ def prepare_inputs(ws: Workspace) -> None:
 def load_inputs(ws: Workspace, force: bool = False) -> Inputs:
     path = inputs_path(ws)
     if not path.is_file() and not any((ws.reports / name).is_file() for name in SOURCES):
-        return Inputs(None, {}, {}, {}, {}, {})
+        return Inputs(None, {}, {}, {}, {}, {}, {})
     with _open(path) as db:
         _import_changed(db, ws, force)
-        truth, results, fixes, caps, speeds = (_rows(db, s.table, ws.root.name) for s in SOURCES.values())
+        truth, results, fixes, caps, speeds, at_bats = (_rows(db, s.table, ws.root.name) for s in SOURCES.values())
     points: dict[str, dict[int, Point]] = {}
     bounces: dict[str, int] = {}
     for pid, frame, x, y, bounced in caps:
@@ -239,7 +256,7 @@ def load_inputs(ws: Workspace, force: bool = False) -> Inputs:
         if bounced:
             bounces.setdefault(pid, frame)
     return Inputs({pid: None if v is None else bool(v) for pid, v, _ in truth} or None,
-                  {pid: Result(*r) for pid, *r in results}, dict(fixes), points, bounces, dict(speeds))
+                  {pid: Result(*r) for pid, *r in results}, dict(fixes), points, bounces, dict(speeds), dict(at_bats))
 
 
 @dataclass(frozen=True)
@@ -252,29 +269,48 @@ class Link:
     inning: int
     book: dict
     """scorebook.fetch が受け取った記録"""
+    scorebook_id: str = ""
+
+
+def _forget_batters(db: sqlite3.Connection, game: str, from_pitch: str) -> None:
+    """打者の番号は、結び付けた記録の中だけで意味を持つ。区切りは残す。"""
+    db.execute("UPDATE at_bat_fixes SET book_order = NULL WHERE game_id = ? AND pitch_id >= ?", (game, from_pitch))
 
 
 def save_link(ws: Workspace, scorebook_id: str, link: Link) -> None:
     with _open(inputs_path(ws)) as db:
         db.execute("INSERT INTO scorebook_games VALUES (?,?,?) ON CONFLICT (scorebook_id) DO UPDATE SET payload = excluded.payload, "
                    "fetched_at = excluded.fetched_at", (scorebook_id, json.dumps(link.book, ensure_ascii=False), _now()))
+        same = db.execute("SELECT 1 FROM scorebook_links WHERE (game_id, from_pitch, scorebook_id, half) = (?,?,?,?)",
+                          (ws.root.name, link.from_pitch, scorebook_id, link.half)).fetchone()
+        if not same:
+            _forget_batters(db, ws.root.name, link.from_pitch)
         db.execute("INSERT OR REPLACE INTO scorebook_links VALUES (?,?,?,?,?)", (
             ws.root.name, link.from_pitch, scorebook_id, link.half, link.inning))
 
 
-def remove_links(ws: Workspace) -> None:
+def remove_links(ws: Workspace, from_pitch: str | None = None) -> None:
+    """from_pitch を渡すと、その球から始まる結び付けだけを外す。"""
     if inputs_path(ws).is_file():
         with _open(inputs_path(ws)) as db:
-            db.execute("DELETE FROM scorebook_links WHERE game_id = ?", (ws.root.name,))
+            _forget_batters(db, ws.root.name, from_pitch or "")
+            db.execute("DELETE FROM scorebook_links WHERE game_id = ? AND (? IS NULL OR from_pitch = ?)",
+                       (ws.root.name, from_pitch, from_pitch))
+
+
+def save_at_bat_fixes(ws: Workspace, fixes: dict[str, int | None]) -> None:
+    with _open(inputs_path(ws)) as db:
+        db.execute("DELETE FROM at_bat_fixes WHERE game_id = ?", (ws.root.name,))
+        db.executemany("INSERT INTO at_bat_fixes VALUES (?,?,?)", ((ws.root.name, *f) for f in fixes.items()))
 
 
 def load_links(ws: Workspace) -> list[Link]:
     if not inputs_path(ws).is_file():
         return []
     with _open(inputs_path(ws)) as db:
-        rows = db.execute("SELECT from_pitch, half, inning, payload FROM scorebook_links JOIN scorebook_games USING (scorebook_id) "
+        rows = db.execute("SELECT from_pitch, half, inning, payload, scorebook_id FROM scorebook_links JOIN scorebook_games USING (scorebook_id) "
                           "WHERE game_id = ? ORDER BY from_pitch", (ws.root.name,)).fetchall()
-    return [Link(first, half, inning, json.loads(text)) for first, half, inning, text in rows]
+    return [Link(first, half, inning, json.loads(text), found) for first, half, inning, text, found in rows]
 
 
 def truth_of(ws: Workspace) -> Truth:
@@ -367,7 +403,8 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             own = load_inputs(ws)
             print(f"{ws.root.name}: 投球 {sum(v is True for v in (own.truth or {}).values())}、結果 {sum(bool(r.outcome) for r in own.results.values())}、"
-                  f"球種 {sum(r.pitch_type is not None for r in own.results.values())}、球速 {len(own.speeds)}、リリースの直し {len(own.release_fixes)}、キャップの位置 {len(own.points)}球")
+                  f"球種 {sum(r.pitch_type is not None for r in own.results.values())}、球速 {len(own.speeds)}、リリースの直し {len(own.release_fixes)}、"
+                  f"キャップの位置 {len(own.points)}球、打席の直し {len(own.at_bats)}")
         return 0
     except TruthError as exc:
         print(f"エラー: {exc}", file=sys.stderr)

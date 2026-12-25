@@ -1,4 +1,4 @@
-import { gameHref, inputHref, registerHref, setupHref } from "../../../useRoute";
+import { atBatsHref, capsHref, gameHref, inputHref, registerHref, setupHref } from "../../../useRoute";
 import type { Job } from "../../../../../shared/jobs";
 import { jobText, useJobs } from "../../../lib/useJobs";
 import styles from "./index.module.css";
@@ -15,7 +15,7 @@ function Count({ value }: { value: Progress | null }) {
 }
 
 function Next({ row, job }: { row: GameRow; job: Job | undefined }) {
-  if (job) return <a href={setupHref(row.id)}>{jobText(job)}</a>;
+  if (job) return <a href={job.kind === "caps" ? capsHref(row.id) : setupHref(row.id)}>{jobText(job)}</a>;
   if (row.error) return <span className={styles.error}>読めません: {row.error}</span>;
   return row.nextHref ? <a href={row.nextHref}>{row.next}</a> : <>{row.next}</>;
 }
@@ -46,9 +46,23 @@ function Row({ row, job }: { row: GameRow; job: Job | undefined }) {
       <td>
         <Count value={row.results} />
       </td>
-      <td>{row.atBats}</td>
       <td>
-        <Count value={row.caps} />
+        {row.opens ? (
+          <a href={atBatsHref(row.id)} aria-label={`${row.id} の打席 ${row.atBats}`}>
+            {row.atBats}
+          </a>
+        ) : (
+          "—"
+        )}
+      </td>
+      <td>
+        {row.opens ? (
+          <a href={capsHref(row.id)} aria-label={`${row.id} のキャップ ${row.caps?.text}`}>
+            <Count value={row.caps} />
+          </a>
+        ) : (
+          "—"
+        )}
       </td>
       <td className={styles.next}>
         <Next row={row} job={job} />

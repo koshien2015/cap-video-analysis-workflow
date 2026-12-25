@@ -55,7 +55,7 @@ const toInput = (row: Row): PitchInput => ({
 });
 
 /** 表を作るのは Python だけ。毎回開いて閉じ、コマンドの取り込みや版上げの邪魔をしない。 */
-function open<T>(workspace: string, work: (db: Database.Database) => T): T {
+export function open<T>(workspace: string, work: (db: Database.Database) => T): T {
   const db = new Database(path.join(workspace, "inputs.sqlite"), { fileMustExist: true, timeout: BUSY_MS });
   try {
     if (db.pragma("user_version", { simple: true }) !== INPUTS_VERSION) {

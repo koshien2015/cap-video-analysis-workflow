@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { EMPTY_INPUT, sameInput, type PitchInput, type PitchInputs, type Sheet } from "../../../../../shared/inputs";
 import { fetchPitchInputs, messageOf, savePitchInput } from "../../../lib/api";
+import { useAutosave } from "../../../lib/useAutosave";
 import { inputHref } from "../../../useRoute";
 
 type Inputs = Record<string, PitchInput>;
@@ -25,22 +26,26 @@ export function usePitchInputs(gameId: string, pitchId: string | null) {
   const [sheet, setSheet] = useState<PitchInputs | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [current, setCurrent] = useState(pitchId);
-  const [inputs, setInputs] = useState<Inputs>({});
-  const [saving, setSaving] = useState<"none" | "saving" | "saved">("none");
-  const [failure, setFailure] = useState<string | null>(null);
+  const {
+    values: inputs,
+    saving,
+    failure,
+    change: edit,
+    retry,
+    reset,
+  } = useAutosave<PitchInput>({
+    empty: EMPTY_INPUT,
+    same: sameInput,
+    save: (id, before, after) => savePitchInput(gameId, id, { before, after }),
+  });
   const [speedError, setSpeedError] = useState<string | null>(null);
-  /** 画面の内容と、サーバーが持っていると分かっている内容。違う球が、まだ保存していない球 */
-  const latest = useRef<Inputs>({});
-  const kept = useRef<Inputs>({});
-  const sending = useRef(false);
 
   useEffect(() => {
     let left = false;
     fetchPitchInputs(gameId)
       .then((found) => {
         if (left) return;
-        latest.current = kept.current = found.inputs;
-        setInputs(found.inputs);
+        reset(found.inputs);
         setSheet(found);
         setCurrent((id) => {
           if (id && found.pitches.some((p) => p.id === id)) return id;
@@ -48,9 +53,7 @@ export function usePitchInputs(gameId: string, pitchId: string | null) {
           return (rest ?? found.pitches[0])?.id ?? null;
         });
         setError(null);
-        setFailure(null);
         setSpeedError(null);
-        setSaving("none");
       })
       .catch((e: unknown) => {
         if (!left) setError(messageOf(e));
@@ -58,48 +61,10 @@ export function usePitchInputs(gameId: string, pitchId: string | null) {
     return () => {
       left = true;
     };
-  }, [gameId, attempt]);
-
-  const unsaved = failure !== null || saving === "saving";
-  useEffect(() => {
-    if (!unsaved) return;
-    const stay = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", stay);
-    return () => window.removeEventListener("beforeunload", stay);
-  }, [unsaved]);
-
-  /** 保存していない球を、1つずつ順に送る。送っている間の直しも、続けて送る。 */
-  const flush = useCallback(async () => {
-    if (sending.current) return;
-    sending.current = true;
-    setSaving("saving");
-    setFailure(null);
-    try {
-      for (;;) {
-        const id = Object.keys(latest.current).find((k) => !sameInput(of(latest.current, k), of(kept.current, k)));
-        if (!id) break;
-        const after = of(latest.current, id);
-        const result = await savePitchInput(gameId, id, { before: of(kept.current, id), after });
-        kept.current = { ...kept.current, [id]: result };
-        if (latest.current[id] === after) latest.current = { ...latest.current, [id]: result };
-      }
-      setSaving("saved");
-    } catch (e) {
-      setFailure(messageOf(e));
-      setSaving("none");
-    } finally {
-      sending.current = false;
-    }
-  }, [gameId]);
+  }, [gameId, attempt, reset]);
 
   const change = (patch: Partial<PitchInput>) => {
-    if (!current) return;
-    const old = of(latest.current, current);
-    const next = { ...old, ...patch };
-    if (sameInput(old, next)) return;
-    latest.current = { ...latest.current, [current]: next };
-    setInputs(latest.current);
-    void flush();
+    if (current) edit(current, (old) => ({ ...old, ...patch }));
   };
 
   const pitches = sheet?.pitches ?? [];
@@ -134,7 +99,7 @@ export function usePitchInputs(gameId: string, pitchId: string | null) {
     failure,
     speedError,
     blocked,
-    retry: () => void flush(),
+    retry,
     reload: () => setAttempt((n) => n + 1),
     open,
     previous: pitches[at - 1]?.id,

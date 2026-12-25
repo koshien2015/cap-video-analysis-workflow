@@ -15,9 +15,11 @@ import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from . import cli, game_setup
+from . import at_bat_review, cap_review, cli, game_setup
 from .at_bat_rows import at_bats_of
 from .at_bats import CHECK
+from .backends import BackendError
+from .cap_cli import track_game
 from .config import ConfigError
 from .console import tolerate_unprintable
 from .dashboard import is_stale, page_path
@@ -32,7 +34,7 @@ from .posetrack import from_pose_json
 from .video import VideoError
 from .workspace import Workspace, read_json
 
-VERSION = "engine/0.3"
+VERSION = "engine/0.4"
 
 
 @dataclass(frozen=True)
@@ -55,13 +57,13 @@ class GameStatus:
     atBatsToCheck: int = 0
     scorebook: bool = False
     next: str | None = None
-    """次にすること: analyze, confirm, pitchers, results, marks, cap。無ければ None"""
+    """次にすること: analyze, confirm, pitchers, results, atBats, marks, cap。無ければ None"""
     error: str | None = None
 
 
 def _next(s: GameStatus, pitchers: bool, marks: bool) -> str | None:
     steps = (("analyze", s.analyzed), ("confirm", s.confirmed >= s.candidates), ("pitchers", pitchers),
-             ("results", s.results >= s.pitches), ("marks", marks), ("cap", s.caps > 0 or not s.targets))
+             ("results", s.results >= s.pitches), ("atBats", not s.atBatsToCheck), ("marks", marks), ("cap", s.caps > 0 or not s.targets))
     return next((name for name, done in steps if not done), None)
 
 
@@ -144,6 +146,14 @@ def _commands(p: argparse.ArgumentParser) -> None:
     save = add("save-settings", "標準入力の JSON を、試合の設定として書く", "--game", "--revision")
     save.add_argument("--check", action="store_true", help="書かずに、影響だけを返す")
     add("analyze", "登録した動画を解析する。進み具合を、1行に1つの JSON で標準出力に書く", "--game")
+    add("at-bats", "1試合の打席の画面に要るもの", "--game")
+    add("fix-at-bats", "標準入力の JSON で、打席の直しを置き換える", "--game", "--revision")
+    link = add("link", "スコアブックを読んで結び付ける", "--game", "--revision", "--scorebook", "--half", "--inning")
+    link.add_argument("--from-pitch", default="")
+    add("unlink", "その球から始まる結び付けを外す", "--game", "--revision", "--from-pitch")
+    for command in (add("caps", "1試合のキャップの画面に要るもの", "--game"),
+                    add("track-caps", "登録した動画で、キャップの軌道を求める。進み具合の出し方は analyze と同じ", "--game")):
+        command.add_argument("--model", type=Path, default=Path("models/cap.onnx"), help="キャップ検出モデル")
     add("frame", "その時刻の画像（JPEG）を標準出力に書く", "--game", "--sec")
 
 
@@ -155,6 +165,16 @@ def _answer(args: argparse.Namespace) -> dict:
         return pitches(root, args.game)
     if args.command == "videos":
         return {"version": VERSION, "videos": game_setup.list_videos(root, Path(args.folder))}
+    if args.command == "caps":
+        return {"version": VERSION, "inputsVersion": INPUTS_VERSION, **cap_review.sheet(root, args.game, args.model)}
+    if args.command in ("at-bats", "fix-at-bats", "link", "unlink"):
+        if args.command == "fix-at-bats":
+            at_bat_review.save_fixes(root, args.game, args.revision, sys.stdin.buffer.read().decode("utf-8"))
+        elif args.command == "link":
+            at_bat_review.link(root, args.game, args.revision, args.scorebook, args.half, int(args.inning), args.from_pitch)
+        elif args.command == "unlink":
+            at_bat_review.unlink(root, args.game, args.revision, args.from_pitch)
+        return {"version": VERSION, **at_bat_review.sheet(root, args.game)}
     notes: list[str] = []
     if args.command == "register":
         game_setup.register(root, args.game, Path(args.video), args.played_on, args.venue, args.copy_from)
@@ -174,12 +194,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "analyze":
             return cli.main(game_setup.analyze_args(args.workspace, args.game))
-        if args.command == "frame":
+        if args.command == "track-caps":
+            track_game(game_setup.game_of(args.workspace, args.game), args.model, lambda m: print(m, file=sys.stderr, flush=True), cli.print_progress)
+        elif args.command == "frame":
             sys.stdout.buffer.write(game_setup.frame_jpeg(args.workspace, args.game, float(args.sec)))
         else:
             print(json.dumps(_answer(args), ensure_ascii=False))
         return 0
-    except (TruthError, ConfigError, VideoError, OSError) as exc:
+    except (TruthError, ConfigError, VideoError, BackendError, OSError) as exc:
         print(f"エラー: {exc}", file=sys.stderr)
         return 2
 

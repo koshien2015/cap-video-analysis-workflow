@@ -1,0 +1,152 @@
+{
+  "version": "engine/0.4",
+  "game": "g1",
+  "revision": "18b5e60a45668a91",
+  "links": [
+    {
+      "fromPitch": "",
+      "half": "bottom",
+      "inning": 1,
+      "scorebookId": "00000000-1111-2222-3333-444444444444",
+      "playedOn": "2026-01-02",
+      "top": "先攻",
+      "bottom": "後攻",
+      "atBats": [
+        {
+          "order": 0,
+          "inning": 1,
+          "batter": "選手1",
+          "result": "三振"
+        },
+        {
+          "order": 1,
+          "inning": 1,
+          "batter": "選手2",
+          "result": "一塁打"
+        },
+        {
+          "order": 2,
+          "inning": 1,
+          "batter": "選手3",
+          "result": "ダブルプレー"
+        },
+        {
+          "order": 3,
+          "inning": 2,
+          "batter": "選手1",
+          "result": "ゴロアウト"
+        }
+      ]
+    }
+  ],
+  "rows": [
+    {
+      "seq": 1,
+      "inning": 1,
+      "half": "bottom",
+      "batter": "選手1",
+      "side": "右打者",
+      "result": "三振",
+      "status": "要確認",
+      "note": "投球の抜けか、結果の食い違いがありそう",
+      "order": 0,
+      "pinned": false,
+      "pitches": [
+        {
+          "id": "pitch-0001",
+          "count": [
+            0,
+            0
+          ]
+        },
+        {
+          "id": "pitch-0002",
+          "count": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "pitch-0003",
+          "count": [
+            1,
+            1
+          ]
+        },
+        {
+          "id": "pitch-0004",
+          "count": [
+            1,
+            2
+          ]
+        },
+        {
+          "id": "pitch-0005",
+          "count": [
+            1,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "seq": 2,
+      "inning": 1,
+      "half": "bottom",
+      "batter": "選手2",
+      "side": "左打者",
+      "result": "一塁打",
+      "status": "確認済み",
+      "note": "",
+      "order": 1,
+      "pinned": true,
+      "pitches": [
+        {
+          "id": "pitch-0006",
+          "count": [
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  ],
+  "pitches": [
+    {
+      "id": "pitch-0001",
+      "outcome": "見送りストライク",
+      "pitchType": ""
+    },
+    {
+      "id": "pitch-0002",
+      "outcome": "ボール",
+      "pitchType": ""
+    },
+    {
+      "id": "pitch-0003",
+      "outcome": "空振り",
+      "pitchType": ""
+    },
+    {
+      "id": "pitch-0004",
+      "outcome": "ファウル",
+      "pitchType": ""
+    },
+    {
+      "id": "pitch-0005",
+      "outcome": "ボール",
+      "pitchType": ""
+    },
+    {
+      "id": "pitch-0006",
+      "outcome": "打球（安打）",
+      "pitchType": ""
+    }
+  ],
+  "fixes": [
+    {
+      "pitch": "pitch-0006",
+      "order": 1
+    }
+  ]
+}

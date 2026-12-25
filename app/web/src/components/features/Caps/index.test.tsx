@@ -1,0 +1,142 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import { capSheetSchema, type CapChange, type CapPoint, type CapSheet } from "../../../../../shared/caps";
+import type { Job } from "../../../../../shared/jobs";
+import sample from "../../../../../shared/samples/caps.json";
+import { Caps } from ".";
+
+const base = capSheetSchema.parse(sample);
+const [first] = base.pitches;
+if (!first) throw new Error("見本に投球がありません");
+const auto = [53, 54, 55].map((frame) => ({ frame, x: 200, y: 90 }));
+let sheet: CapSheet;
+let read: Record<string, CapPoint[]>;
+let sent: { pitch: string; change: CapChange }[];
+let refuse: boolean;
+let jobs: Job[];
+const calls: string[] = [];
+
+beforeEach(() => {
+  sheet = {
+    ...base,
+    model: true,
+    pitches: [
+      { ...first, auto },
+      { ...first, id: "pitch-0002" },
+    ],
+  };
+  read = {};
+  sent = [];
+  jobs = [];
+  refuse = false;
+  calls.length = 0;
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (init?.method === "PUT") {
+      const change: CapChange = JSON.parse(String(init.body));
+      if (refuse) return Response.json({ error: "先に変わっています" }, { status: 409 });
+      const pitch = url.split("/").at(-1) ?? "";
+      sent.push({ pitch, change });
+      read = { ...read, [pitch]: change.after };
+      return Response.json(change.after);
+    }
+    if (init?.method) {
+      calls.push(`${init.method} ${url}`);
+      jobs =
+        init.method === "POST"
+          ? [{ game: "g1", kind: "caps", state: "running", progress: null, error: null, log: [] }]
+          : [];
+    }
+    if (url === "/api/jobs" || init?.method) return Response.json({ jobs });
+    return Response.json({ ...sheet, read });
+  });
+  // 切り出した範囲は 172,70 から 69×53
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 690, 530));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const open = async (pitch: string | null = null) => {
+  render(<Caps gameId="g1" pitchId={pitch} />);
+  await screen.findByRole("region", { name: "軌道を求める" });
+};
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const put = (x: number, y: number) => fireEvent.click(screen.getByTestId("stage"), { clientX: x, clientY: y });
+
+test("決まっていない最初の球から始め、押した所を元の動画の位置で保存して次のコマへ進む", async () => {
+  await open();
+  expect(screen.getByText("pitch-0002")).toBeTruthy();
+  expect(button(/^49$/).getAttribute("aria-pressed")).toBe("true");
+  put(105, 205);
+  put(205, 215);
+  await waitFor(() => expect(read["pitch-0002"]).toHaveLength(2));
+  expect(read["pitch-0002"]).toEqual([
+    { frame: 49, x: 182, y: 90, bounced: false },
+    { frame: 50, x: 192, y: 91, bounced: false },
+  ]);
+  expect(screen.getByText("★の近くのコマまで要ります")).toBeTruthy();
+  expect(button("0002 読んだ")).toBeTruthy();
+});
+
+test("モデルの球は位置を引き継いで直し、元にも戻せる", async () => {
+  await open("pitch-0001");
+  expect(screen.getByText(/モデルが求めたもの/)).toBeTruthy();
+  await userEvent.click(button(/^54/));
+  await userEvent.keyboard("b");
+  await waitFor(() => expect(read["pitch-0001"]?.map((p) => p.bounced)).toEqual([false, true, true]));
+  expect(screen.getByText(/床に着いたので/)).toBeTruthy();
+  await userEvent.keyboard("{ArrowRight}x");
+  await waitFor(() => expect(read["pitch-0001"]).toHaveLength(2));
+  await userEvent.click(button("モデルの位置に戻す"));
+  await waitFor(() => expect(read["pitch-0001"]).toEqual([]));
+  expect(button("0001 モデル")).toBeTruthy();
+});
+
+test("保存できなければ知らせ、直すまで次の球へ進ませない", async () => {
+  refuse = true;
+  await open("pitch-0002");
+  put(100, 100);
+  expect((await screen.findByRole("alert")).textContent).toContain("先に変わっています");
+  expect(button(/前の球/)).toHaveProperty("disabled", true);
+  refuse = false;
+  await userEvent.click(button("もう一度保存する"));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  await userEvent.keyboard("p");
+  expect(screen.getByText("pitch-0001")).toBeTruthy();
+  expect(window.location.hash).toBe("#/caps/g1/pitch-0001");
+  await userEvent.keyboard("n");
+  expect(screen.getByText("pitch-0002")).toBeTruthy();
+});
+
+test("軌道を求める仕事を始めて止められる", async () => {
+  await open();
+  await userEvent.click(button("軌道をもう一度求める"));
+  expect(await screen.findByText("キャップの軌道を求めています")).toBeTruthy();
+  await userEvent.click(button("止める"));
+  await waitFor(() => expect(calls).toEqual(["POST /api/games/g1/cap-track", "DELETE /api/games/g1/analysis"]));
+});
+
+test.each([
+  [{ placed: false }, /先に、投手板とベース/],
+  [{ video: false }, /動画が前の場所にありません/],
+  [{ model: false, tracked: false }, /画像だけを切り出す/],
+  [{ view: null }, /この球の画像がまだありません/],
+  [{ pitches: [{ ...first, moved: true }] }, /リリースが直されています/],
+  [{ pitches: [{ ...first, release: null }] }, /リリースのコマが分からない/],
+  [{ pitches: [] }, /投球がまだありません/],
+])("足りないものを知らせる %#", async (patch, text) => {
+  sheet = { ...sheet, ...patch };
+  await open();
+  expect(screen.getByText(text)).toBeTruthy();
+});
+
+test("失敗した仕事の理由を出す", async () => {
+  jobs = [{ game: "g1", kind: "caps", state: "failed", progress: null, error: "動画を読めません", log: ["x"] }];
+  await open();
+  expect((await screen.findByRole("alert")).textContent).toContain("動画を読めません");
+});

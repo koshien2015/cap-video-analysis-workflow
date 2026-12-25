@@ -5,6 +5,14 @@ import { createInterface } from "node:readline";
 
 import type { z } from "zod";
 
+import {
+  atBatSheetSchema,
+  type AtBatSheet,
+  type LinkRequest,
+  type SaveFixes,
+  type UnlinkRequest,
+} from "../shared/at-bats";
+import { capSheetSchema, type CapSheet } from "../shared/caps";
 import { gamesSchema, type Games } from "../shared/contract";
 import { progressSchema, type Progress } from "../shared/jobs";
 import { sheetSchema, type Sheet } from "../shared/inputs";
@@ -38,6 +46,13 @@ export interface Engine {
   saveSettings(game: string, wanted: SaveSettings): Promise<Settings>;
   /** 解析する。途中で止めても、もう一度呼べば続きから動く */
   analyze(game: string, options: AnalyzeOptions): Promise<void>;
+  atBats(game: string): Promise<AtBatSheet>;
+  fixAtBats(game: string, wanted: SaveFixes): Promise<AtBatSheet>;
+  link(game: string, wanted: LinkRequest): Promise<AtBatSheet>;
+  unlink(game: string, wanted: UnlinkRequest): Promise<AtBatSheet>;
+  caps(game: string): Promise<CapSheet>;
+  /** キャップの軌道を求め、読み取るための画像を切り出す。続きからは動かず、最初からやり直す */
+  trackCaps(game: string, options: AnalyzeOptions): Promise<void>;
   /** その時刻の画像（JPEG） */
   frame(game: string, sec: number): Promise<Buffer>;
 }
@@ -134,11 +149,21 @@ export function pythonEngine(root: string, workspace: string, signal?: AbortSign
   const call = (module: string, args: string[], options?: RunOptions) =>
     run(python, ["-m", `cap_game_analysis.${module}`, ...args, "--workspace", workspace], root, { signal, ...options });
   // 名前や場所が - で始まっても、引数の名前と取り違えられないように = でつなぐ
-  const settings = async (command: string, options: Record<string, string>, input?: string, ...flags: string[]) =>
-    parse(
-      await call("engine", [command, ...Object.entries(options).map(([k, v]) => `--${k}=${v}`), ...flags], { input }),
-      settingsSchema,
-    );
+  const ask = (command: string, options: Record<string, string>, input?: string, ...flags: string[]) =>
+    call("engine", [command, ...Object.entries(options).map(([k, v]) => `--${k}=${v}`), ...flags], { input });
+  const settings = async (...args: Parameters<typeof ask>) => parse(await ask(...args), settingsSchema);
+  const atBats = async (...args: Parameters<typeof ask>) => parse(await ask(...args), atBatSheetSchema);
+  const long = async (command: string, game: string, { signal: stop, onProgress, onLog }: AnalyzeOptions) => {
+    await call("engine", [command, `--game=${game}`], {
+      signal: signal ? AbortSignal.any([signal, stop]) : stop,
+      onOut: (line) => {
+        const progress = parseProgress(line);
+        if (progress) onProgress(progress);
+        else onLog(line);
+      },
+      onErr: onLog,
+    });
+  };
   return {
     games: async () => parseGames(await call("engine", ["games"])),
     pitches: async (game) => parseSheet(await call("engine", ["pitches", `--game=${game}`])),
@@ -150,17 +175,14 @@ export function pythonEngine(root: string, workspace: string, signal?: AbortSign
     settings: (game) => settings("settings", { game }),
     saveSettings: (game, { revision, values, check }) =>
       settings("save-settings", { game, revision }, JSON.stringify(values), ...(check ? ["--check"] : [])),
-    analyze: async (game, { signal: stop, onProgress, onLog }) => {
-      await call("engine", ["analyze", `--game=${game}`], {
-        signal: signal ? AbortSignal.any([signal, stop]) : stop,
-        onOut: (line) => {
-          const progress = parseProgress(line);
-          if (progress) onProgress(progress);
-          else onLog(line);
-        },
-        onErr: onLog,
-      });
-    },
+    analyze: (game, options) => long("analyze", game, options),
+    atBats: (game) => atBats("at-bats", { game }),
+    fixAtBats: (game, { revision, fixes }) => atBats("fix-at-bats", { game, revision }, JSON.stringify(fixes)),
+    link: (game, { revision, scorebook, half, inning, fromPitch }) =>
+      atBats("link", { game, revision, scorebook, half, inning: String(inning), "from-pitch": fromPitch }),
+    unlink: (game, { revision, fromPitch }) => atBats("unlink", { game, revision, "from-pitch": fromPitch }),
+    caps: async (game) => parse(await ask("caps", { game }), capSheetSchema),
+    trackCaps: (game, options) => long("track-caps", game, options),
     frame: (game, sec) => call("engine", ["frame", `--game=${game}`, `--sec=${sec}`]),
   };
 }

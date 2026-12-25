@@ -85,7 +85,7 @@ def _pitch(p: dict) -> BookPitch:
 
 def at_bats(book: dict, half: str, inning: int) -> list[BookAtBat]:
     """その回の先頭の打者から、試合の終わりまでの打席。回はアウトの数で分ける。"""
-    rows, result, now, outs = book["batting"][half], [], 1, 0
+    rows, result, now, outs, order = book["batting"][half], [], 1, 0, 0
     for col in range(max(map(len, rows), default=0)):
         for row, own in enumerate(rows):
             if col >= len(own) or not own[col]:
@@ -95,13 +95,26 @@ def at_bats(book: dict, half: str, inning: int) -> list[BookAtBat]:
                               and int(p["batting"]) != BALK), key=lambda p: p["count"])
             code = own[col]["result"]
             if now >= inning:
-                result.append(BookAtBat(len(result), now, player.get("name", "不明"), player.get("side"), code, tuple(map(_pitch, pitches))))
+                result.append(BookAtBat(order, now, player.get("name", "不明"), player.get("side"), code, tuple(map(_pitch, pitches))))
+            order += 1
             outs += OUTS.get(code or 0, 0)
             if outs >= 3:
                 now, outs = now + 1, 0
     if not result:
         raise TruthError(f"スコアブックに {inning}回の{'表' if half == 'top' else '裏'}の打席がありません")
     return result
+
+
+def connect(ws: Workspace, text: str, half: str, inning: int, from_pitch: str = "", api: str = API) -> str:
+    """スコアブックを読んで結び付け、読んだ内容の説明を返す。読めなければ、前の結び付けを残す。"""
+    if from_pitch and from_pitch not in {e["pitch_id"] for e in read_events(ws)["events"]}:
+        raise TruthError(f"候補に無い投球です: {from_pitch}")
+    game_id = game_id_of(text)
+    book = fetch(game_id, api)
+    found = at_bats(book, half, inning)
+    save_link(ws, game_id, Link(from_pitch, half, inning, book))
+    return (f"{book['date']} {book['teams']['top']} 対 {book['teams']['bottom']}: {inning}回から {len(found)}打席"
+            f"（1球ごとの記録がある打席 {sum(bool(a.pitches) for a in found)}）")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -118,21 +131,14 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     ws = Workspace(args.out)
     try:
-        events = read_events(ws)["events"]
+        read_events(ws)
         if args.unlink:
             remove_links(ws)
             print("結び付けを外しました")
             return 0
         if not args.half:
             p.error("--game には --half が要ります")
-        if args.from_pitch and args.from_pitch not in {e["pitch_id"] for e in events}:
-            raise TruthError(f"候補に無い投球です: {args.from_pitch}")
-        game_id = game_id_of(args.game)
-        book = fetch(game_id, args.api)
-        found = at_bats(book, args.half, args.inning)
-        save_link(ws, game_id, Link(args.from_pitch, args.half, args.inning, book))
-        print(f"{book['date']} {book['teams']['top']} 対 {book['teams']['bottom']}: {args.inning}回から {len(found)}打席"
-              f"（1球ごとの記録がある打席 {sum(bool(a.pitches) for a in found)}）")
+        print(connect(ws, args.game, args.half, args.inning, args.from_pitch, args.api))
         return 0
     except TruthError as exc:
         print(f"エラー: {exc}", file=sys.stderr)

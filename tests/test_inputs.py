@@ -147,6 +147,7 @@ def test_前の版のSQLiteは控えを残して球速の表を足す(game):
     load_inputs(game)
     _edit(game, "DROP TABLE pitch_speeds")
     _edit(game, "DROP TABLE videos")
+    _edit(game, "DROP TABLE at_bat_fixes")
     _edit(game, "PRAGMA user_version = 2")
     (game.reports / "pitch-speeds.csv").unlink()
     found = load_inputs(game)

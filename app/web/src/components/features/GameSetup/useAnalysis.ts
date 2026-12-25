@@ -10,7 +10,7 @@ export function useAnalysis(gameId: string, model: SetupModel) {
   const { jobs, error, start, stop } = useJobs(model.refresh);
   /** 影響を確かめてもらっている保存の後に、解析もするか */
   const [follows, setFollows] = useState(false);
-  const job = jobs.find((j) => j.game === gameId) ?? null;
+  const job = jobs.find((j) => j.game === gameId && (j.kind === "analyze" || j.state !== "failed")) ?? null;
   const active = job !== null && job.state !== "failed";
   const remaining = settings?.remaining ?? [];
   const placed = Boolean(draft?.pitcherRoi && draft.batterRoi);
@@ -19,7 +19,7 @@ export function useAnalysis(gameId: string, model: SetupModel) {
   const save = async (agreed: boolean, analyze: boolean) => {
     setFollows(analyze);
     if (dirty && !(await model.save(agreed))) return;
-    if (analyze) await start(gameId);
+    if (analyze) await start(gameId, "analyze");
   };
 
   return {

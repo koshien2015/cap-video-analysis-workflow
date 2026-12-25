@@ -1,8 +1,10 @@
 import type { z } from "zod";
 
 import { dashboardSchema } from "../../../shared/analysis";
+import { atBatSheetSchema, type LinkRequest, type SaveFixes, type UnlinkRequest } from "../../../shared/at-bats";
+import { capPointsSchema, capsSchema, type CapChange } from "../../../shared/caps";
 import { pitchInputSchema, pitchInputsSchema, type Change } from "../../../shared/inputs";
-import { jobsSchema } from "../../../shared/jobs";
+import { jobsSchema, type JobKind } from "../../../shared/jobs";
 import { settingsSchema, videosSchema, type Register, type SaveSettings } from "../../../shared/setup";
 import { buildSchema, errorSchema, gamesSchema } from "../../../shared/contract";
 
@@ -32,7 +34,7 @@ export const fetchDashboard = () => call("/workspace/dashboard/dashboard.json", 
 export const fetchBuild = () => call("/api/dashboard/build", buildSchema);
 export const startBuild = () => call("/api/dashboard/build", buildSchema, { method: "POST" });
 
-const send = (method: "POST" | "PUT", body: unknown): RequestInit => ({
+const send = (method: "POST" | "PUT" | "DELETE", body: unknown): RequestInit => ({
   method,
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
@@ -48,13 +50,32 @@ export const saveSettings = (game: string, wanted: SaveSettings) =>
 export const frameSrc = (game: string, sec: number) => `${gamePath(game)}/frame?sec=${sec}`;
 
 export const fetchJobs = () => call("/api/jobs", jobsSchema);
-export const startAnalysis = (game: string) => call(`${gamePath(game)}/analysis`, jobsSchema, { method: "POST" });
-export const stopAnalysis = (game: string) => call(`${gamePath(game)}/analysis`, jobsSchema, { method: "DELETE" });
+const JOB_PATHS: Record<JobKind, string> = { analyze: "analysis", caps: "cap-track" };
+export const startJob = (game: string, kind: JobKind) =>
+  call(`${gamePath(game)}/${JOB_PATHS[kind]}`, jobsSchema, { method: "POST" });
+/** どちらの仕事も、試合ごとに1つなので同じ所で止める */
+export const stopJob = (game: string) => call(`${gamePath(game)}/analysis`, jobsSchema, { method: "DELETE" });
 
 const pitchesPath = (game: string) => `${gamePath(game)}/pitches`;
 export const fetchPitchInputs = (game: string) => call(pitchesPath(game), pitchInputsSchema);
 export const savePitchInput = (game: string, pitch: string, change: Change) =>
   call(`${pitchesPath(game)}/${encodeURIComponent(pitch)}`, pitchInputSchema, send("PUT", change));
+
+const atBatsPath = (game: string) => `${gamePath(game)}/at-bats`;
+export const fetchAtBats = (game: string) => call(atBatsPath(game), atBatSheetSchema);
+export const saveAtBatFixes = (game: string, wanted: SaveFixes) =>
+  call(atBatsPath(game), atBatSheetSchema, send("PUT", wanted));
+export const linkScorebook = (game: string, wanted: LinkRequest) =>
+  call(`${gamePath(game)}/scorebook`, atBatSheetSchema, send("PUT", wanted));
+export const unlinkScorebook = (game: string, wanted: UnlinkRequest) =>
+  call(`${gamePath(game)}/scorebook`, atBatSheetSchema, send("DELETE", wanted));
+
+const capsPath = (game: string) => `${gamePath(game)}/caps`;
+export const fetchCaps = (game: string) => call(capsPath(game), capsSchema);
+export const saveCaps = (game: string, pitch: string, change: CapChange) =>
+  call(`${capsPath(game)}/${encodeURIComponent(pitch)}`, capPointsSchema, send("PUT", change));
+export const capFrameSrc = (game: string, pitch: string, frame: number) =>
+  `/workspace/games/${encodeURIComponent(game)}/cap-frames/${encodeURIComponent(pitch)}/${frame}.jpg`;
 
 export const videoSrc = (game: string, pitch: string) =>
   `/workspace/games/${encodeURIComponent(game)}/pitches/${encodeURIComponent(pitch)}/overlay.mp4`;

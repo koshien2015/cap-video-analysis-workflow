@@ -1,3 +1,6 @@
+CREATE TABLE at_bat_fixes (
+  game_id TEXT NOT NULL, pitch_id TEXT NOT NULL, book_order INTEGER, PRIMARY KEY (game_id, pitch_id)
+);
 CREATE TABLE cap_points (
   game_id TEXT NOT NULL, pitch_id TEXT NOT NULL, frame_index INTEGER NOT NULL, x REAL NOT NULL, y REAL NOT NULL,
   bounced INTEGER NOT NULL, PRIMARY KEY (game_id, pitch_id, frame_index)
@@ -28,4 +31,4 @@ CREATE TABLE videos (
   game_id TEXT PRIMARY KEY, path TEXT NOT NULL, video_id TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL,
   duration_sec REAL NOT NULL
 );
-PRAGMA user_version = 4;
+PRAGMA user_version = 5;

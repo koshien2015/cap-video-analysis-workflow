@@ -11,6 +11,7 @@ import { GameSetup } from ".";
 const base = settingsSchema.parse(sample);
 const running: Job = {
   game: "g1",
+  kind: "analyze",
   state: "running",
   progress: { stage: "pose", done: 31, total: 50 },
   error: null,

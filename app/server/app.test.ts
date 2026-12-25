@@ -20,6 +20,10 @@ beforeAll(() => {
   workspace = mkdtempSync(path.join(tmpdir(), "cap-app-"));
   const pitch = path.join(workspace, "games", "試合 1", "pitches", "pitch-0001");
   mkdirSync(pitch, { recursive: true });
+  const caps = path.join(workspace, "games", "試合 1", "reports", "cap-frames", "pitch-0001");
+  mkdirSync(caps, { recursive: true });
+  writeFileSync(path.join(caps, "120.jpg"), "jpeg");
+  writeFileSync(path.join(caps, "..", "index.json"), "{}");
   mkdirSync(path.join(workspace, "dashboard"));
   mkdirSync(path.join(workspace, "web"));
   writeFileSync(path.join(pitch, "overlay.mp4"), "0123456789");
@@ -110,6 +114,9 @@ test.each([
   "/workspace/games/..%2F..%2Fx/pitches/pitch-0001/overlay.mp4",
   "/workspace/games/..%5Cgames/pitches/pitch-0001/overlay.mp4",
   "/workspace/games/%2e%2e/pitches/pitch-0001/overlay.mp4",
+  "/workspace/games/試合 1/cap-frames/pitch-0001/x.jpg",
+  "/workspace/games/試合 1/cap-frames/..%2Fpitch-0001/120.jpg",
+  "/workspace/games/試合 1/cap-frames/index.json",
   "/api/unknown",
 ])("渡さない: %s", async (url) => {
   const sent = await request(start())
@@ -120,4 +127,10 @@ test.each([
 
 test("アプリの画面を返す", async () => {
   expect((await get(start(), "/")).text).toContain("アプリ");
+});
+
+test("キャップを読むための画像を返す", async () => {
+  const url = "/workspace/games/試合 1/cap-frames/pitch-0001/120.jpg";
+  const image = await get(start(), url);
+  expect([image.status, image.headers["content-type"]]).toEqual([200, "image/jpeg"]);
 });

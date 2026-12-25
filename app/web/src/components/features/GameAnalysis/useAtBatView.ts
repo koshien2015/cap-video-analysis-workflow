@@ -6,7 +6,11 @@ import type { PoseLayer } from "../../ui/PoseStage";
 import type { AtBatRow, Types } from "./useGameAnalysis";
 import { courseText, curveOf } from "./usePitchView";
 
-const STATUS: Record<string, string> = { 一致: "スコアブックと一致", 仮: "カウントだけで仮に区切った打席" };
+const STATUS: Record<string, string> = {
+  一致: "スコアブックと一致",
+  確認済み: "人が区切りを確かめた打席",
+  仮: "カウントだけで仮に区切った打席",
+};
 
 /** 投げた順に結ぶ組。間にコースの分からない球があれば、続けて投げたように見えるので結ばない。 */
 export function linksOf(pitches: Pitch[]): [string, string][] {

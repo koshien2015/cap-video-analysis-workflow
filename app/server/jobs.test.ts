@@ -11,13 +11,19 @@ const PORT = 4310;
 const HOST = `127.0.0.1:${PORT}`;
 const { revision, values } = settingsSchema.parse(sample);
 
+type Work = (game: string, options: AnalyzeOptions) => Promise<void>;
+
 function start() {
-  const calls: (AnalyzeOptions & { game: string; finish: () => void; fail: (e: Error) => void })[] = [];
+  const calls: (AnalyzeOptions & { kind: string; game: string; finish: () => void; fail: (e: Error) => void })[] = [];
   const saveSettings = vi.fn(async () => settingsSchema.parse(sample));
+  const work =
+    (kind: string): Work =>
+    (game, options) =>
+      new Promise<void>((finish, fail) => calls.push({ ...options, kind, game, finish: () => finish(), fail }));
   const engine = fakeEngine({
     saveSettings,
-    analyze: (game, options) =>
-      new Promise<void>((finish, fail) => calls.push({ ...options, game, finish: () => finish(), fail })),
+    analyze: work("analyze"),
+    trackCaps: work("caps"),
   });
   const app = createApp({ engine, workspace: "none", web: "none", port: PORT });
   const send = (method: "post" | "delete" | "put", url: string, body?: object) =>
@@ -36,12 +42,13 @@ test("同時に1つだけ動かし、終わったら次を始める", async () =
   expect(await jobs()).toEqual([
     {
       game: "g1",
+      kind: "analyze",
       state: "running",
       progress: { stage: "pose", done: 3, total: 9 },
       error: null,
       log: ["pose: pitch-0004"],
     },
-    { game: "g2", state: "waiting", progress: null, error: null, log: [] },
+    { game: "g2", kind: "analyze", state: "waiting", progress: null, error: null, log: [] },
   ]);
   expect(calls.map((c) => c.game)).toEqual(["g1"]);
   calls[0]?.finish();
@@ -88,4 +95,17 @@ test("解析している間は、その試合の設定と動画を変えさせ�
   expect(saveSettings).not.toHaveBeenCalled();
   expect((await send("put", "/api/games/g2/settings", change)).status).toBe(200);
   expect((await send("post", "/api/games/..%2Fg1/analysis")).status).toBe(404);
+});
+
+test("キャップの軌道も同じ順番待ちに並び、止められる", async () => {
+  const { calls, jobs, send } = start();
+  await send("post", "/api/games/g1/analysis");
+  expect((await send("post", "/api/games/g2/cap-track")).status).toBe(202);
+  expect((await jobs())[1]).toMatchObject({ game: "g2", kind: "caps", state: "waiting" });
+  calls[0]?.finish();
+  await vi.waitFor(() => expect(calls.map((c) => c.kind)).toEqual(["analyze", "caps"]));
+  calls[1]?.onProgress({ stage: "cap", done: 1, total: 2 });
+  expect(await jobs()).toMatchObject([{ progress: { stage: "cap", done: 1, total: 2 } }]);
+  await send("delete", "/api/games/g2/analysis");
+  expect(calls[1]?.signal.aborted).toBe(true);
 });

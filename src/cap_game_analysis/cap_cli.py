@@ -24,15 +24,17 @@ import numpy as np
 from .backends import BackendError
 from .cap_dataset import region_of
 from .cap_detector import DETECTOR_VERSION, Detector, YoloxCapDetector, locate
+from .cap_review import view_of, write_frames, write_index
 from .captrack import AFTER, BEFORE, CAPTRACK_VERSION, CapPoint, CapTrack, composite, foreground, track_cap
 from .config import ConfigError, RuntimeConfig, parse_config
 from .console import tolerate_unprintable
 from .course import AUTO_POINTS, FIELDS
 from .course_rows import marks_of
 from .evaluate import TruthError, read_events
-from .inputs import true_pitch_ids
+from .inputs import load_video, true_pitch_ids
 from .keyframes import home_direction
-from .pitches import read_fixes, release_of
+from .pipeline import Tick, no_tick
+from .pitches import game_config, read_fixes, release_of
 from .posetrack import from_pose_json, joint
 from .video import VideoError, fingerprint, iter_picked, probe, write_jpeg
 from .workspace import Workspace, read_json, write_json
@@ -139,7 +141,7 @@ def _write_points(path: Path, points: dict[str, dict[int, tuple[float, float]]])
         csv.writer(f).writerows([FIELDS, *((pid, frame, x, y) for pid, own in sorted(points.items()) for frame, (x, y) in sorted(own.items()))])
 
 
-def run(ws: Workspace, video: Path, log, detector: Detector | None = None) -> Path:
+def run(ws: Workspace, video: Path, log, detector: Detector | None = None, tick: Tick = no_tick) -> Path:
     data = read_events(ws)
     if fingerprint(video) != data["video_id"]:
         raise VideoError(f"解析したときと違う動画です: {video}")
@@ -151,16 +153,28 @@ def run(ws: Workspace, video: Path, log, detector: Detector | None = None) -> Pa
     info = probe(video)
     # 位置の指定が無ければ、動画を読む前に止める
     region = region_of(marks_of(ws), (info.width, info.height)) if detector else None
+    marks = game_config(ws).marks
+    view = marks and view_of(marks, info.width, info.height)
     found: dict[str, dict[int, tuple[float, float]]] = {}
+    cut: dict[str, dict] = {}
+    finished = 0
 
     def process(window: dict, frames: dict[int, np.ndarray]) -> None:
+        nonlocal finished
+        if view:
+            pid, release = window["pid"], window["release"]
+            cut[pid] = {"release": release, "frames": write_frames(ws, pid, release, frames, view, info.fps)}
         plate = None if detector is None or region is None else locate(frames, region, info.fps, detector)
         if plate:
             found[window["pid"]] = {window["release"] + k: at for k, at in plate.items()}
         _process(ws, window, frames, direction, plate)
+        log(f"cap: {window['pid']}")
+        finished += 1
+        tick("cap", finished, len(done))
 
     waiting, active = _windows(ws, data, direction), []
     done = [w["pid"] for w in waiting]
+    tick("cap", 0, len(done))
     wanted = {w["release"] + k for w in waiting for k in range(-BEFORE, AFTER + 1)}
     for index, frame in iter_picked(info, wanted, config.runtime.ffmpeg_threads):
         while waiting and index >= waiting[0]["release"] - BEFORE:
@@ -170,17 +184,27 @@ def run(ws: Workspace, video: Path, log, detector: Detector | None = None) -> Pa
         while active and index >= active[0][0]["release"] + AFTER:
             window, frames = active.pop(0)
             process(window, frames)
-            log(f"cap: {window['pid']}")
         if not waiting and not active:
             break
     for window, frames in active:
         if len(frames) > BEFORE + 5:
             process(window, frames)
+    if view:
+        write_index(ws, view, cut)
     if detector:
         _write_points(ws.reports / AUTO_POINTS, found)
         unknown = [pid for pid in done if pid not in found]
         log(f"ベース付近の軌道: {len(found)}/{len(done)}球" + (f"。決まらなかった球: {', '.join(unknown)}" if unknown else ""))
     return _write_page(ws, data, [pid for pid in done if (ws.reports / "cap-tracks" / f"{pid}.jpg").is_file()])
+
+
+def track_game(ws: Workspace, model: Path, log, tick: Tick) -> Path:
+    """アプリから、登録した動画で軌道を求める。モデルが無ければ、読み取る画像だけを用意する。"""
+    video = load_video(ws)
+    if video is None or not Path(video.path).is_file():
+        raise VideoError(f"{ws.root.name} の動画が見つかりません。設定の画面で選び直してください")
+    marks_of(ws)
+    return run(ws, Path(video.path), log, YoloxCapDetector(model, game_config(ws).runtime) if model.is_file() else None, tick)
 
 
 def _write_page(ws: Workspace, data: dict, pids: list[str]) -> Path:
