@@ -19,6 +19,9 @@ export function useAutosave<T>({ empty, same, save }: Options<T>) {
   /** 画面の内容と、サーバーが持っていると分かっている内容。違う球が、まだ保存していない球 */
   const latest = useRef<Values<T>>({});
   const kept = useRef<Values<T>>({});
+  /** 球ごとの、最後に直すか保存し終えた順番 */
+  const touched = useRef<Record<string, number>>({});
+  const clock = useRef(0);
   const sending = useRef(false);
   const how = useRef({ empty, same, save });
   useEffect(() => {
@@ -35,9 +38,23 @@ export function useAutosave<T>({ empty, same, save }: Options<T>) {
 
   const reset = useCallback((found: Values<T>) => {
     latest.current = kept.current = found;
+    touched.current = {};
     setValues(found);
     setFailure(null);
     setSaving("none");
+  }, []);
+
+  const mark = useCallback(() => clock.current, []);
+  /** 読み直した分だけを入れ替える。since（読み始めたときの mark）より後に直した球と、まだ保存していない球は残す */
+  const merge = useCallback((found: Values<T>, since: number) => {
+    const fresh = Object.fromEntries(
+      Object.entries(found).filter(
+        ([id]) => (touched.current[id] ?? 0) <= since && latest.current[id] === kept.current[id],
+      ),
+    );
+    latest.current = { ...latest.current, ...fresh };
+    kept.current = { ...kept.current, ...fresh };
+    setValues(latest.current);
   }, []);
 
   const flush = useCallback(async () => {
@@ -54,6 +71,7 @@ export function useAutosave<T>({ empty, same, save }: Options<T>) {
         const after = of(latest.current, id);
         const result = await send(id, of(kept.current, id), after);
         kept.current = { ...kept.current, [id]: result };
+        touched.current[id] = ++clock.current;
         if (latest.current[id] === after) latest.current = { ...latest.current, [id]: result };
       }
       setSaving("saved");
@@ -70,9 +88,10 @@ export function useAutosave<T>({ empty, same, save }: Options<T>) {
     const next = edit(old);
     if (same(old, next)) return;
     latest.current = { ...latest.current, [id]: next };
+    touched.current[id] = ++clock.current;
     setValues(latest.current);
     void flush();
   };
 
-  return { values, saving, failure, change, retry: () => void flush(), reset };
+  return { values, saving, failure, change, retry: () => void flush(), reset, mark, merge };
 }

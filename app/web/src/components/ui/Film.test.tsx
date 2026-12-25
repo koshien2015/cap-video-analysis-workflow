@@ -94,7 +94,7 @@ test("骨格を描き込んだ前の動画には骨格を重ねず、消せる�
   show(0);
   expect(check(/骨格/).disabled).toBe(true);
   expect(count("circle")).toBe(1); // 軌道だけ
-  expect(screen.getByRole("link", { name: "設定" }).getAttribute("href")).toBe("#/setup/g1");
+  expect(screen.getByRole("link", { name: "撮影範囲の画面" }).getAttribute("href")).toBe("#/setup/g1");
 });
 
 test("軌道がまだ無い球や、骨格を読めない球でも、映像は見られる", async () => {

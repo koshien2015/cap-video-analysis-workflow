@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { Game, Games, Match, NextStep } from "../../../../../shared/contract";
 import { fetchGames, messageOf } from "../../../lib/api";
-import { atBatsHref, capsHref, gameHref, setupHref } from "../../../useRoute";
+import { capsHref, gameHref, setupHref } from "../../../useRoute";
 
 const STEPS: Record<NextStep, string> = {
   analyze: "動画を解析する",
@@ -35,10 +35,9 @@ export interface GameRow {
 }
 
 function hrefOf(game: Game): string | null {
-  if (game.next === "confirm" || game.next === "results") return gameHref(game.id);
-  if (game.next === "atBats") return atBatsHref(game.id);
+  if (game.next === "analyze" || game.next === "marks") return setupHref(game.id);
   if (game.next === "cap") return capsHref(game.id);
-  return game.next && setupHref(game.id);
+  return game.next && gameHref(game.id);
 }
 
 const progress = (n: number, of: number): Progress => ({ text: `${n} / ${of}`, done: n >= of });

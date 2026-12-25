@@ -34,17 +34,20 @@ def ask(tmp_path, capsys, monkeypatch):
     return call
 
 
+def _revision(sheet):
+    return sheet["videos"][0]["revision"]
+
+
 def _linked(tmp_path, ask, outcomes=OUTCOMES):
     game = _labelled_game(tmp_path, outcomes)
     write_json(game.reports / "summary.json", {})
-    revision = ask("at-bats")[1]["revision"]
-    code, sheet = ask("link", "--revision", revision, "--scorebook", ID, "--half", "bottom", "--inning", "1")
+    code, sheet = ask("link", "--revision", _revision(ask("match")[1]), "--scorebook", ID, "--half", "bottom", "--inning", "1")
     assert code == 0
     return game, sheet
 
 
 def _fix(ask, sheet, *fixes):
-    return ask("fix-at-bats", "--revision", sheet["revision"], body=[{"pitch": f"pitch-{n:04d}", "order": order} for n, order in fixes])
+    return ask("fix-at-bats", "--revision", _revision(sheet), body=[{"pitch": f"pitch-{n:04d}", "order": order} for n, order in fixes])
 
 
 def test_結果を1球間違えて要確認になった打席を直せる(tmp_path, ask, online):  # noqa: F811
@@ -65,18 +68,16 @@ def test_結果を1球間違えて要確認になった打席を直せる(tmp_pa
 def test_同じ試合の別の映像に結び付けたスコアブックを引き継ぐ(tmp_path, ask, online):  # noqa: F811
     _, sheet = _linked(tmp_path, ask)
     shutil.copytree(tmp_path / "games" / "g1", tmp_path / "games" / "g2")
-    assert (sheet["scorebook"], at_bat_review.sheet(tmp_path, "g2")["scorebook"]) == (ID, "")
+    assert (sheet["scorebook"], at_bat_review.match_sheet(tmp_path, "g2")["scorebook"]) == (ID, "")
     save_match(tmp_path, Match("開幕戦", "", "", ("g1", "g2")))
-    assert at_bat_review.sheet(tmp_path, "g2")["scorebook"] == ID
+    assert at_bat_review.match_sheet(tmp_path, "g2")["scorebook"] == ID
 
 
 def test_打席の画面に要るものを見本と同じ形で出す(tmp_path, ask, online):  # noqa: F811
     _, sheet = _linked(tmp_path, ask, [*OUTCOMES[:4], "ball", OUTCOMES[5]])
     _, out = _fix(ask, sheet, (6, 1))
-    assert out == _sample("at-bats.json", out)
-    _, whole = ask("match")
-    assert whole == _sample("match.json", whole)
-    assert [a["batter"] for a in out["links"][0]["atBats"]] == ["選手1", "選手2", "選手3", "選手1"]
+    assert out == ask("match")[1] == _sample("match.json", out)
+    assert [a["batter"] for a in out["videos"][0]["links"][0]["atBats"]] == ["選手1", "選手2", "選手3", "選手1"]
 
 
 def test_おかしな直しは書かずに理由を返す(tmp_path, ask, online):  # noqa: F811
@@ -96,20 +97,20 @@ def test_別の攻撃に結び付け直すと打者は忘れ区切りは残す(t
     game, sheet = _linked(tmp_path, ask)
     _, sheet = _fix(ask, sheet, (6, 1))
     args = ("--scorebook", ID, "--inning", "1")
-    _, sheet = ask("link", "--revision", sheet["revision"], "--half", "bottom", *args)
+    _, sheet = ask("link", "--revision", _revision(sheet), "--half", "bottom", *args)
     assert load_inputs(game).at_bats == {"pitch-0006": 1}
-    _, sheet = ask("link", "--revision", sheet["revision"], "--half", "top", *args)
+    _, sheet = ask("link", "--revision", _revision(sheet), "--half", "top", *args)
     assert load_inputs(game).at_bats == {"pitch-0006": None}
-    code, sheet = ask("unlink", "--revision", sheet["revision"], "--from-pitch", "")
-    assert code == 0 and sheet["links"] == [] and sheet["rows"][-1]["pinned"]
-    assert ask("link", "--revision", sheet["revision"], "--half", "bottom", "--scorebook", ID, "--inning", "0")[0] == 2
+    code, sheet = ask("unlink", "--revision", _revision(sheet), "--from-pitch", "")
+    assert code == 0 and sheet["videos"][0]["links"] == [] and sheet["rows"][-1]["pinned"]
+    assert ask("link", "--revision", _revision(sheet), "--half", "bottom", "--scorebook", ID, "--inning", "0")[0] == 2
 
 
 def test_後から守れなくなった直しで試合を止めない(tmp_path, ask, online):  # noqa: F811
     game, sheet = _linked(tmp_path, ask)
     _fix(ask, sheet, (6, 1))
     (game.reports / "at-bat-fixes.csv").write_text("pitch_id,book_order\npitch-0001,1\npitch-0006,0\n", encoding="utf-8")
-    code, error = ask("at-bats")
+    code, error = ask("match")
     assert code == 2 and "両方が直されています" in error
     load_inputs(game, force=True)
     assert [r.status for r in at_bats_of(game)] == ["一致", "一致"]

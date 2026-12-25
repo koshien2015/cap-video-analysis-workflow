@@ -82,7 +82,7 @@ export function Film({ game, pitch, video, zoom = null, onLoadedMetadata, ...res
       {error && <p className={styles.note}>骨格と軌道を出せません。{error}</p>}
       {motion?.burned && (
         <p className={styles.note}>
-          骨格を描き込んだ前の版の動画です。<a href={setupHref(game)}>設定</a>
+          骨格を描き込んだ前の版の動画です。<a href={setupHref(game)}>撮影範囲の画面</a>
           で続きから解析すると、骨格を消せるようになります。
         </p>
       )}

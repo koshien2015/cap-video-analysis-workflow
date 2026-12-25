@@ -21,7 +21,7 @@ const pitchesOf = (...ids: [string, number][]) =>
 const twoVideos = {
   ...matchSample,
   name: "開幕戦",
-  videos: [...matchSample.videos, { id: "g2", analyzed: true }],
+  videos: [...matchSample.videos, { id: "g2", analyzed: true, revision: "r2", links: [], fixes: [] }],
   rows: [
     { ...firstRow, seq: 1, batter: null, result: "三振", pitches: pitchesOf(["g1", 2]) },
     { ...firstRow, seq: 2, batter: null, result: "四球", status: "仮", pitches: pitchesOf(["g1", 3], ["g2", 1]) },
@@ -48,6 +48,7 @@ beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockReturnValue(undefined);
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url.endsWith("/motion")) return Response.json(motion);
+    if (url === "/api/jobs") return Response.json({ jobs: [] });
     if (url.endsWith("/match")) {
       asked.push(url);
       return Response.json(match);
@@ -295,7 +296,11 @@ test("コースと姿勢を新しくできなくても、入力は続けられ�
 });
 
 test("片方の映像が解析前でも、読めなくても、もう片方を使える", async () => {
-  match = { ...twoVideos, videos: [...matchSample.videos, { id: "g3", analyzed: false }], rows: [] };
+  match = {
+    ...twoVideos,
+    videos: [...matchSample.videos, { id: "g3", analyzed: false, revision: "r3", links: [], fixes: [] }],
+    rows: [],
+  };
   await open("pitch-0002");
   expect(screen.getByRole("link", { name: "範囲を決めて解析する" }).getAttribute("href")).toBe("#/setup/g3");
 });

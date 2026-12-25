@@ -2,8 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 
 import type { PitchInput, Sheet } from "../../../../../shared/inputs";
 import { gameHref, replaceHref } from "../../../useRoute";
+import { CHECK } from "./at-bats";
 import { ballsOf, buildList, inputOf, isAside, isLeft, keyOf, shownList, type Ball } from "./list";
+import { useAtBatFixes } from "./useAtBatFixes";
+import { useCaps } from "./useCaps";
 import { useMatchInputs } from "./useMatchInputs";
+
+const REFRESH_MS = 1500;
 
 /** 全角でも受け取る。空なら null、範囲の外や数でなければ undefined */
 export function parseSpeed(text: string, [low, high]: Sheet["speedKmh"]): number | null | undefined {
@@ -13,19 +18,42 @@ export function parseSpeed(text: string, [low, high]: Sheet["speedKmh"]): number
   return Number.isFinite(value) && value >= low && value <= high ? value : undefined;
 }
 
-/** 球を選ばずに開いたとき。することが残っている球から始め、無ければ最初の打席の球 */
-export function firstOf(balls: Ball[], video: string): Ball | null {
+/** 球を選ばずに開いたとき。することが残っている球、要確認の打席、最初の打席の順に探す */
+export function firstOf(balls: Ball[], video: string, doubts: string[] = []): Ball | null {
   const own = balls.filter((b) => b.video === video);
   const from = own.length ? own : balls;
-  return from.find(isLeft) ?? from.find((b) => b.place !== null) ?? from[0] ?? null;
+  return (
+    from.find(isLeft) ??
+    from.find((b) => doubts.includes(b.key)) ??
+    from.find((b) => b.place !== null) ??
+    from[0] ??
+    null
+  );
 }
 
-export function useGameScreen(game: string, pitchId: string | null) {
-  const { loaded, inputs, change: edit, ...saving } = useMatchInputs(game);
+/** from より後にある球を、一回りして探す */
+function after(wanted: string[], balls: Ball[], from: string | null): Ball | undefined {
+  const at = balls.findIndex((b) => b.key === from);
+  return [...balls.slice(at + 1), ...balls.slice(0, Math.max(0, at))].find((b) => wanted.includes(b.key));
+}
+
+interface Options {
+  /** 軌道の直しから始めるか */
+  fixing: boolean;
+  /** コースと姿勢の計算のもとが変わった */
+  onStale: () => void;
+}
+
+export function useGameScreen(game: string, pitchId: string | null, { fixing: asksFixing, onStale }: Options) {
+  const { loaded, inputs, change: edit, send, ...saving } = useMatchInputs(game);
   const wanted = pitchId === null ? null : keyOf(game, pitchId);
   const [current, setCurrent] = useState(wanted);
   const [asked, setAsked] = useState(wanted);
   const [all, setAll] = useState(false);
+  const [fixing, setFixing] = useState(asksFixing);
+  const [askedFixing, setAskedFixing] = useState(asksFixing);
+  /** リリースを直してから、コースと姿勢をまだ計算し直していない */
+  const [moved, setMoved] = useState(false);
   const [speedError, setSpeedError] = useState<string | null>(null);
 
   // URL が変わったら（戻る、別の画面から来たなど）、その球にする
@@ -34,10 +62,19 @@ export function useGameScreen(game: string, pitchId: string | null) {
     setCurrent(wanted);
     setSpeedError(null);
   }
+  if (askedFixing !== asksFixing) {
+    setAskedFixing(asksFixing);
+    if (asksFixing) setFixing(true);
+  }
 
+  const match = loaded?.match ?? null;
   const list = useMemo(() => (loaded ? buildList(loaded.match, loaded.sheets, inputs) : []), [loaded, inputs]);
   const balls = ballsOf(list);
-  const ball = balls.find((b) => b.key === current) ?? firstOf(balls, game);
+  /** 要確認の打席の、最初の球 */
+  const doubts = (match?.rows ?? []).flatMap((r) =>
+    r.status === CHECK && r.pitches[0] ? [keyOf(r.pitches[0].video, r.pitches[0].id)] : [],
+  );
+  const ball = balls.find((b) => b.key === current) ?? firstOf(balls, game, doubts);
   const shown = shownList(list, all, ball?.key ?? null);
   const order = ballsOf(shown);
   const at = order.findIndex((b) => b.key === ball?.key);
@@ -46,7 +83,20 @@ export function useGameScreen(game: string, pitchId: string | null) {
   const block = shown.flatMap((v) => v.blocks).find((b) => b.balls.some((x) => x.key === ball?.key));
   const row = block?.row ?? null;
   const input = inputOf(inputs, ball?.key ?? "");
-  const blocked = saving.failure !== null || speedError !== null;
+  const caps = useCaps(ball?.video ?? null, fixing, match, onStale);
+  const atBats = useAtBatFixes(match, send);
+  const blocked = saving.failure !== null || caps.failure !== null || speedError !== null;
+
+  // 続けて直している間は待ち、手が止まってから計算し直す
+  const stale = caps.saving === "saved" || (moved && saving.saving === "saved");
+  useEffect(() => {
+    if (!stale) return;
+    const timer = setTimeout(() => {
+      setMoved(false);
+      onStale();
+    }, REFRESH_MS);
+    return () => clearTimeout(timer);
+  }, [stale, onStale]);
 
   const [video, id] = [ball?.video, ball?.id];
   useEffect(() => {
@@ -64,7 +114,19 @@ export function useGameScreen(game: string, pitchId: string | null) {
 
   return {
     ...saving,
-    match: loaded?.match ?? null,
+    /** 入力も打席の直しも捨てて、読み直す */
+    reload: () => {
+      atBats.forget();
+      saving.reload();
+    },
+    match,
+    /** 隠している球も含む、撮った順の全部の球 */
+    balls,
+    atBats,
+    caps,
+    /** 動画の代わりに、軌道の直しを出しているか */
+    fixing,
+    toggleFixing: () => !caps.failure && setFixing((on) => !on),
     broken: loaded?.broken ?? {},
     list: shown,
     ball,
@@ -84,6 +146,9 @@ export function useGameScreen(game: string, pitchId: string | null) {
     pick: (key: string) => open(balls.find((b) => b.key === key)),
     previous: order[at - 1],
     next: order[at + 1],
+    doubts: doubts.length,
+    /** 今の打席より後の、要確認の打席。無ければ最初から探す */
+    nextDoubt: after(doubts, balls, row?.pitches[0] ? keyOf(row.pitches[0].video, row.pitches[0].id) : null),
     nextLeft: [...order.slice(at + 1), ...order.slice(0, Math.max(0, at))].find(isLeft),
     setPitch: (isPitch: boolean) => change({ isPitch: input.isPitch === isPitch ? null : isPitch }),
     /** 結果を選べば、投球だと確かめたことになる */
@@ -99,7 +164,10 @@ export function useGameScreen(game: string, pitchId: string | null) {
       setSpeedError(speed === undefined ? `${sheet.speedKmh.join("〜")} の数で入れてください` : null);
       if (speed !== undefined) change({ speed });
     },
-    setRelease: (release: number | null) => change({ release }),
+    setRelease: (release: number | null) => {
+      setMoved(true);
+      change({ release });
+    },
   };
 }
 

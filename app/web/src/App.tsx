@@ -1,6 +1,4 @@
 import styles from "./App.module.css";
-import { AtBats } from "./components/features/AtBats";
-import { Caps } from "./components/features/Caps";
 import { DashboardData } from "./components/features/DashboardData";
 import { GameList } from "./components/features/GameList";
 import { GameScreen } from "./components/features/GameScreen";
@@ -35,12 +33,8 @@ export function App() {
           <RegisterVideo key={route.match} match={route.match} />
         ) : route.page === "setup" ? (
           <GameSetup key={route.game} gameId={route.game} />
-        ) : route.page === "atBats" ? (
-          <AtBats key={route.game} gameId={route.game} pitchId={route.pitch} />
-        ) : route.page === "caps" ? (
-          <Caps key={route.game} gameId={route.game} pitchId={route.pitch} />
         ) : route.page === "game" ? (
-          <GameScreen gameId={route.game} pitchId={route.pitch} />
+          <GameScreen gameId={route.game} pitchId={route.pitch} fixing={route.fixing} />
         ) : (
           <DashboardData>
             {(data) =>

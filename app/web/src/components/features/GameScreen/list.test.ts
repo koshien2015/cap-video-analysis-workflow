@@ -26,8 +26,8 @@ const shape = (list: ReturnType<typeof buildList>) =>
   list.map((v) => v.blocks.map((b) => [b.row?.seq ?? null, b.continued, b.balls.map((x) => Number(x.number)).join()]));
 
 const videos = [
-  { id: "a", analyzed: true },
-  { id: "b", analyzed: true },
+  { id: "a", analyzed: true, revision: "a1", links: [], fixes: [] },
+  { id: "b", analyzed: true, revision: "b1", links: [], fixes: [] },
 ];
 
 test("解析した直後は、未確認の区間が並ぶ", () => {

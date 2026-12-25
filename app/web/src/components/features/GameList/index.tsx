@@ -1,4 +1,4 @@
-import { atBatsHref, capsHref, gameHref, registerHref, setupHref } from "../../../useRoute";
+import { capsHref, gameHref, registerHref, setupHref } from "../../../useRoute";
 import type { Job } from "../../../../../shared/jobs";
 import { jobText, useJobs } from "../../../lib/useJobs";
 import styles from "./index.module.css";
@@ -49,8 +49,8 @@ function Row({ row, number, job }: { row: GameRow; number: number; job: Job | un
         映像{number} {row.opens ? <a href={gameHref(row.id)}>{row.id}</a> : row.id}
         <span className={styles.about}>
           {!row.error && (
-            <a href={setupHref(row.id)} aria-label={`${row.id} の設定`}>
-              設定
+            <a href={setupHref(row.id)} aria-label={`${row.id} の撮影範囲`}>
+              撮影範囲
             </a>
           )}
         </span>
@@ -69,7 +69,7 @@ function Row({ row, number, job }: { row: GameRow; number: number; job: Job | un
       </td>
       <td>
         {row.opens ? (
-          <a href={atBatsHref(row.id)} aria-label={`${row.id} の打席 ${row.atBats}`}>
+          <a href={gameHref(row.id)} aria-label={`${row.id} の打席 ${row.atBats}`}>
             {row.atBats}
           </a>
         ) : (

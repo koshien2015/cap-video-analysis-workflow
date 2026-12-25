@@ -99,35 +99,14 @@ test("影響があれば、確かめてもらうまで保存しない", async ()
 });
 
 test("断られたら保存したように見せず、直しを残す", async () => {
-  stored = { ...base, analyzed: true, pitches: ["pitch-0001"] };
   answer = () => reply({ error: "先に変わっています" }, 400);
   render(<GameSetup gameId="g1" />);
-  const name = within(await screen.findByRole("group", { name: "投手 1" })).getByLabelText("名前");
-  await userEvent.clear(name);
-  await userEvent.type(name, "佐藤");
+  const width = await screen.findByLabelText<HTMLInputElement>("幅（%）");
+  fireEvent.change(width, { target: { value: "40" } });
   await press("保存する");
   expect((await screen.findByRole("alert")).textContent).toContain("先に変わっています");
   expect(screen.queryByText("保存しました")).toBeNull();
-  expect((name as HTMLInputElement).value).toBe("佐藤");
-});
-
-test("解析の後に、投手を足して球とチームを決める", async () => {
-  stored = { ...base, analyzed: true, pitches: ["pitch-0001", "pitch-0002"] };
-  render(<GameSetup gameId="g1" />);
-  await userEvent.click(await screen.findByRole("button", { name: "投手を足す" }));
-  const second = within(screen.getByRole("group", { name: "投手 2" }));
-  await userEvent.type(second.getByLabelText("名前"), "佐藤");
-  await userEvent.selectOptions(second.getByLabelText("チーム"), "相手");
-  await press("保存する");
-  await screen.findByText("保存しました");
-  expect(sent.at(-1)?.values.pitchers[1]).toEqual({
-    name: "佐藤",
-    fromPitch: "pitch-0002",
-    person: "",
-    team: "opponent",
-  });
-  await press("投手 1 を消す");
-  expect(screen.queryByRole("group", { name: "投手 2" })).toBeNull();
+  expect(width.value).toBe("40");
 });
 
 test("数で直し、時刻を変えると画像を取り直す", async () => {
