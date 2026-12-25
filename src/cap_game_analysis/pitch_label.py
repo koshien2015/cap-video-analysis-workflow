@@ -19,10 +19,11 @@ import numpy as np
 
 from .config import ConfigError, parse_config
 from .console import tolerate_unprintable
-from .evaluate import TruthError, read_events, true_pitch_ids
+from .evaluate import TruthError, read_events
+from .inputs import true_pitch_ids
 from .keyframes import home_direction
 from .pitches import read_fixes, release_of
-from .pitches import OUTCOMES, PITCH_TYPES
+from .labels import OUTCOMES, PITCH_TYPES
 from .posetrack import PoseTrack, from_pose_json
 from .swing import SWING_VERSION, judge_swing
 from .workspace import Workspace, read_json, write_json

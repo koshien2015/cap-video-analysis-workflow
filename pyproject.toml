@@ -29,6 +29,7 @@ cap-sheet = "cap_game_analysis.course_cli:sheet_main"
 course-report = "cap_game_analysis.course_cli:main"
 cap-dataset = "cap_game_analysis.cap_dataset:main"
 dashboard = "cap_game_analysis.dashboard:main"
+inputs = "cap_game_analysis.inputs:main"
 
 [build-system]
 requires = ["hatchling"]

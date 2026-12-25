@@ -21,7 +21,7 @@ import numpy as np
 from .config import ConfigError
 from .console import tolerate_unprintable
 from .evaluate import TruthError
-from .pitches import OUTCOME_LABELS
+from .labels import OUTCOME_LABELS
 from .form_view import ABOVE, BEFORE, COLUMNS, SPAN, TILE
 from .insights import MIN_FOR_TREND, MIN_PER_TYPE, LEVEL, divergence, outliers, spread, trends
 from .series import SERIES, STEP_HZ, STEPS

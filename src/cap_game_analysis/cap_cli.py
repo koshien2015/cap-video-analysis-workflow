@@ -29,7 +29,8 @@ from .config import ConfigError, RuntimeConfig, parse_config
 from .console import tolerate_unprintable
 from .course import AUTO_POINTS, FIELDS
 from .course_rows import marks_of
-from .evaluate import TruthError, read_events, true_pitch_ids
+from .evaluate import TruthError, read_events
+from .inputs import true_pitch_ids
 from .keyframes import home_direction
 from .pitches import read_fixes, release_of
 from .posetrack import from_pose_json, joint

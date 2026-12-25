@@ -68,6 +68,29 @@ open analysis-workspace/games/c1516/reports/form-view.html
 - `index.html` だけを渡しても、映像以外は動く。選手の名前、骨格、結果が入っているので、渡す相手に注意する。
 - 画面は、同じ場所にできる `dashboard.json` と同じデータだけで動く。
 
+## 入力の保存（inputs.sqlite）
+
+人が入力したものは `analysis-workspace/inputs.sqlite` に置く。**原本なので消さない。** 入力のページが書き出した CSV を `reports/` に置けば、次にどれかのコマンドを実行したときに取り込む。
+
+| CSV | 中身 |
+|---|---|
+| `truth.csv` | 投球かどうか |
+| `pitch-results.csv` | 結果、球種、メモ |
+| `release-fixes.csv` | リリースの直し |
+| `cap-points.csv` | 読み取ったキャップの位置 |
+
+```bash
+.venv/bin/inputs                    # 試合ごとの入力の件数を見る
+.venv/bin/inputs --export 控え       # 試合ごとの CSV に書き出す。reports に置けば、そのまま取り込める
+```
+
+- 取り込むのは、前に取り込んだときから中身が変わった CSV だけ。CSV の中身で、その試合の同じ種類の入力をまるごと置き換える。
+- 取り込んだ後に CSV を消しても、入力は残る。入力を消したいときは、見出しの行だけの CSV を置く。
+- CSV と SQLite の両方が直されているときは、どちらも変えずに止まる。CSV を使うなら `inputs --take-csv 試合` を実行する。
+- 試合は作業フォルダの名前で見分ける。フォルダの名前を変えるときは、先に `--export` で書き出し、新しい名前の `reports/` に置く。
+- `games` の外に置いた試合は、その作業フォルダの中の `inputs.sqlite` に入る。
+- 精度の評価（`--evaluate`）は、今まで通り CSV を読む。候補に入らなかった投球の数（`missed`）と、`truth.csv` のリリースの正解も CSV だけにある。
+
 ## 投手のまとめ（SQLite）
 
 全試合を1つの SQLite にまとめ、投手1人につき1ページを作る。
@@ -95,7 +118,7 @@ open analysis-workspace/games/c1516/reports/form-view.html
 
 - カメラの位置は試合ごとに違うので、比べるのは同じ試合の球どうしだけにしている。
 - 球種の差には、投げ分けに必要な動作も含まれる。直すべき点とは限らない。
-- 元のデータは作業フォルダの骨格と CSV で、SQLite は実行のたびに作り直す。SQLite に直接書き込んだ内容は消える。
+- `cap.sqlite` は、作業フォルダの骨格と `inputs.sqlite` から実行のたびに作り直す。直接書き込んだ内容は消える。
 
 | 表 | 中身 |
 |---|---|

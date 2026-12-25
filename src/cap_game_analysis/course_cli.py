@@ -20,10 +20,11 @@ import numpy as np
 
 from .config import ConfigError, MarksConfig
 from .console import tolerate_unprintable
-from .course import AUTO_POINTS, COURSE_VERSION, METRICS, READ_POINTS, SWEEP_FRACTION, correlation, read_all_points, relate
+from .course import COURSE_VERSION, METRICS, SWEEP_FRACTION, correlation, relate
 from .course_page import render
 from .course_rows import CHECK_FRACTIONS, CHECK_SHIFTS, PRACTICE, build_rows, load_setup, marks_of
 from .evaluate import TruthError, read_events
+from .inputs import all_points
 from .pitches import game_config, iter_pitches
 from .video import VideoError, fingerprint, iter_picked, probe
 from .workspace import Workspace, write_json
@@ -76,7 +77,7 @@ def make_sheets(ws: Workspace, video: Path, log: Callable[[str], None], missing:
     info = probe(video)
     pace = info.fps / 30
     pitches = [p for p in iter_pitches(ws) if p.release.frame is not None and p.outcome != PRACTICE]
-    known = read_all_points(ws.reports) if missing else {}
+    known = all_points(ws) if missing else {}
     chosen = [p for p in pitches if p.pitch_id not in known]
     wanted: dict[int, list[str]] = {}
     for p in chosen:
@@ -169,8 +170,7 @@ def write_report(ws: Workspace) -> Path:
 
 def write_pooled(workspace: Path) -> Path:
     """cap-points.csv がある全試合を合わせる。別の試合の投手は、config.json の person が同じなら1人とみなす。"""
-    games = [Workspace(d) for d in sorted((workspace / "games").glob("*"))
-             if any((d / "reports" / name).is_file() for name in (READ_POINTS, AUTO_POINTS))]
+    games = [ws for d in sorted((workspace / "games").glob("*")) if d.is_dir() and all_points(ws := Workspace(d))]
     if not games:
         raise TruthError(f"cap-points.csv がある試合がありません: {workspace / 'games'}")
     rows = [r for ws in games for r in build_rows(ws)]
