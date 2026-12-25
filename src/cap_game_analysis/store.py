@@ -10,6 +10,7 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
+from .at_bat_rows import at_bats_of, labelled
 from .config import GameConfig
 from .course import COURSE_VERSION, SWEEP_FRACTION
 from .course_rows import NO_BATTER, PRACTICE, Setup, load_setup, measure_row
@@ -29,7 +30,12 @@ CREATE TABLE pitchers (
 CREATE TABLE pitches (
   pitch_key TEXT PRIMARY KEY, game_id TEXT NOT NULL REFERENCES games, pitcher_id TEXT NOT NULL REFERENCES pitchers,
   pitch_id TEXT NOT NULL, seq INTEGER NOT NULL, pitch_type TEXT, outcome TEXT, outcome_group TEXT NOT NULL,
-  release_sec REAL, throwing_hand TEXT, note TEXT, UNIQUE (game_id, pitch_id)
+  release_sec REAL, throwing_hand TEXT, note TEXT, label_source TEXT, at_bat_key TEXT REFERENCES at_bats, at_bat_pitch INTEGER,
+  balls INTEGER, strikes INTEGER, UNIQUE (game_id, pitch_id)
+);
+CREATE TABLE at_bats (
+  at_bat_key TEXT PRIMARY KEY, game_id TEXT NOT NULL REFERENCES games, seq INTEGER NOT NULL, inning INTEGER, half TEXT,
+  batter TEXT, batter_side TEXT, result TEXT NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL
 );
 CREATE TABLE metrics (
   pitch_key TEXT NOT NULL REFERENCES pitches, metric TEXT NOT NULL, at_sec REAL, value REAL NOT NULL,
@@ -45,7 +51,8 @@ CREATE TABLE trajectory (
   x REAL NOT NULL, z REAL NOT NULL, bounced INTEGER NOT NULL, PRIMARY KEY (pitch_key, at_sec)
 );
 """
-"""metrics の at_sec はリリースからの秒。1球に1つの値は NULL。
+"""balls と strikes は、投げる前のカウント。確かに言えない球は NULL。label_source は結果と球種の出どころ。
+metrics の at_sec はリリースからの秒。1球に1つの値は NULL。
 release_error は、リリースを1フレームずらしたときに値が変わる大きさ。
 courses と trajectory の位置は m。カメラが1台なので、奥行きを仮定した推定。"""
 
@@ -89,7 +96,13 @@ def _add_game(db: sqlite3.Connection, ws: Workspace) -> None:
     _teams(config, game, db)
     setup = load_setup(ws) if config.marks else None
     order: dict[str, int] = {}
-    for pitch in iter_pitches(ws):
+    at_bats = at_bats_of(ws)
+    db.executemany("INSERT INTO at_bats VALUES (?,?,?,?,?,?,?,?,?,?)", (
+        (f"{game}/{a.seq}", game, a.seq, a.inning, a.half, a.batter, a.side, a.result, a.status, a.note) for a in at_bats))
+    places = {p.pitch_id: (a, p) for a in at_bats for p in a.pitches}
+    for original in iter_pitches(ws):
+        at_bat, place = places.get(original.pitch_id, (None, None))
+        pitch, source = labelled(original, place)
         pid, name = pitch.pitch_id, pitch.pitcher
         pitcher = people.get(name, f"{game}_{name}")
         order[pitcher] = order.get(pitcher, 0) + 1
@@ -97,10 +110,11 @@ def _add_game(db: sqlite3.Connection, ws: Workspace) -> None:
         release, hand = pitch.release.frame, pitch.release.throwing_hand
         features = measure_features(pitch.track, release, hand, data["fps"])
         db.execute("INSERT OR IGNORE INTO pitchers VALUES (?,?,?)", (pitcher, name, ""))
-        db.execute("INSERT INTO pitches VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
+        db.execute("INSERT INTO pitches VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
             key, game, pitcher, pid, order[pitcher], pitch.pitch_type or None, pitch.outcome or None, pitch.group,
             None if release is None else release / data["fps"], hand,
-            "・".join(v for v in (features.form.reason, pitch.memo) if v) or None))
+            "・".join(v for v in (features.form.reason, pitch.memo) if v) or None,
+            source, at_bat and f"{game}/{at_bat.seq}", place and place.number, *(place.count if place and place.count else (None, None))))
         db.executemany("INSERT INTO metrics VALUES (?,?,?,?,?,?)", (
             (key, m.name, m.at_sec, m.value, m.release_error, m.version) for m in features.metrics
         ))

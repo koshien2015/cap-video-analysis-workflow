@@ -11,10 +11,11 @@
 | 全試合を通した投手の傾向 | コース、球種ごとの結果、軌道、フォームとボールの関係 | `dashboard` |
 | 球種によるフォームの違い | リリースをそろえた映像と骨格の比較 | `form-view` |
 | 投手1人のまとめ | 球種の差が出る時点、ばらつき、投げるうちの変化 | `pitcher-report` |
+| 打席とカウント | 打者ごとの打席の一覧。スコアブックがあれば打者名も | `at-bats` |
 | キャップの軌道 | 手元からベース付近までの軌道（画面上の位置） | `track-cap` |
 | コースとフォームの関係 | ベース上での位置と、フォームの数値との相関 | `course-report` |
 
-コースと軌道はカメラ1台からの推定で、球速、回転数、曲がりの大きさは出さない。打席、カウント、打者の名前は、まだ扱っていない。
+コースと軌道はカメラ1台からの推定で、球速、回転数、曲がりの大きさは出さない。打席とカウントは、まだ分析画面には出ない。
 
 ## 向いている映像
 
@@ -98,6 +99,15 @@ Invoke-Item "$work\reports\pitches.html"
 ```
 
 書き出した CSV を `$work\reports\pitch-results.csv` として置く。球種は分かる球だけでよい。
+
+続けて、スコアブック（cap-scorebook.com）の記録があれば、打者名と打席を付けられる。
+
+```powershell
+.\.venv\Scripts\scorebook-link.exe --out $work --game <スコアブックの試合の URL> --half bottom --inning 1
+.\.venv\Scripts\at-bats.exe --out $work
+```
+
+`--half` は映像に写っている攻撃（表は `top`、裏は `bottom`）。[見方と限界](docs/analysis.md#打席とカウントat-bats)
 
 ### 4. キャップの軌道を求める（任意）
 

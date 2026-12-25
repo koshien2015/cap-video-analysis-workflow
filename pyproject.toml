@@ -30,6 +30,8 @@ course-report = "cap_game_analysis.course_cli:main"
 cap-dataset = "cap_game_analysis.cap_dataset:main"
 dashboard = "cap_game_analysis.dashboard:main"
 inputs = "cap_game_analysis.inputs:main"
+scorebook-link = "cap_game_analysis.scorebook:main"
+at-bats = "cap_game_analysis.at_bat_rows:main"
 
 [build-system]
 requires = ["hatchling"]

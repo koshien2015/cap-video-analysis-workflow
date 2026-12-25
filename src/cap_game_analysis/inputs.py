@@ -13,10 +13,11 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import json
 import sqlite3
 import sys
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,8 +29,8 @@ from .labels import OUTCOME_LABELS, PITCH_TYPES
 from .workspace import Workspace
 
 FILE = "inputs.sqlite"
-VERSION = 1
-SCHEMA = """
+VERSION = 2
+SCHEMAS = {1: """
 CREATE TABLE pitch_truth (
   game_id TEXT NOT NULL, pitch_id TEXT NOT NULL, is_pitch INTEGER, memo TEXT NOT NULL, PRIMARY KEY (game_id, pitch_id)
 );
@@ -48,7 +49,14 @@ CREATE TABLE imports (
   game_id TEXT NOT NULL, name TEXT NOT NULL, file_hash TEXT NOT NULL, rows_hash TEXT NOT NULL, imported_at TEXT NOT NULL,
   PRIMARY KEY (game_id, name)
 );
-"""
+""", 2: """
+CREATE TABLE scorebook_games (scorebook_id TEXT PRIMARY KEY, payload TEXT NOT NULL, fetched_at TEXT NOT NULL);
+CREATE TABLE scorebook_links (
+  game_id TEXT NOT NULL, from_pitch TEXT NOT NULL, scorebook_id TEXT NOT NULL REFERENCES scorebook_games, half TEXT NOT NULL,
+  inning INTEGER NOT NULL, PRIMARY KEY (game_id, from_pitch)
+);
+"""}
+"""版ごとに足す表。前の版の SQLite には、足りない版の分だけを順に足す。"""
 """is_pitch と pitch_type の NULL、outcome の空文字は「まだ選んでいない」。
 imports の rows_hash は、取り込んだ直後の表の中身。今の中身と違えば、CSV 以外から直されている。"""
 
@@ -126,14 +134,19 @@ def _open(path: Path) -> Iterator[sqlite3.Connection]:
     path.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(path, timeout=30, isolation_level=None)
     try:
+        old = db.execute("PRAGMA user_version").fetchone()[0]
+        backup = path.with_name(f"{path.stem}.v{old}{path.suffix}")
+        if 0 < old < VERSION and not backup.exists():
+            with closing(sqlite3.connect(backup)) as copy:
+                db.backup(copy)
         db.execute("BEGIN IMMEDIATE")
         version = db.execute("PRAGMA user_version").fetchone()[0]
         if version > VERSION:
             raise TruthError(f"{path} は新しい版で作られています。プログラムを更新してください")
-        if version == 0:
-            for statement in SCHEMA.split(";"):
+        for step in range(version + 1, VERSION + 1):
+            for statement in SCHEMAS[step].split(";"):
                 db.execute(statement)
-            db.execute(f"PRAGMA user_version = {VERSION}")
+            db.execute(f"PRAGMA user_version = {step}")
         yield db
         db.execute("COMMIT")
     finally:
@@ -143,6 +156,10 @@ def _open(path: Path) -> Iterator[sqlite3.Connection]:
 
 def _rows(db: sqlite3.Connection, table: str, game: str) -> list[Row]:
     return [r[1:] for r in db.execute(f"SELECT * FROM {table} WHERE game_id = ? ORDER BY 2, 3", (game,))]
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def _digest(rows: list[Row]) -> str:
@@ -168,7 +185,7 @@ def _import_changed(db: sqlite3.Connection, ws: Workspace, force: bool) -> None:
         marks = ",".join("?" * (len(source.fields) + 1))
         db.executemany(f"INSERT INTO {source.table} VALUES ({marks})", ((game, *r) for r in rows))
         db.execute("INSERT OR REPLACE INTO imports VALUES (?,?,?,?,?)", (
-            game, name, file_hash, _digest(_rows(db, source.table, game)), datetime.now(timezone.utc).isoformat(timespec="seconds")))
+            game, name, file_hash, _digest(_rows(db, source.table, game)), _now()))
 
 
 def load_inputs(ws: Workspace, force: bool = False) -> Inputs:
@@ -186,6 +203,41 @@ def load_inputs(ws: Workspace, force: bool = False) -> Inputs:
             bounces.setdefault(pid, frame)
     return Inputs({pid: None if v is None else bool(v) for pid, v, _ in truth} or None,
                   {pid: Result(*r) for pid, *r in results}, dict(fixes), points, bounces)
+
+
+@dataclass(frozen=True)
+class Link:
+    """映像の from_pitch から先が、スコアブックのどの回の攻撃に当たるか。"""
+
+    from_pitch: str
+    half: str
+    """top（表）か bottom（裏）"""
+    inning: int
+    book: dict
+    """scorebook.fetch が受け取った記録"""
+
+
+def save_link(ws: Workspace, scorebook_id: str, link: Link) -> None:
+    with _open(inputs_path(ws)) as db:
+        db.execute("INSERT INTO scorebook_games VALUES (?,?,?) ON CONFLICT (scorebook_id) DO UPDATE SET payload = excluded.payload, "
+                   "fetched_at = excluded.fetched_at", (scorebook_id, json.dumps(link.book, ensure_ascii=False), _now()))
+        db.execute("INSERT OR REPLACE INTO scorebook_links VALUES (?,?,?,?,?)", (
+            ws.root.name, link.from_pitch, scorebook_id, link.half, link.inning))
+
+
+def remove_links(ws: Workspace) -> None:
+    if inputs_path(ws).is_file():
+        with _open(inputs_path(ws)) as db:
+            db.execute("DELETE FROM scorebook_links WHERE game_id = ?", (ws.root.name,))
+
+
+def load_links(ws: Workspace) -> list[Link]:
+    if not inputs_path(ws).is_file():
+        return []
+    with _open(inputs_path(ws)) as db:
+        rows = db.execute("SELECT from_pitch, half, inning, payload FROM scorebook_links JOIN scorebook_games USING (scorebook_id) "
+                          "WHERE game_id = ? ORDER BY from_pitch", (ws.root.name,)).fetchall()
+    return [Link(first, half, inning, json.loads(text)) for first, half, inning, text in rows]
 
 
 def true_pitch_ids(ws: Workspace, events: list[dict]) -> list[str]:
