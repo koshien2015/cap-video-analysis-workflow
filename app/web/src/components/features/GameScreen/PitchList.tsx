@@ -4,8 +4,11 @@ import type { MatchRow } from "../../../../../shared/at-bats";
 import { HALVES } from "../../../lib/pitches";
 import { setupHref } from "../../../useRoute";
 import ui from "../../ui/ui.module.css";
+import { CHECK } from "./at-bats";
 import styles from "./index.module.css";
-import { isLeft, type Ball, type Block, type VideoList } from "./list";
+import { isAside, isLeft, type Ball, type Block, type VideoList } from "./list";
+import { Pitchers } from "./Pitchers";
+import { Scorebook } from "./Scorebook";
 import type { ScreenModel } from "./useGameScreen";
 
 const SIGNS: Record<Ball["state"], string> = {
@@ -25,6 +28,7 @@ function BallButton({ ball, model }: { ball: Ball; model: ScreenModel }) {
   useEffect(() => {
     if (now) own.current?.scrollIntoView?.({ block: "nearest" });
   }, [now]);
+  const lacks = model.fixing && ball.video === model.ball?.video && model.caps.left.includes(ball.id);
   const about = [ball.place ? `${ball.place}球目` : "", ball.type, ball.outcome].filter(Boolean).join(" ");
   return (
     <button
@@ -33,7 +37,7 @@ function BallButton({ ball, model }: { ball: Ball; model: ScreenModel }) {
       className={ball.place ? styles.pitch : styles.chip}
       data-state={ball.state}
       aria-current={now ? "true" : undefined}
-      aria-label={`${ball.number} ${about ? `${about} ` : ""}${ball.state}`}
+      aria-label={`${ball.number} ${about ? `${about} ` : ""}${ball.state}${lacks ? " 軌道まだ" : ""}`}
       disabled={model.blocked}
       onClick={() => model.open(ball)}
     >
@@ -51,7 +55,10 @@ function BallButton({ ball, model }: { ball: Ball; model: ScreenModel }) {
       ) : (
         ball.number
       )}
-      <span aria-hidden="true">{SIGNS[ball.state]}</span>
+      <span aria-hidden="true">
+        {SIGNS[ball.state]}
+        {lacks && "◌"}
+      </span>
     </button>
   );
 }
@@ -89,7 +96,7 @@ function BlockItem({ block, model }: { block: Block; model: ScreenModel }) {
         </span>
         <span className={ui.sub}>
           {[inningOf(row), `${inside}球`, left > 0 && `残り ${left}`].filter(Boolean).join(" ")}
-          {row.status === "要確認" && <span className={styles.check}> 要確認</span>}
+          {row.status === CHECK && <span className={styles.check}> 要確認</span>}
         </span>
       </button>
       {now && (
@@ -103,7 +110,15 @@ function BlockItem({ block, model }: { block: Block; model: ScreenModel }) {
   );
 }
 
-function Video({ video, model }: { video: VideoList; model: ScreenModel }) {
+interface VideoProps {
+  video: VideoList;
+  model: ScreenModel;
+  onPitchers: () => void;
+}
+
+function Video({ video, model, onPitchers }: VideoProps) {
+  const own = model.match?.videos.find((v) => v.id === video.id);
+  const pitches = model.balls.filter((b) => b.video === video.id && !isAside(b)).map((b) => b.id);
   const broken = model.broken[video.id];
   return (
     <section aria-label={`映像${video.number}`}>
@@ -117,6 +132,12 @@ function Video({ video, model }: { video: VideoList; model: ScreenModel }) {
         </p>
       )}
       {video.analyzed && !broken && !video.blocks.length && <p className={ui.sub}>見せる球がありません。</p>}
+      {video.analyzed && !broken && own && model.match && (
+        <>
+          <Pitchers video={video.id} onSaved={onPitchers} />
+          <Scorebook match={model.match} video={own} pitches={pitches} model={model} />
+        </>
+      )}
       <ol className={styles.blocks}>
         {video.blocks.map((block) => (
           <BlockItem key={block.key} block={block} model={model} />
@@ -126,13 +147,28 @@ function Video({ video, model }: { video: VideoList; model: ScreenModel }) {
   );
 }
 
-export function PitchList({ model }: { model: ScreenModel }) {
-  const doubt = model.match?.rows.filter((r) => r.status === "要確認").length ?? 0;
+/** スコアブックにはあるが、撮っていない打席 */
+function Missing({ rows }: { rows: MatchRow[] }) {
+  if (!rows.length) return null;
+  return (
+    <details className={styles.tool}>
+      <summary>映像に球が無い打席 {rows.length}</summary>
+      <ul>
+        {rows.map((r) => (
+          <li key={r.seq}>{[inningOf(r), batterOf(r), r.result].filter(Boolean).join(" ")}</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+export function PitchList({ model, onPitchers }: { model: ScreenModel; onPitchers: () => void }) {
+  const { nextDoubt } = model;
   return (
     <nav className={`${ui.card} ${styles.list}`} aria-label="打席と球">
       <div className={styles.listHead}>
         <span>
-          {model.match?.rows.length ?? 0}打席{doubt > 0 && <span className={styles.check}> 要確認 {doubt}</span>}
+          {model.match?.rows.length ?? 0}打席
           <span className={ui.sub}>{model.counting ? " 数え直しています…" : ""}</span>
         </span>
         {model.left > 0 ? (
@@ -142,6 +178,21 @@ export function PitchList({ model }: { model: ScreenModel }) {
         ) : (
           <span>入力済み ✓</span>
         )}
+        {model.doubts > 0 && (
+          <button
+            type="button"
+            className={styles.check}
+            disabled={!nextDoubt || model.blocked}
+            onClick={() => model.open(nextDoubt)}
+          >
+            次の要確認へ（{model.doubts}）
+          </button>
+        )}
+        {model.atBats.canUndo && (
+          <button type="button" disabled={model.busy} onClick={() => void model.atBats.undo()}>
+            打席の直しを元に戻す
+          </button>
+        )}
         <label className={ui.sub}>
           <input type="checkbox" checked={model.all} onChange={(e) => model.setAll(e.target.checked)} />{" "}
           投球ではない区間と練習も出す（{model.aside}）
@@ -149,8 +200,9 @@ export function PitchList({ model }: { model: ScreenModel }) {
       </div>
       {model.stale && <p role="alert">打席を数え直せませんでした。{model.stale}</p>}
       {model.list.map((video) => (
-        <Video key={video.id} video={video} model={model} />
+        <Video key={video.id} video={video} model={model} onPitchers={onPitchers} />
       ))}
+      <Missing rows={model.match?.rows.filter((r) => !r.pitches.length) ?? []} />
     </nav>
   );
 }

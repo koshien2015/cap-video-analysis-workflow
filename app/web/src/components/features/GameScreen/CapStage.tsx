@@ -1,10 +1,10 @@
 import type { MouseEvent } from "react";
 
-import type { CapPoint, Caps } from "../../../../../shared/caps";
-import styles from "./index.module.css";
+import type { CapPoint, CapSheet } from "../../../../../shared/caps";
+import styles from "./caps.module.css";
 
 interface Props {
-  view: NonNullable<Caps["view"]>;
+  view: NonNullable<CapSheet["view"]>;
   src: string;
   frame: number;
   points: CapPoint[];
@@ -16,7 +16,7 @@ const HALF = 0.5;
 const round = (n: number) => Math.round(n * 10) / 10;
 
 /** ベース付近の拡大。座標は元の動画の px で、画素の中心を整数とする（図の上では 0.5 ずれる）。 */
-export function Stage({ view, src, frame, points, fromModel, onPut }: Props) {
+export function CapStage({ view, src, frame, points, fromModel, onPut }: Props) {
   const [left, top, width, height] = view;
   const press = (e: MouseEvent<SVGSVGElement>) => {
     const box = e.currentTarget.getBoundingClientRect();

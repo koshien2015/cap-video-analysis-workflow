@@ -6,8 +6,6 @@ import { createInterface } from "node:readline";
 import type { z } from "zod";
 
 import {
-  atBatSheetSchema,
-  type AtBatSheet,
   matchSheetSchema,
   type LinkRequest,
   type MatchSheet,
@@ -52,10 +50,10 @@ export interface Engine {
   analyze(game: string, options: AnalyzeOptions): Promise<void>;
   /** この映像が入る試合と、全部の映像を通した打席 */
   match(game: string): Promise<MatchSheet>;
-  atBats(game: string): Promise<AtBatSheet>;
-  fixAtBats(game: string, wanted: SaveFixes): Promise<AtBatSheet>;
-  link(game: string, wanted: LinkRequest): Promise<AtBatSheet>;
-  unlink(game: string, wanted: UnlinkRequest): Promise<AtBatSheet>;
+  /** 打席の直しと、スコアブックの結び付け。変えた後の試合を返す */
+  fixAtBats(game: string, wanted: SaveFixes): Promise<MatchSheet>;
+  link(game: string, wanted: LinkRequest): Promise<MatchSheet>;
+  unlink(game: string, wanted: UnlinkRequest): Promise<MatchSheet>;
   caps(game: string): Promise<CapSheet>;
   /** キャップの軌道を求め、読み取るための画像を切り出す。続きからは動かず、最初からやり直す */
   trackCaps(game: string, options: AnalyzeOptions): Promise<void>;
@@ -158,7 +156,7 @@ export function pythonEngine(root: string, workspace: string, signal?: AbortSign
   const ask = (command: string, options: Record<string, string>, input?: string, ...flags: string[]) =>
     call("engine", [command, ...Object.entries(options).map(([k, v]) => `--${k}=${v}`), ...flags], { input });
   const settings = async (...args: Parameters<typeof ask>) => parse(await ask(...args), settingsSchema);
-  const atBats = async (...args: Parameters<typeof ask>) => parse(await ask(...args), atBatSheetSchema);
+  const atBats = async (...args: Parameters<typeof ask>) => parse(await ask(...args), matchSheetSchema);
   const long = async (command: string, game: string, { signal: stop, onProgress, onLog }: AnalyzeOptions) => {
     await call("engine", [command, `--game=${game}`], {
       signal: signal ? AbortSignal.any([signal, stop]) : stop,
@@ -188,8 +186,7 @@ export function pythonEngine(root: string, workspace: string, signal?: AbortSign
     saveSettings: (game, { revision, values, check }) =>
       settings("save-settings", { game, revision }, JSON.stringify(values), ...(check ? ["--check"] : [])),
     analyze: (game, options) => long("analyze", game, options),
-    match: async (game) => parse(await ask("match", { game }), matchSheetSchema),
-    atBats: (game) => atBats("at-bats", { game }),
+    match: (game) => atBats("match", { game }),
     fixAtBats: (game, { revision, fixes }) => atBats("fix-at-bats", { game, revision }, JSON.stringify(fixes)),
     link: (game, { revision, scorebook, half, inning, fromPitch }) =>
       atBats("link", { game, revision, scorebook, half, inning: String(inning), "from-pitch": fromPitch }),

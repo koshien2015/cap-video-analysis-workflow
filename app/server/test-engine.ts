@@ -15,7 +15,6 @@ export const fakeEngine = (patch: Partial<Engine>): Engine => ({
   saveSettings: unused,
   analyze: unused,
   match: unused,
-  atBats: unused,
   fixAtBats: unused,
   link: unused,
   unlink: unused,

@@ -1,13 +1,7 @@
 import type { z } from "zod";
 
 import { dashboardSchema } from "../../../shared/analysis";
-import {
-  atBatSheetSchema,
-  matchSheetSchema,
-  type LinkRequest,
-  type SaveFixes,
-  type UnlinkRequest,
-} from "../../../shared/at-bats";
+import { matchSheetSchema, type LinkRequest, type SaveFixes, type UnlinkRequest } from "../../../shared/at-bats";
 import { capPointsSchema, capsSchema, type CapChange } from "../../../shared/caps";
 import { pitchInputSchema, pitchInputsSchema, type Change } from "../../../shared/inputs";
 import { jobsSchema, type JobKind } from "../../../shared/jobs";
@@ -74,14 +68,13 @@ export const fetchMotion = (game: string, pitch: string) =>
 
 export const fetchMatch = (game: string) => call(`${gamePath(game)}/match`, matchSheetSchema);
 
-const atBatsPath = (game: string) => `${gamePath(game)}/at-bats`;
-export const fetchAtBats = (game: string) => call(atBatsPath(game), atBatSheetSchema);
+/** 打席の直しと結び付け。変えた後の試合が返る */
 export const saveAtBatFixes = (game: string, wanted: SaveFixes) =>
-  call(atBatsPath(game), atBatSheetSchema, send("PUT", wanted));
+  call(`${gamePath(game)}/at-bats`, matchSheetSchema, send("PUT", wanted));
 export const linkScorebook = (game: string, wanted: LinkRequest) =>
-  call(`${gamePath(game)}/scorebook`, atBatSheetSchema, send("PUT", wanted));
+  call(`${gamePath(game)}/scorebook`, matchSheetSchema, send("PUT", wanted));
 export const unlinkScorebook = (game: string, wanted: UnlinkRequest) =>
-  call(`${gamePath(game)}/scorebook`, atBatSheetSchema, send("DELETE", wanted));
+  call(`${gamePath(game)}/scorebook`, matchSheetSchema, send("DELETE", wanted));
 
 const capsPath = (game: string) => `${gamePath(game)}/caps`;
 export const fetchCaps = (game: string) => call(capsPath(game), capsSchema);

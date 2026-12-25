@@ -49,6 +49,8 @@ export function useMatchInputs(game: string) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [counting, setCounting] = useState(false);
+  /** 打席の直しか、スコアブックの結び付けを書いている間 */
+  const [busy, setBusy] = useState(false);
   /** 打席を数え直せなかった理由 */
   const [stale, setStale] = useState<string | null>(null);
   const { values, saving, failure, change, retry, reset } = useAutosave<PitchInput>({
@@ -83,7 +85,8 @@ export function useMatchInputs(game: string) {
   }, [home, attempt, reset]);
 
   useEffect(() => {
-    if (saving !== "saved") return;
+    // 直しと重なると、古いほうの返事で上書きしかねない。直しが済んでから数え直す
+    if (saving !== "saved" || busy) return;
     let left = false;
     const recount = async () => {
       setCounting(true);
@@ -104,8 +107,19 @@ export function useMatchInputs(game: string) {
       setCounting(false);
       clearTimeout(timer);
     };
-  }, [saving, home]);
+  }, [saving, home, busy]);
 
+  /** 打席の区切りか結び付けを変え、返ってきた試合を出す */
+  const send = async (request: () => Promise<MatchSheet>) => {
+    setBusy(true);
+    try {
+      const match = await request();
+      setLoaded((old) => old && { ...old, match });
+      return match;
+    } finally {
+      setBusy(false);
+    }
+  };
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
-  return { loaded, error, inputs: values, saving, failure, change, retry, reload, counting, stale };
+  return { loaded, error, inputs: values, saving, failure, change, retry, reload, counting, stale, busy, send };
 }

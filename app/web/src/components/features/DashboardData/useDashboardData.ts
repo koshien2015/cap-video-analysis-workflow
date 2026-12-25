@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import type { Dashboard } from "../../../../../shared/analysis";
 import { fetchBuild, fetchDashboard, fetchGames, messageOf, ShapeError, startBuild } from "../../../lib/api";
 
 const POLL_MS = 1000;
+/** 作っている間に直されたら、もう1回だけ作る */
+const TURNS = 2;
 
 type Phase = "checking" | "building" | "ready" | "failed";
 
@@ -37,13 +39,16 @@ export function useDashboardData() {
       if (old) setData(old);
       if (!fresh && games.length > 0) {
         setPhase("building");
-        let build = await startBuild();
-        while (build.running) {
-          await wait(POLL_MS);
-          if (left) return;
-          build = await fetchBuild();
+        for (let turn = 0; turn < TURNS; turn += 1) {
+          let build = await startBuild();
+          while (build.running) {
+            await wait(POLL_MS);
+            if (left) return;
+            build = await fetchBuild();
+          }
+          if (build.error) throw new Error(build.error);
+          if (!(await fetchGames()).dashboard.stale || left) break;
         }
-        if (build.error) throw new Error(build.error);
         const next = await fetchDashboard();
         if (left) return;
         setData(next);
@@ -61,11 +66,11 @@ export function useDashboardData() {
     };
   }, [attempt]);
 
-  const retry = () => {
+  const retry = useCallback(() => {
     setPhase("checking");
     setError(null);
     setAttempt((n) => n + 1);
-  };
+  }, []);
 
   return { phase, error, data, retry };
 }

@@ -1,12 +1,10 @@
-import { atBatsHref, capsHref, gameHref, setupHref, summaryHref, type GamePage } from "../../useRoute";
+import { gameHref, setupHref, summaryHref, type GamePage } from "../../useRoute";
 import styles from "./GameNav.module.css";
 
 const TABS = [
   { page: "game", label: "試合", href: gameHref },
   { page: "summary", label: "全体の集計", href: summaryHref },
-  { page: "atBats", label: "打席の直し", href: atBatsHref },
-  { page: "caps", label: "キャップの直し", href: capsHref },
-  { page: "setup", label: "設定", href: setupHref },
+  { page: "setup", label: "撮影範囲", href: setupHref },
 ] as const;
 
 /** 1試合の中の画面を行き来する。選んだ球は、どの画面へも持っていく。 */

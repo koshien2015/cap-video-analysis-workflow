@@ -1,12 +1,57 @@
 {
-  "version": "engine/0.6",
+  "version": "engine/0.7",
   "name": "g1",
   "playedOn": "2026-12-20",
   "venue": "",
+  "scorebook": "00000000-1111-2222-3333-444444444444",
   "videos": [
     {
       "id": "g1",
-      "analyzed": true
+      "analyzed": true,
+      "revision": "18b5e60a45668a91",
+      "links": [
+        {
+          "fromPitch": "",
+          "half": "bottom",
+          "inning": 1,
+          "scorebookId": "00000000-1111-2222-3333-444444444444",
+          "playedOn": "2026-01-02",
+          "top": "先攻",
+          "bottom": "後攻",
+          "atBats": [
+            {
+              "order": 0,
+              "inning": 1,
+              "batter": "選手1",
+              "result": "三振"
+            },
+            {
+              "order": 1,
+              "inning": 1,
+              "batter": "選手2",
+              "result": "一塁打"
+            },
+            {
+              "order": 2,
+              "inning": 1,
+              "batter": "選手3",
+              "result": "ダブルプレー"
+            },
+            {
+              "order": 3,
+              "inning": 2,
+              "batter": "選手1",
+              "result": "ゴロアウト"
+            }
+          ]
+        }
+      ],
+      "fixes": [
+        {
+          "pitch": "pitch-0006",
+          "order": 1
+        }
+      ]
     }
   ],
   "rows": [
@@ -19,6 +64,8 @@
       "result": "三振",
       "status": "要確認",
       "note": "投球の抜けか、結果の食い違いがありそう",
+      "order": 0,
+      "pinned": false,
       "pitches": [
         {
           "video": "g1",
@@ -71,6 +118,8 @@
       "result": "一塁打",
       "status": "確認済み",
       "note": "",
+      "order": 1,
+      "pinned": true,
       "pitches": [
         {
           "video": "g1",

@@ -31,6 +31,10 @@ def video(tmp_path):
     return add
 
 
+def _revision(root, name):
+    return next(v["revision"] for v in at_bat_review.match_sheet(root, name)["videos"] if v["id"] == name)
+
+
 def _places(rows):
     return [(r.result, [(p.video, int(p.pitch_id[-4:]), p.count) for p in r.pitches]) for r in rows]
 
@@ -53,15 +57,15 @@ def test_映像をまたぐ打席をつなぎカウントも続ける(tmp_path, 
 def test_スコアブックは1本目に結び付ければ続きの映像にも当てはまる(tmp_path, video, online):  # noqa: F811
     a, b = video("a", OUTCOMES[:3]), video("b", OUTCOMES[3:])
     save_match(tmp_path, Match("開幕戦", "", "", ("a", "b")))
-    at_bat_review.link(tmp_path, "a", at_bat_review.sheet(tmp_path, "a")["revision"], ID, "bottom", 1, "")
+    at_bat_review.link(tmp_path, "a", _revision(tmp_path, "a"), ID, "bottom", 1, "")
     sheet = at_bat_review.match_sheet(tmp_path, "b")
     assert [(r["batter"], r["status"], [(p["video"], p["count"]) for p in r["pitches"]]) for r in sheet["rows"]] == [
         ("選手1", "一致", [("a", (0, 0)), ("a", (0, 1)), ("a", (1, 1)), ("b", (1, 2)), ("b", (1, 2))]), ("選手2", "一致", [("b", (0, 0))])]
     # 前の映像の結び付けを変えると、続きの映像で選んだ打者の番号も意味が変わる
     save_at_bat_fixes(b, {"pitch-0003": 1})
-    at_bat_review.unlink(tmp_path, "a", at_bat_review.sheet(tmp_path, "a")["revision"], "")
+    at_bat_review.unlink(tmp_path, "a", _revision(tmp_path, "a"), "")
     assert load_inputs(b).at_bats == {"pitch-0003": None}
-    at_bat_review.link(tmp_path, "b", at_bat_review.sheet(tmp_path, "b")["revision"], ID, "bottom", 1, "")
+    at_bat_review.link(tmp_path, "b", _revision(tmp_path, "b"), ID, "bottom", 1, "")
     assert [r.status for r in at_bats_of(a)][0] == "仮"
 
 
@@ -71,7 +75,7 @@ def test_解析していない映像や結果の無い映像があっても残�
     Workspace(tmp_path / "games" / "a").reports.mkdir(parents=True)
     save_match(tmp_path, Match("開幕戦", "2026-03-01", "体育館", ("a", "b", "c")))
     sheet = at_bat_review.match_sheet(tmp_path, "a")
-    assert sheet["videos"] == [{"id": "a", "analyzed": False}, {"id": "b", "analyzed": True}, {"id": "c", "analyzed": True}]
+    assert [(v["id"], v["analyzed"]) for v in sheet["videos"]] == [("a", False), ("b", True), ("c", True)]
     assert (sheet["name"], sheet["playedOn"], sheet["venue"], len(sheet["rows"])) == ("開幕戦", "2026-03-01", "体育館", 1)
     write_json(tmp_path / "games" / "c" / "config.json", {"知らない項目": 1})
     assert len(at_bats_of(Workspace(tmp_path / "games" / "b"))) == 1

@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { capSheetSchema, type CapChange, type CapPoint, type CapSheet } from "../../../../../shared/caps";
 import type { Job } from "../../../../../shared/jobs";
 import sample from "../../../../../shared/samples/caps.json";
-import { Caps } from ".";
+import { offline, openScreen, type Serve } from "./test-screen";
 
 const base = capSheetSchema.parse(sample);
 const [first] = base.pitches;
@@ -17,6 +17,8 @@ let read: Record<string, CapPoint[]>;
 let sent: { pitch: string; change: CapChange }[];
 let refuse: boolean;
 let jobs: Job[];
+/** コースと姿勢が古くないかを確かめた回数 */
+let built: number;
 const calls: string[] = [];
 
 beforeEach(() => {
@@ -33,25 +35,29 @@ beforeEach(() => {
   jobs = [];
   refuse = false;
   calls.length = 0;
-  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-    if (init?.method === "PUT") {
-      const change: CapChange = JSON.parse(String(init.body));
+  built = 0;
+  const serve: Serve = (url, init) => {
+    if (url.includes("/caps/")) {
+      const change: CapChange = JSON.parse(String(init?.body));
       if (refuse) return Response.json({ error: "先に変わっています" }, { status: 409 });
       const pitch = url.split("/").at(-1) ?? "";
       sent.push({ pitch, change });
       read = { ...read, [pitch]: change.after };
       return Response.json(change.after);
     }
-    if (init?.method) {
-      calls.push(`${init.method} ${url}`);
+    if (url.endsWith("/caps")) return Response.json({ ...sheet, read });
+    if (url.endsWith("/cap-track") || url.endsWith("/analysis")) {
+      calls.push(`${init?.method} ${url}`);
       jobs =
-        init.method === "POST"
+        init?.method === "POST"
           ? [{ game: "g1", kind: "caps", state: "running", progress: null, error: null, log: [] }]
           : [];
     }
-    if (url === "/api/jobs" || init?.method) return Response.json({ jobs });
-    return Response.json({ ...sheet, read });
-  });
+    if (url === "/api/games") built += 1;
+    if (url === "/api/jobs" || url.endsWith("/cap-track") || url.endsWith("/analysis")) return Response.json({ jobs });
+    return null;
+  };
+  offline(serve);
   // 切り出した範囲は 172,70 から 69×53
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 690, 530));
 });
@@ -62,15 +68,15 @@ afterEach(() => {
 });
 
 const open = async (pitch: string | null = null) => {
-  render(<Caps gameId="g1" pitchId={pitch} />);
+  await openScreen(`#/caps/g1${pitch ? `/${pitch}` : ""}`);
   await screen.findByRole("region", { name: "軌道を求める" });
 };
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const put = (x: number, y: number) => fireEvent.click(screen.getByTestId("stage"), { clientX: x, clientY: y });
 
-test("決まっていない最初の球から始め、押した所を元の動画の位置で保存して次のコマへ進む", async () => {
-  await open();
-  expect(screen.getByText("pitch-0002")).toBeTruthy();
+test("押した所を元の動画の位置で保存して次のコマへ進み、手が止まったらコースも新しくする", async () => {
+  await open("pitch-0002");
+  expect(button(/^0002 .*軌道まだ/)).toBeTruthy();
   expect(button(/^49$/).getAttribute("aria-pressed")).toBe("true");
   put(105, 205);
   put(205, 215);
@@ -80,7 +86,9 @@ test("決まっていない最初の球から始め、押した所を元の動�
     { frame: 50, x: 192, y: 91, bounced: false },
   ]);
   expect(screen.getByText("★の近くのコマまで要ります")).toBeTruthy();
-  expect(button("0002 読んだ")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /軌道まだ/ })).toBeNull();
+  const before = built;
+  await waitFor(() => expect(built).toBeGreaterThan(before), { timeout: 3000 });
 });
 
 test("モデルの球は位置を引き継いで直し、元にも戻せる", async () => {
@@ -94,7 +102,6 @@ test("モデルの球は位置を引き継いで直し、元にも戻せる", as
   await waitFor(() => expect(read["pitch-0001"]).toHaveLength(2));
   await userEvent.click(button("モデルの位置に戻す"));
   await waitFor(() => expect(read["pitch-0001"]).toEqual([]));
-  expect(button("0001 モデル")).toBeTruthy();
 });
 
 test("保存できなければ知らせ、直すまで次の球へ進ませない", async () => {
@@ -108,13 +115,13 @@ test("保存できなければ知らせ、直すまで次の球へ進ませな�
   await waitFor(() => expect(sent).toHaveLength(1));
   await userEvent.keyboard("p");
   expect(screen.getByText("pitch-0001")).toBeTruthy();
-  expect(window.location.hash).toBe("#/caps/g1/pitch-0001");
+  expect(window.location.hash).toBe("#/games/g1/pitch-0001");
   await userEvent.keyboard("n");
   expect(screen.getByText("pitch-0002")).toBeTruthy();
 });
 
 test("軌道を求める仕事を始めて止められる", async () => {
-  await open();
+  await open("pitch-0001");
   await userEvent.click(button("軌道をもう一度求める"));
   expect(await screen.findByText("キャップの軌道を求めています")).toBeTruthy();
   await userEvent.click(button("止める"));
@@ -128,10 +135,10 @@ test.each([
   [{ view: null }, /この球の画像がまだありません/],
   [{ pitches: [{ ...first, moved: true }] }, /リリースが直されています/],
   [{ pitches: [{ ...first, release: null }] }, /リリースのコマが分からない/],
-  [{ pitches: [] }, /投球がまだありません/],
+  [{ pitches: [] }, /投球と決めた球だけ読めます/],
 ])("足りないものを知らせる %#", async (patch, text) => {
   sheet = { ...sheet, ...patch };
-  await open();
+  await open("pitch-0001");
   expect(screen.getByText(text)).toBeTruthy();
 });
 
@@ -139,4 +146,24 @@ test("失敗した仕事の理由を出す", async () => {
   jobs = [{ game: "g1", kind: "caps", state: "failed", progress: null, error: "動画を読めません", log: ["x"] }];
   await open();
   expect((await screen.findByRole("alert")).textContent).toContain("動画を読めません");
+});
+
+test("次の決まっていない球へ飛ぶ", async () => {
+  await open("pitch-0001");
+  await userEvent.keyboard("u");
+  expect(window.location.hash).toBe("#/games/g1/pitch-0002");
+  // ほかに残っていなければ押せない
+  expect(button(/次の決まっていない球（1）/)).toHaveProperty("disabled", true);
+});
+
+test("動画と軌道の直しを、同じ球のまま切り替える", async () => {
+  await openScreen("#/games/g1/pitch-0002");
+  expect(await screen.findByLabelText("pitch-0002 の映像")).toBeTruthy();
+  await userEvent.keyboard("t");
+  expect(await screen.findByTestId("stage")).toBeTruthy();
+  expect(screen.queryByLabelText("pitch-0002 の映像")).toBeNull();
+  // 結果は、そのまま入れられる
+  expect(screen.getByRole("group", { name: "結果" })).toBeTruthy();
+  await userEvent.click(button(/動画に戻る/));
+  expect(screen.getByLabelText("pitch-0002 の映像")).toBeTruthy();
 });

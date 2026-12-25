@@ -5,6 +5,8 @@ import type { Sheet, SheetPitch } from "../../../../../shared/inputs";
 import ui from "../../ui/ui.module.css";
 import { useDashboardData } from "../DashboardData/useDashboardData";
 import { Course, Facts, Pose } from "./Analysis";
+import { AtBatFix } from "./AtBatFix";
+import { CapFix } from "./CapFix";
 import styles from "./index.module.css";
 import { InputPanel } from "./InputPanel";
 import type { Ball } from "./list";
@@ -17,7 +19,8 @@ import { isTyping, Release, Viewer } from "./Viewer";
 const SAVING = { none: "選ぶたびに保存します", saving: "保存しています…", saved: "保存しました" };
 
 function Title({ model, ball }: { model: ScreenModel; ball: Ball }) {
-  const { row } = model;
+  const { row, fixing, caps } = model;
+  const saving = fixing && caps.saving !== "none" ? caps.saving : model.saving;
   const about = row
     ? [inningOf(row), batterOf(row), row.side, ball.place && `${ball.place}球目`, ball.count && ball.count.join("-")]
     : [ball.state];
@@ -31,9 +34,9 @@ function Title({ model, ball }: { model: ScreenModel; ball: Ball }) {
       </button>
       <h2>{about.filter(Boolean).join(" ")}</h2>
       <span className={ui.sub}>{ball.id}</span>
-      {!model.failure && (
+      {!model.failure && !model.caps.failure && (
         <span role="status" className={styles.saving}>
-          {SAVING[model.saving]}
+          {model.busy ? "割り当て直しています…" : SAVING[saving]}
         </span>
       )}
     </div>
@@ -61,17 +64,23 @@ function Stage({ model, data, ball, sheet, pitch, clipView, lack }: StageProps) 
     <>
       <div className={ui.stack}>
         <Title model={model} ball={ball} />
-        <Viewer
-          game={ball.video}
-          pitch={pitch}
-          fps={sheet.fps}
-          video={video}
-          clip={clip}
-          view={clipView}
-          release={release}
-        />
+        {model.fixing ? (
+          <CapFix model={model} ball={ball} />
+        ) : (
+          <Viewer
+            game={ball.video}
+            pitch={pitch}
+            fps={sheet.fps}
+            video={video}
+            clip={clip}
+            view={clipView}
+            release={release}
+            onFix={model.toggleFixing}
+          />
+        )}
         <InputPanel model={model} sheet={sheet}>
-          <Release clip={clip} input={model.input} release={release} onRelease={model.setRelease} />
+          {model.match && <AtBatFix model={model} match={model.match} ball={ball} />}
+          {!model.fixing && <Release clip={clip} input={model.input} release={release} onRelease={model.setRelease} />}
         </InputPanel>
       </div>
       <div className={`${ui.stack} ${styles.side}`}>
@@ -80,7 +89,7 @@ function Stage({ model, data, ball, sheet, pitch, clipView, lack }: StageProps) 
         ) : (
           <>
             <Course view={view} ball={ball} onPick={model.pick} />
-            <Pose view={view} video={video} clip={clip} />
+            <Pose key={String(model.fixing)} view={view} video={video} clip={clip} />
             <Facts view={view} />
           </>
         )}
@@ -89,9 +98,16 @@ function Stage({ model, data, ball, sheet, pitch, clipView, lack }: StageProps) 
   );
 }
 
-export function GameScreen({ gameId, pitchId }: { gameId: string; pitchId: string | null }) {
-  const model = useGameScreen(gameId, pitchId);
+interface Props {
+  gameId: string;
+  pitchId: string | null;
+  /** 軌道の直しから始める */
+  fixing?: boolean;
+}
+
+export function GameScreen({ gameId, pitchId, fixing = false }: Props) {
   const analysis = useDashboardData();
+  const model = useGameScreen(gameId, pitchId, { fixing, onStale: analysis.retry });
   const clipView = useClipView();
   const { match, ball, sheet, pitch } = model;
 
@@ -100,6 +116,7 @@ export function GameScreen({ gameId, pitchId }: { gameId: string; pitchId: strin
       if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "n") model.open(model.next);
       else if (e.key === "p") model.open(model.previous);
+      else if (e.key === "t") model.toggleFixing();
       else if (e.key === "0") model.setPitch(false);
       else {
         const outcome = sheet?.outcomes[Number(e.key) - 1];
@@ -116,7 +133,7 @@ export function GameScreen({ gameId, pitchId }: { gameId: string; pitchId: strin
     : analysis.phase === "failed"
       ? `コースと姿勢を出せませんでした。${analysis.error}`
       : analysis.phase === "ready"
-        ? "コースと姿勢は、「設定」でこの映像の投手を決めると出ます。"
+        ? "コースと姿勢は、左の一覧の「投手」で、この映像の投手を決めると出ます。"
         : "コースと姿勢を計算しています…";
 
   return (
@@ -160,9 +177,32 @@ export function GameScreen({ gameId, pitchId }: { gameId: string; pitchId: strin
           </button>
         </div>
       )}
+      {model.caps.failure && (
+        <div role="alert" className={`${ui.card} ${ui.alert}`}>
+          <p>
+            <strong>キャップの位置を保存できていません。</strong> {model.caps.failure}
+          </p>
+          <button type="button" onClick={model.caps.retry}>
+            もう一度保存する
+          </button>{" "}
+          <button type="button" onClick={model.caps.reload}>
+            直しを捨てて読み直す
+          </button>
+        </div>
+      )}
+      {model.atBats.failure && (
+        <div role="alert" className={`${ui.card} ${ui.alert}`}>
+          <p>
+            <strong>打席を変えられませんでした。</strong> {model.atBats.failure}
+          </p>
+          <button type="button" onClick={model.reload}>
+            読み直す
+          </button>
+        </div>
+      )}
       {match && (
         <div className={styles.columns}>
-          <PitchList model={model} />
+          <PitchList model={model} onPitchers={analysis.retry} />
           {ball && sheet && pitch ? (
             <Stage
               key={ball.key}

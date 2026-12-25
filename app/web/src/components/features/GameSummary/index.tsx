@@ -1,5 +1,5 @@
 import type { Dashboard } from "../../../../../shared/analysis";
-import { gameHref, setupHref } from "../../../useRoute";
+import { gameHref } from "../../../useRoute";
 import ui from "../../ui/ui.module.css";
 import { GameView } from "./GameView";
 import { useGameSummary } from "./useGameSummary";
@@ -16,8 +16,8 @@ export function GameSummary({ data, gameId }: { data: Dashboard; gameId: string 
         </>
       ) : (
         <p>
-          {gameId} の集計はまだありません。<a href={setupHref(gameId)}>設定で投手を決め</a>、
-          <a href={gameHref(gameId)}>投球の結果を入力する</a>と出ます。
+          {gameId} の集計はまだありません。<a href={gameHref(gameId)}>試合の画面</a>
+          で投手を決め、投球の結果を入力すると出ます。
         </p>
       )}
     </div>

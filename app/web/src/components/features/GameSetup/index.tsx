@@ -4,7 +4,6 @@ import ui from "../../ui/ui.module.css";
 import { VideoPicker } from "../../ui/VideoPicker";
 import { Analysis } from "./Analysis";
 import styles from "./index.module.css";
-import { Pitchers } from "./Pitchers";
 import { Positions } from "./Positions";
 import { useAnalysis, type AnalysisModel } from "./useAnalysis";
 import { useGameSetup, type SetupModel } from "./useGameSetup";
@@ -97,7 +96,7 @@ export function GameSetup({ gameId }: { gameId: string }) {
   const { settings, draft, error } = model;
   return (
     <div className={ui.page}>
-      <h1 className={styles.title}>{gameId} の設定</h1>
+      <h1 className={styles.title}>{gameId} の撮影範囲</h1>
       {error && (
         <div role="alert" className={`${ui.card} ${ui.alert}`}>
           <p>{error}</p>
@@ -121,7 +120,6 @@ export function GameSetup({ gameId }: { gameId: string }) {
               日付と会場は試合ごとに持つ。<a href="#/">試合の一覧</a>で直す。
             </p>
           </section>
-          <Pitchers gameId={gameId} model={model} />
           <Analysis gameId={gameId} model={model} analysis={analysis} />
           <SaveBar model={model} analysis={analysis} />
         </>

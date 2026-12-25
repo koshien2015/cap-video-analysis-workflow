@@ -1,4 +1,4 @@
-"""アプリの打席の画面に要るものを出し、直しとスコアブックの結び付けを保存する。"""
+"""アプリの試合の画面に打席を出し、直しとスコアブックの結び付けを保存する。"""
 
 from __future__ import annotations
 
@@ -7,13 +7,12 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .at_bat_rows import AtBatRow, at_bats_of, own_rows
+from .at_bat_rows import AtBatRow, at_bats_of
 from .at_bats import RESULTS
 from .config import ConfigError
 from .evaluate import TruthError, read_events
 from .game_setup import game_of, is_analyzed
-from .inputs import forget_batters, load_inputs, load_links, remove_links, save_at_bat_fixes, true_pitch_ids
-from .labels import OUTCOME_LABELS, PITCH_TYPES
+from .inputs import Link, forget_batters, load_inputs, load_links, remove_links, save_at_bat_fixes, true_pitch_ids
 from .matches import match_of, scorebook_of
 from .scorebook import HALVES, at_bats, connect
 from .workspace import Workspace
@@ -24,42 +23,36 @@ def _revision(ws: Workspace) -> str:
     return hashlib.sha256(repr((sorted(load_inputs(ws).at_bats.items()), links)).encode()).hexdigest()[:16]
 
 
-def _pitches(ws: Workspace) -> list[dict]:
-    results, found = load_inputs(ws).results, []
-    for pid in true_pitch_ids(ws, read_events(ws)["events"]):
-        own = results.get(pid)
-        if own and own.outcome == "no_batter":
-            continue
-        found.append({"id": pid, "outcome": OUTCOME_LABELS.get(own.outcome, "") if own else "",
-                      "pitchType": PITCH_TYPES[own.pitch_type] if own and own.pitch_type is not None else ""})
-    return found
+def _pitches(ws: Workspace) -> list[str]:
+    """投球練習を除いた投球。"""
+    results = load_inputs(ws).results
+    return [pid for pid in true_pitch_ids(ws, read_events(ws)["events"]) if pid not in results or results[pid].outcome != "no_batter"]
+
+
+def _link(link: Link) -> dict:
+    teams = link.book["teams"]
+    return {"fromPitch": link.from_pitch, "half": link.half, "inning": link.inning, "scorebookId": link.scorebook_id,
+            "playedOn": link.book.get("date") or "", "top": teams.get("top") or "", "bottom": teams.get("bottom") or "",
+            "atBats": [{"order": a.order, "inning": a.inning, "batter": a.batter, "result": RESULTS.get(a.result or 0, "")}
+                       for a in at_bats(link.book, link.half, link.inning)]}
 
 
 def _row(r: AtBatRow) -> dict:
-    return {"seq": r.seq, "inning": r.inning, "half": r.half, "batter": r.batter, "side": r.side, "result": r.result, "status": r.status, "note": r.note}
+    return {"seq": r.seq, "inning": r.inning, "half": r.half, "batter": r.batter, "side": r.side, "result": r.result, "status": r.status,
+            "note": r.note, "order": r.order, "pinned": r.pinned,
+            "pitches": [{"video": p.video, "id": p.pitch_id, "count": p.count} for p in r.pitches]}
 
 
 def match_sheet(workspace: Path, game: str) -> dict:
-    """この映像が入る試合と、全部の映像を通した打席。"""
+    """この映像が入る試合と、全部の映像を通した打席。直しと結び付けは、映像ごとに持つ。"""
     ws = game_of(workspace, game)
     match = match_of(ws)
-    analyzed = [is_analyzed(Workspace(ws.root.parent / v)) for v in match.videos]
-    rows = at_bats_of(Workspace(ws.root.parent / match.videos[analyzed.index(True)])) if any(analyzed) else []
-    return {"name": match.name, "playedOn": match.played_on, "venue": match.venue,
-            "videos": [{"id": v, "analyzed": done} for v, done in zip(match.videos, analyzed)],
-            "rows": [{**_row(r), "pitches": [{"video": p.video, "id": p.pitch_id, "count": p.count} for p in r.pitches]} for r in rows]}
-
-
-def sheet(workspace: Path, game: str) -> dict:
-    ws = game_of(workspace, game)
-    links = [{"fromPitch": link.from_pitch, "half": link.half, "inning": link.inning, "scorebookId": link.scorebook_id,
-              "playedOn": link.book.get("date") or "", "top": link.book["teams"].get("top") or "", "bottom": link.book["teams"].get("bottom") or "",
-              "atBats": [{"order": a.order, "inning": a.inning, "batter": a.batter, "result": RESULTS.get(a.result or 0, "")}
-                         for a in at_bats(link.book, link.half, link.inning)]} for link in load_links(ws)]
-    rows = [{**_row(r), "order": r.order, "pinned": r.pinned, "pitches": [{"id": p.pitch_id, "count": p.count} for p in r.pitches]}
-            for r in own_rows(ws, at_bats_of(ws))]
-    return {"game": game, "revision": _revision(ws), "links": links, "scorebook": scorebook_of(ws), "rows": rows, "pitches": _pitches(ws),
-            "fixes": [{"pitch": pid, "order": order} for pid, order in sorted(load_inputs(ws).at_bats.items())]}
+    videos = [Workspace(ws.root.parent / v) for v in match.videos]
+    analyzed = [v for v in videos if is_analyzed(v)]
+    return {"name": match.name, "playedOn": match.played_on, "venue": match.venue, "scorebook": scorebook_of(ws),
+            "videos": [{"id": v.root.name, "analyzed": v in analyzed, "revision": _revision(v), "links": [_link(link) for link in load_links(v)],
+                        "fixes": [{"pitch": pid, "order": order} for pid, order in sorted(load_inputs(v).at_bats.items())]} for v in videos],
+            "rows": [_row(r) for r in at_bats_of(analyzed[0])] if analyzed else []}
 
 
 def _expect(ws: Workspace, revision: str) -> None:
@@ -73,7 +66,7 @@ def save_fixes(workspace: Path, game: str, revision: str, text: str) -> None:
     _expect(ws, revision)
     wanted: list[dict[str, Any]] = json.loads(text)
     fixes = {f["pitch"]: f["order"] for f in wanted}
-    if unknown := set(fixes) - {p["id"] for p in _pitches(ws)}:
+    if unknown := set(fixes) - set(_pitches(ws)):
         raise TruthError(f"打席を始められない球です: {', '.join(sorted(unknown))}")
     at_bats_of(ws, fixes)
     save_at_bat_fixes(ws, fixes)

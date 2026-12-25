@@ -16,14 +16,18 @@ afterEach(() => {
 const old = { ...dashboard, games: [] };
 const show = () => render(<DashboardData>{(data) => <p>試合 {data.games.length}</p>}</DashboardData>);
 
-/** results と builds は、呼ばれた順に返す。 */
-function server(state: { exists: boolean; stale: boolean }, results: unknown[], builds: Build[] = []) {
+/** results と builds は、呼ばれた順に返す。edits は、作っている間に直された回数 */
+function server(first: { exists: boolean; stale: boolean }, results: unknown[], builds: Build[] = [], edits = 0) {
+  let state = first;
+  let left = edits;
   const queues: Record<string, unknown[]> = {
     "/api/dashboard/build": [...builds],
     "/workspace/dashboard/dashboard.json": [...results],
   };
   const fetch = vi.fn(async (path: string) => {
     const body = path === "/api/games" ? { ...games, dashboard: state } : queues[path]?.shift();
+    const build = path === "/api/dashboard/build" ? (body as Build) : null;
+    if (build && !build.running && !build.error) state = { exists: true, stale: left-- > 0 };
     return new Response(JSON.stringify(body));
   });
   vi.stubGlobal("fetch", fetch);
@@ -52,6 +56,14 @@ test("古ければ前の結果を古いと示して出し、終わったら新�
   expect(screen.getByText("試合 0")).toBeTruthy();
   expect(await screen.findByText("試合 2", {}, { timeout: 3000 })).toBeTruthy();
   expect(screen.queryByRole("status")).toBeNull();
+});
+
+test("作っている間に直されたら、もう1回だけ作ってから見せる", async () => {
+  const done = { running: false, error: null };
+  const fetch = server({ exists: true, stale: true }, [old, dashboard], [done, done], 5);
+  show();
+  expect(await screen.findByText("試合 2")).toBeTruthy();
+  expect(fetch.mock.calls.filter(([path]) => path === "/api/dashboard/build")).toHaveLength(2);
 });
 
 test("前の版で作った結果は見せずに作り直す", async () => {

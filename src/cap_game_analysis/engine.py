@@ -36,7 +36,7 @@ from .posetrack import from_pose_json
 from .video import VideoError
 from .workspace import Workspace, read_json
 
-VERSION = "engine/0.6"
+VERSION = "engine/0.7"
 
 
 @dataclass(frozen=True)
@@ -152,13 +152,12 @@ def _commands(p: argparse.ArgumentParser) -> None:
     save = add("save-settings", "標準入力の JSON を、試合の設定として書く", "--game", "--revision")
     save.add_argument("--check", action="store_true", help="書かずに、影響だけを返す")
     whole = add("analyze", "登録した動画を解析し、位置が決まっていればキャップの軌道も求める。進み具合を、1行に1つの JSON で標準出力に書く", "--game")
-    add("at-bats", "1試合の打席の画面に要るもの", "--game")
     add("match", "この映像が入る試合と、全部の映像を通した打席", "--game")
     add("fix-at-bats", "標準入力の JSON で、打席の直しを置き換える", "--game", "--revision")
     link = add("link", "スコアブックを読んで結び付ける", "--game", "--revision", "--scorebook", "--half", "--inning")
     link.add_argument("--from-pitch", default="")
     add("unlink", "その球から始まる結び付けを外す", "--game", "--revision", "--from-pitch")
-    for command in (new, moved, shown, save, whole, add("caps", "1試合のキャップの画面に要るもの", "--game"),
+    for command in (new, moved, shown, save, whole, add("caps", "1本の映像の、キャップの読み取りに要るもの", "--game"),
                     add("track-caps", "登録した動画で、キャップの軌道を求める。進み具合の出し方は analyze と同じ", "--game")):
         command.add_argument("--model", type=Path, default=Path("models/cap.onnx"), help="キャップ検出モデル")
     add("frame", "その時刻の画像（JPEG）を標準出力に書く", "--game", "--sec")
@@ -177,16 +176,14 @@ def _answer(args: argparse.Namespace) -> dict:
         return {"version": VERSION, "videos": game_setup.list_videos(root, Path(args.folder))}
     if args.command == "caps":
         return {"version": VERSION, "inputsVersion": INPUTS_VERSION, **cap_review.sheet(root, args.game, args.model)}
-    if args.command == "match":
-        return {"version": VERSION, **at_bat_review.match_sheet(root, args.game)}
-    if args.command in ("at-bats", "fix-at-bats", "link", "unlink"):
+    if args.command in ("match", "fix-at-bats", "link", "unlink"):
         if args.command == "fix-at-bats":
             at_bat_review.save_fixes(root, args.game, args.revision, sys.stdin.buffer.read().decode("utf-8"))
         elif args.command == "link":
             at_bat_review.link(root, args.game, args.revision, args.scorebook, args.half, int(args.inning), args.from_pitch)
         elif args.command == "unlink":
             at_bat_review.unlink(root, args.game, args.revision, args.from_pitch)
-        return {"version": VERSION, **at_bat_review.sheet(root, args.game)}
+        return {"version": VERSION, **at_bat_review.match_sheet(root, args.game)}
     notes: list[str] = []
     if args.command == "register":
         args.game = game_setup.register(root, args.match, Path(args.video), args.played_on, args.venue, args.copy_from, args.add)

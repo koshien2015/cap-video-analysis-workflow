@@ -50,7 +50,7 @@ export function Analysis({ gameId, model, analysis }: Props) {
       )}
       {!active && analyzed && (
         <p>
-          解析は済んでいます。<a href={gameHref(gameId)}>試合の画面</a>
+          解析は済んでいます。<a href={gameHref(gameId)}>試合の画面</a>で、投手と結果を入れてください。
         </p>
       )}
       {!active && !job && remaining.length > 0 && (

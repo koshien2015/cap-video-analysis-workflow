@@ -45,7 +45,13 @@ function Slider({ video, clip, zero }: { video: Props["video"]; clip: ClipModel;
   );
 }
 
-export function Viewer({ game, pitch, fps, video, clip, view, release }: Props & { release: number | null }) {
+interface ViewerProps extends Props {
+  release: number | null;
+  /** 軌道の直しに切り替える */
+  onFix: () => void;
+}
+
+export function Viewer({ game, pitch, fps, video, clip, view, release, onFix }: ViewerProps) {
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
       if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -102,6 +108,9 @@ export function Viewer({ game, pitch, fps, video, clip, view, release }: Props &
         <label>
           <input type="checkbox" checked={view.zoomed} onChange={view.toggleZoom} /> 打者を拡大（Z）
         </label>
+        <button type="button" onClick={onFix}>
+          <kbd>T</kbd> 軌道を直す
+        </button>
       </div>
     </section>
   );

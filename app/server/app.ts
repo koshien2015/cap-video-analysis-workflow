@@ -167,9 +167,6 @@ export function createApp({ engine, workspace, web, port, log = () => undefined 
   app.get("/api/games/:game/match", async (req, res) => {
     res.json(await engine.match(named(req.params.game)));
   });
-  app.get("/api/games/:game/at-bats", async (req, res) => {
-    res.json(await engine.atBats(named(req.params.game)));
-  });
   app.put("/api/games/:game/at-bats", express.json({ limit: "256kb" }), async (req, res) => {
     res.json(await asked(engine.fixAtBats(named(req.params.game), body(saveFixesSchema, req.body))));
   });

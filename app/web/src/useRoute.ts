@@ -3,8 +3,6 @@ import { useMemo, useSyncExternalStore } from "react";
 /** 試合の中の画面。game は映像で、pitch は選んだ球。画面を移っても、選んだ球を引き継ぐ */
 const GAME_PAGES = {
   game: "games",
-  atBats: "at-bats",
-  caps: "caps",
   setup: "setup",
   summary: "summary",
 } as const;
@@ -14,7 +12,7 @@ export type Route =
   | { page: "games" }
   | { page: "register"; match: string | null }
   | { page: "trends" }
-  | { page: GamePage; game: string; pitch: string | null };
+  | { page: GamePage; game: string; pitch: string | null; fixing?: true };
 
 export type GameHref = (game: string, pitch?: string | null) => string;
 const hrefOf =
@@ -22,10 +20,11 @@ const hrefOf =
   (game, pitch) =>
     `#/${GAME_PAGES[page]}/${encodeURIComponent(game)}${pitch ? `/${encodeURIComponent(pitch)}` : ""}`;
 
-/** 動画を見て、結果を入れ、姿勢とコースを見る画面 */
+/** 動画を見て、結果を入れ、打席と軌道を直し、姿勢とコースを見る画面 */
 export const gameHref = hrefOf("game");
-export const atBatsHref = hrefOf("atBats");
-export const capsHref = hrefOf("caps");
+/** 試合の画面を、軌道の直しから始める */
+export const capsHref = (game: string) => `#/caps/${encodeURIComponent(game)}`;
+/** 撮影範囲を決めて、解析する画面 */
 export const setupHref = hrefOf("setup");
 export const summaryHref = hrefOf("summary");
 
@@ -45,8 +44,10 @@ function decode(text: string): string {
 
 const PAGES = new Map<string, GamePage>([
   ...(Object.keys(GAME_PAGES) as GamePage[]).map((page): [string, GamePage] => [GAME_PAGES[page], page]),
-  // 前の版の「投球の確認と入力」のブックマーク
+  // 前の版の画面のブックマーク
   ["inputs", "game"],
+  ["at-bats", "game"],
+  ["caps", "game"],
 ]);
 
 export function parseRoute(hash: string): Route {
@@ -56,7 +57,8 @@ export function parseRoute(hash: string): Route {
   const page = PAGES.get(name);
   // at-bat-3 のような前の版の場所は、球を選んでいないのと同じにする
   const chosen = pitch && !pitch.startsWith("at-bat-") ? decode(pitch) : null;
-  return page && game ? { page, game: decode(game), pitch: chosen } : { page: "games" };
+  if (!page || !game) return { page: "games" };
+  return { page, game: decode(game), pitch: chosen, ...(name === "caps" ? { fixing: true } : {}) };
 }
 
 function subscribe(notify: () => void) {

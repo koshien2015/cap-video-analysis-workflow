@@ -1,16 +1,16 @@
-import type { Caps } from "../../../../../shared/caps";
+import type { CapSheet } from "../../../../../shared/caps";
 import { jobText } from "../../../lib/useJobs";
 import { setupHref } from "../../../useRoute";
 import ui from "../../ui/ui.module.css";
-import styles from "./index.module.css";
+import styles from "./caps.module.css";
 import type { CapsModel } from "./useCaps";
 
 /** 軌道を求める仕事の、始め方と進み具合。 */
-export function Track({ gameId, sheet, model }: { gameId: string; sheet: Caps; model: CapsModel }) {
+export function CapTrack({ gameId, sheet, model }: { gameId: string; sheet: CapSheet; model: CapsModel }) {
   const { job, active } = model;
-  const setup = <a href={setupHref(gameId)}>設定の画面へ</a>;
+  const setup = <a href={setupHref(gameId)}>撮影範囲の画面へ</a>;
   return (
-    <section className={ui.card} aria-label="軌道を求める">
+    <section className={styles.track} aria-label="軌道を求める">
       {model.jobError && <p role="alert">{model.jobError}</p>}
       {job && active && (
         <>
