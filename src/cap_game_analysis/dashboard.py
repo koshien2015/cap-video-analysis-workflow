@@ -1,0 +1,160 @@
+"""dashboard: 全試合の投球を、絞り込みのできる1つのページにまとめる。
+
+    dashboard                # analysis-workspace/dashboard/index.html と dashboard.json を作る
+
+ページは dashboard.json の中身だけで動く。ファイル1つを渡せば、映像以外は別の PC でも見られる。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sqlite3
+import sys
+from pathlib import Path
+
+import numpy as np
+
+from .config import ConfigError
+from .console import tolerate_unprintable
+from .course import METRICS
+from .course_rows import PRACTICE
+from .evaluate import TruthError
+from .pitches import OUTCOMES, game_config, iter_pitches
+from .insights import MIN_PER_TYPE
+from .relations import relate_ball, spread
+from .store import build_database
+from .trajectory import Spot, fit
+from .workspace import Workspace, write_json
+
+VERSION = "dashboard/0.1"
+BEFORE_SEC, AFTER_SEC, SKELETON_HZ = 1.0, 0.6, 30
+MIN_SCORE = 0.3
+SWUNG = {label: swung for _, label, swung in OUTCOMES}
+LABELS = {key: label for key, label, _ in OUTCOMES}
+BALLS = (LABELS["ball"], LABELS["hit_by_pitch"])
+IN_PLAY = (LABELS["in_play_out"], LABELS["in_play_hit"])
+
+
+def _skeleton(pitch, spots: list[Spot]) -> dict:
+    """リリースからの秒でそろえた、17点の画面上の位置。見えない点は null。"""
+    step, release = max(1, round(pitch.fps / SKELETON_HZ)), pitch.release.frame
+    frames = []
+    for s in pitch.track.samples:
+        at = (s.frame_index - release) / pitch.fps
+        if (s.frame_index - release) % step or not -BEFORE_SEC <= at <= AFTER_SEC:
+            continue
+        joints = [None] * 17 if s.person is None else [
+            None if score < MIN_SCORE or np.isnan(p).any() else [round(float(p[0])), round(float(p[1]))]
+            for p, score in zip(s.person.keypoints, s.person.scores)]
+        frames.append([round(at, 3), joints])
+    return {"frames": frames, "cap": [[s.at_sec, round(s.px), round(s.py)] for s in spots],
+            "clipSec": round((release - pitch.start_frame) / pitch.fps, 3)}
+
+
+def _pitch(row: sqlite3.Row, form: dict[str, float], spots: list[Spot]) -> dict:
+    outcome, known = row["outcome"] or "", SWUNG.get(row["outcome"] or "") is not None
+    return {
+        "key": row["pitch_key"], "game": row["game_id"], "id": row["pitch_id"], "seq": row["seq"], "pitcher": row["pitcher_id"],
+        "type": row["pitch_type"] or "", "outcome": outcome, "group": row["outcome_group"],
+        "swung": SWUNG.get(outcome), "whiff": outcome == LABELS["swinging_strike"],
+        "ball": outcome in BALLS if known else None, "inPlay": outcome in IN_PLAY, "hit": outcome == LABELS["in_play_hit"],
+        "side": row["batter_side"] or "", "course": None if row["x"] is None else [row["x"], row["z"]],
+        "bounced": bool(row["bounced"]), "extended": bool(row["extended"]),
+        "zone": None if row["zone_top"] is None else [round(row["zone_bottom"], 3), round(row["zone_top"], 3)],
+        "inZone": None if row["in_zone"] is None else bool(row["in_zone"]),
+        "form": {key: form.get(key) for key, _, _ in METRICS}, "curve": fit(spots),
+    }
+
+
+def _pitcher(row: sqlite3.Row, pitches: list[dict], errors: dict[str, dict[str, float | None]]) -> dict:
+    kinds, games = (np.array([p[k] for p in pitches]) for k in ("type", "game"))
+    strata = np.array([f"{p['game']}/{p['type']}" for p in pitches])
+    metrics = {key: np.array([np.nan if p["form"][key] is None else p["form"][key] for p in pitches], dtype=float) for key, _, _ in METRICS}
+    ball = np.array([np.nan if p["ball"] is None else float(p["ball"]) for p in pitches])
+    judged = [p for p in pitches if p["ball"] is not None]
+    moved = {key: [e for p in judged if (e := errors.get(p["key"], {}).get(key)) is not None] for key in metrics}
+    typical = {key: float(np.median(v)) if v else None for key, v in moved.items()}
+    # 結果が未入力の球には、投球練習が残っているかもしれないので使わない
+    known = ~np.isnan(ball)
+    own = {kind: known & (kinds == kind) for kind in sorted(set(kinds.tolist()))}
+    steadiness = [{"type": kind, "count": int(at.sum()), "spread": {key: spread(v[at], games[at]) for key, v in metrics.items()}}
+                  for kind, at in sorted(own.items(), key=lambda item: -item[1].sum()) if at.sum() >= MIN_PER_TYPE]
+    return {"id": row["pitcher_id"], "name": row["name"], "team": row["team"],
+            "relations": relate_ball(metrics, ball, strata, games, typical), "steadiness": steadiness}
+
+
+def build_data(database: Path, games: Path) -> dict:
+    db = sqlite3.connect(database)
+    db.row_factory = sqlite3.Row
+    try:
+        form: dict[str, dict[str, float]] = {}
+        errors: dict[str, dict[str, float | None]] = {}
+        for m in db.execute("SELECT * FROM metrics WHERE metric LIKE 'delivery\\_%' ESCAPE '\\'"):
+            name = m["metric"].removeprefix("delivery_")
+            form.setdefault(m["pitch_key"], {})[name] = round(m["value"], 4)
+            errors.setdefault(m["pitch_key"], {})[name] = m["release_error"]
+        spots: dict[str, list[Spot]] = {}
+        for t in db.execute("SELECT * FROM trajectory ORDER BY pitch_key, at_sec"):
+            spots.setdefault(t["pitch_key"], []).append(Spot(t["at_sec"], t["px"], t["py"], t["x"], t["z"], bool(t["bounced"])))
+        rows = db.execute(
+            "SELECT p.*, c.x, c.z, c.extended, c.bounced, c.zone_bottom, c.zone_top, c.in_zone, c.batter_side FROM pitches p "
+            "JOIN games g USING (game_id) LEFT JOIN courses c USING (pitch_key) WHERE ifnull(p.outcome, '') <> ? "
+            "ORDER BY ifnull(g.played_on, ''), game_id, p.pitch_id", (PRACTICE,)).fetchall()
+        pitches = [_pitch(r, form.get(r["pitch_key"], {}), spots.get(r["pitch_key"], [])) for r in rows]
+        found = db.execute("SELECT * FROM games ORDER BY ifnull(played_on, ''), game_id").fetchall()
+        people = db.execute("SELECT * FROM pitchers ORDER BY team = 'opponent', name").fetchall()
+    finally:
+        db.close()
+    played, skeletons = [], {}
+    shown = {p["key"] for p in pitches}
+    for g in found:
+        ws, own = Workspace(games / g["game_id"]), [p for p in pitches if p["game"] == g["game_id"]]
+        releases = 0
+        for pitch in iter_pitches(ws):
+            key = f"{g['game_id']}/{pitch.pitch_id}"
+            if key in shown and pitch.release.frame is not None:
+                releases += 1
+                skeletons[key] = _skeleton(pitch, spots.get(key, []))
+        played.append({"id": g["game_id"], "playedOn": g["played_on"] or "", "venue": g["venue"] or "", "status": {
+            "pitches": len(own), "confirmed": (ws.reports / "truth.csv").is_file(), "marks": game_config(ws).marks is not None,
+            "released": releases, "results": sum(bool(p["outcome"]) for p in own), "typed": sum(bool(p["type"]) for p in own),
+            "course": sum(p["course"] is not None or p["bounced"] for p in own)}})
+    return {"version": VERSION, "games": played, "metrics": [{"key": k, "label": label, "help": text} for k, label, text in METRICS],
+            "pitchers": [_pitcher(r, own, errors) for r in people if (own := [p for p in pitches if p["pitcher"] == r["pitcher_id"]])],
+            "pitches": pitches, "skeletons": skeletons}
+
+
+def write_dashboard(workspace: Path) -> tuple[Path, list[str]]:
+    """作ったページと、config.json に pitchers が無くて省いた試合を返す。"""
+    database, out = workspace / "cap.sqlite", workspace / "dashboard"
+    _, skipped = build_database(workspace / "games", database)
+    data = build_data(database, workspace / "games")
+    if not data["pitches"]:
+        raise TruthError("投球練習のほかに、集計できる球がありません")
+    out.mkdir(parents=True, exist_ok=True)
+    write_json(out / "dashboard.json", data)
+    text = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
+    template, stats = (Path(__file__).with_name(n).read_text(encoding="utf-8") for n in ("dashboard.html", "dashboard_stats.js"))
+    path = out / "index.html"
+    path.write_text(template.replace("__STATS__", stats).replace("__DATA__", text), encoding="utf-8")
+    return path, skipped
+
+
+def main(argv: list[str] | None = None) -> int:
+    tolerate_unprintable()
+    p = argparse.ArgumentParser(prog="dashboard", description="全試合の投球を、絞り込みのできる1つのページにまとめる")
+    p.add_argument("--workspace", type=Path, default=Path("analysis-workspace"), help="games フォルダがある場所")
+    try:
+        path, skipped = write_dashboard(p.parse_args(argv).workspace)
+    except (TruthError, ConfigError) as exc:
+        print(f"エラー: {exc}", file=sys.stderr)
+        return 2
+    if skipped:
+        print(f"config.json に pitchers が無いので入れなかった試合: {', '.join(skipped)}")
+    print(path)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -10,6 +10,7 @@ PR #104 は区間全体を使うため投球後の歩きまで入るが、ここ
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 
@@ -41,6 +42,13 @@ class Form:
     reason: str | None = None
 
 
+@lru_cache
+def _smoother(window: int) -> np.ndarray:
+    """窓の値に掛けると、多項式を最小二乗で当てはめた値になる行列。中身は窓の長さだけで決まる。"""
+    powers = np.vander(np.arange(window) - window // 2, SMOOTHING_ORDER + 1).astype(float)
+    return powers @ np.linalg.pinv(powers)
+
+
 def _smooth(values: np.ndarray) -> np.ndarray:
     """Savitzky-Golay。両端は、端の窓に当てた多項式で求める。"""
     window = min(SMOOTHING_WINDOW, len(values))
@@ -48,12 +56,9 @@ def _smooth(values: np.ndarray) -> np.ndarray:
     if window < 3 or window <= SMOOTHING_ORDER:
         return values
     half, last = window // 2, len(values) - window
-    xs = np.arange(window) - half
-    result = np.empty_like(values)
-    for i in range(len(values)):
-        start = min(max(i - half, 0), last)
-        result[i] = np.polyval(np.polyfit(xs, values[start:start + window], SMOOTHING_ORDER), i - start - half)
-    return result
+    starts = np.clip(np.arange(len(values)) - half, 0, last)
+    windows = values[starts[:, None] + np.arange(window)]
+    return (_smoother(window)[np.arange(len(values)) - starts] * windows).sum(axis=1)
 
 
 def _runs(valid: np.ndarray) -> list[tuple[int, int]]:

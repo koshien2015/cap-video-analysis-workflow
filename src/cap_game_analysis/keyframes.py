@@ -91,6 +91,21 @@ def _best_sweep(wrists: dict[str, dict], back_frames: int) -> tuple[float, int, 
     return best
 
 
+def fixed_release(track: PoseTrack, direction: int | None, frame: int) -> Release:
+    """人が直したコマをリリースにする。投げる手は、その直前に打者の方向へ大きく出た方とする。"""
+    scale, fps = torso_length(track.samples, MIN_SCORE), _fps(track)
+    sweeps = {}
+    if direction is not None and scale and fps:
+        back = max(1, round(SWEEP_SEC * fps))
+        for side in SIDES:
+            xs = {f: x for f, (x, _, _) in _from_hips(track, f"{side}_wrist", scale, direction).items()
+                  if frame - back <= f <= frame}
+            if len(xs) > 1:
+                sweeps[side] = xs[max(xs)] - min(xs.values())
+    hand = max(sweeps, key=sweeps.__getitem__) if sweeps else find_release(track, direction).throwing_hand
+    return Release(frame, 1.0, None, hand)
+
+
 def find_release(track: PoseTrack | None, direction: int | None) -> Release:
     if track is None or not track.samples:
         return _missing("投手を割り当てられなかった")

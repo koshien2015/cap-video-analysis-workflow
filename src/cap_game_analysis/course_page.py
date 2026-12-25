@@ -111,7 +111,13 @@ def _answer(result: dict) -> list[str]:
 
 
 def _title(r: dict) -> str:
-    return f"{r['pitch_id']}・{r['pitch_type']}・{r['side']}・{r['outcome'] or '結果未入力'}"
+    return f"{r['game']}・{r['pitch_id']}・{r['pitch_type']}・{r['side']}・{r['outcome'] or '結果未入力'}"
+
+
+def _centered(points: list[tuple], games: list[str]) -> list[tuple]:
+    """試合の間の差を除いて並べるため、試合ごとの中央値を引く。"""
+    middle = {g: np.median([p[:2] for p, own in zip(points, games) if own == g], axis=0) for g in set(games)}
+    return [(p[0] - middle[g][0], p[1] - middle[g][1], *p[2:]) for p, g in zip(points, games)]
 
 
 def _limits(rows: list[dict]) -> tuple[tuple[float, float], tuple[float, float]]:
@@ -140,12 +146,15 @@ def _type_section(result: dict, rows: list[dict], shape: str, fraction: float) -
     head = f"<h2>{html.escape(result['type'])}（{result['count']}球）</h2>{answer}"
     if not result["table"]:
         return head
-    cards = []
+    cards, several = [], len({r["game"] for r in own}) > 1
+    axes = "横軸がフォーム、縦軸がコース" + ("（どちらも試合ごとの中央値との差）" if several else "")
     for t in result["table"][:TOP]:
         i = "xz".index(t["axis"])
-        points = [(v, r["courses"][0][i], shape, r["group"], _title(r)) for r in own if (v := r["values"][fraction][t["metric"]]) is not None]
+        used = [r for r in own if r["values"][fraction][t["metric"]] is not None]
+        points = [(r["values"][fraction][t["metric"]], r["courses"][0][i], shape, r["group"], _title(r)) for r in used]
+        points = _centered(points, [r["game"] for r in used]) if several else points
         cards.append(f'<div class="card"><h3>{LABELS[t["metric"]]} と {AXES[t["axis"]]}</h3>{_plot(points, LABELS[t["metric"]])}'
-                     f'<div class="sub">横軸がフォーム、縦軸がコース。相関 {t["r"]:+.2f}</div></div>')
+                     f'<div class="sub">{axes}。相関 {t["r"]:+.2f}</div></div>')
     lines = "".join(f"<tr><td>{LABELS[t['metric']]}</td><td>{AXES[t['axis']]}</td><td class=n>{t['r']:+.2f}</td>"
                     f"<td class=n>{t['within_side']:+.2f}</td><td class=n>{t['range'][0]:+.2f}〜{t['range'][1]:+.2f}</td>"
                     f"<td class=n>{t['p_alone']:.3f}</td><td class=n>{t['p']:.2f}</td>"
@@ -162,7 +171,13 @@ def _section(name: str, rows: list[dict], results: list[dict], fraction: float) 
     types = [r["type"] for r in results]
     shape = {t: SHAPES[i % len(SHAPES)] for i, t in enumerate(types)}
     seen = [r for r in rows if r["courses"][0] is not None]
+    games = list(dict.fromkeys(r["game"] for r in rows))
     head = f"<h2>{html.escape(name)}（{len(rows)}球）</h2>"
+    if len(games) > 1:
+        each = "、".join(f"{html.escape(g)} {sum(r['game'] == g for r in rows)}球" for g in games)
+        head += f"<p>{each}。関係は、同じ試合の球どうしだけを比べて求めた。</p>"
+    if bounced := sum(r["bounced"] for r in rows):
+        head += f"<p>ベースに届く前に床に着いた{bounced}球は、コースが決まらないので図と関係から除いた。</p>"
     if not seen:
         return head + "<p>ベースに届く時刻の位置が読めた球がありません。</p>"
     key = "　".join(f"{'●■▲◆'[i % 4]} {html.escape(t)}" for i, t in enumerate(types))

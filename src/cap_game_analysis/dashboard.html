@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>投球の分析</title>
+<style>
+:root{color-scheme:light;--page:#f4f5f6;--card:#fff;--ink:#191919;--sub:#5f6368;--line:#dfe1e4;--soft:#eef3fb;--c1:#257de0;--c2:#f47230;--c3:#00b894;--gray:#8b8f94}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--page:#101112;--card:#191919;--ink:#efefef;--sub:#a3a5a8;--line:#36383a;--soft:#1c2a3b;--c1:#338ced;--c2:#e76624;--c3:#00a888;--gray:#85888c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:14px/1.6 system-ui,"Hiragino Sans","Yu Gothic UI",sans-serif}
+header,main{max-width:1240px;margin:0 auto;padding:0 16px}
+header{padding-top:18px}
+h1{font-size:22px;margin:0}
+h2{font-size:17px;margin:0 0 2px}
+h3{font-size:14px;margin:0 0 4px}
+p{margin:0 0 8px}
+.sub{color:var(--sub);font-size:13px}
+#filters{position:sticky;top:0;z-index:5;background:var(--page);border-bottom:1px solid var(--line);margin-top:10px}
+#filters form{max-width:1240px;margin:0 auto;padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:end}
+label{font-size:12px;color:var(--sub);display:grid;gap:2px}
+select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 9px;max-width:100%}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--c1);outline-offset:2px}
+main{display:grid;gap:14px;padding-top:14px;padding-bottom:40px;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}
+section{background:var(--card);border-radius:10px;padding:16px;min-width:0}
+.wide{grid-column:1/-1}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr)}#filters{position:static}}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;white-space:nowrap}
+th{color:var(--sub);font-weight:500}
+td.wrap{white-space:normal;min-width:150px}
+tr.on{background:var(--soft)}
+tr.pick{cursor:pointer}
+.link{border:0;background:none;padding:0;text-align:left;text-decoration:underline;text-underline-offset:3px}
+.big{font-size:15px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--sub);margin-bottom:6px}
+.legend svg{width:12px;height:12px;margin-right:5px;vertical-align:-1px}
+svg{display:block;width:100%;height:auto}
+.legend svg,.range{display:inline-block}
+svg text{fill:var(--sub);font-size:11px}
+.grid{stroke:var(--line)}
+.zone{fill:none;stroke:var(--ink);stroke-width:1.5}
+.strike{fill:var(--c1)}.ball{fill:var(--c2)}.other{fill:var(--gray)}
+.dot{cursor:pointer}
+.dot .mark{stroke:var(--card);stroke-width:1.5}
+.dot:hover .mark,.dot:focus .mark,.dot.on .mark{stroke:var(--ink);stroke-width:2}
+.dot:focus{outline:none}
+.curve{fill:none;stroke-width:1;opacity:.28;cursor:pointer}
+.curve.on{opacity:1;stroke:var(--ink);stroke-width:2.5;stroke-dasharray:7 4}
+.mid{fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.badge{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:1px 9px}
+.badge.related{border-color:var(--ink);font-weight:600}
+.bone{stroke:var(--c1);stroke-width:3;stroke-linecap:round}
+.joint{fill:var(--c1)}
+.cap{fill:var(--c2);stroke:var(--card);stroke-width:1.5}
+#one{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px}
+#stage{background:var(--page);border-radius:8px;max-height:420px}
+#play{display:flex;gap:8px;align-items:center;margin-top:8px}
+#play input{flex:1;min-width:60px}
+video{width:100%;border-radius:8px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;margin:0;font-size:13px}
+dt{color:var(--sub)}dd{margin:0}
+#tip{position:fixed;display:none;z-index:9;background:var(--ink);color:var(--card);padding:5px 9px;border-radius:6px;font-size:12px;pointer-events:none;max-width:280px}
+summary{cursor:pointer}
+.empty{color:var(--sub);padding:18px 0}
+</style>
+</head>
+<body>
+<header><h1>投球の分析</h1><p class="sub" id="lead"></p></header>
+<nav id="filters" aria-label="絞り込み"><form>
+  <label>チーム<select id="team"></select></label>
+  <label>投手<select id="pitcher"></select></label>
+  <label>試合<select id="game"></select></label>
+  <label>球種<select id="type"></select></label>
+  <label>打者<select id="side"></select></label>
+  <button type="button" id="reset">絞り込みを戻す</button>
+</form></nav>
+<main>
+  <section class="wide"><h2>投手くらべ</h2><p class="sub">名前を押すと、その投手に絞り込む。横線は95%の範囲で、短いほど確か。分母が10球未満のものは判断できない。ゾーン率は推定、ほかは入力した結果から出す</p><div class="scroll" id="compare"></div></section>
+  <section><h2>コース図 <span class="sub">推定</span></h2><p class="sub">投手側から見た、ベース上の位置（m）。枠はゾーンの目安</p><div class="legend" id="courseKey"></div><div class="pair" id="course"></div><p class="sub" id="courseNote"></p></section>
+  <section><h2>球種ごとの結果</h2><p class="sub">選んだ条件の中での割合。投げた割合は、球種を入力した球の中で数える</p><div class="scroll" id="types"></div></section>
+  <section class="wide"><h2>軌道 <span class="sub">推定</span></h2><p class="sub">太い線が球種ごとの中央。細い線は1球ずつで、押すと破線になり下に詳しく出る。0.5秒でベースに届くとみなした形なので、曲がりや落ちの大きさは測れない</p><div class="legend" id="flightKey"></div><div class="pair" id="flight"></div></section>
+  <section class="wide"><h2>フォームとボールの関係 <span class="sub">推定</span></h2><p class="sub" id="relationLead"></p><div class="scroll" id="relation"></div><h3 style="margin-top:16px">安定度（球種ごとのばらつき）</h3><p class="sub">小さいほど、同じ形で投げている。上の「どちらへ寄るとボールが増えるか」とは別の見方</p><div class="scroll" id="steady"></div></section>
+  <section class="wide"><h2>選んだ1球</h2><div id="one"></div>
+    <details style="margin-top:14px"><summary>条件に合う球の一覧（<span id="listCount"></span>球）</summary><div class="scroll" id="list"></div></details></section>
+  <section class="wide"><h2>データの状況</h2><div class="scroll" id="status"></div></section>
+</main>
+<div id="tip" role="status"></div>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+__STATS__
+const D = JSON.parse(document.getElementById("data").textContent);
+const $ = id => document.getElementById(id);
+const esc = v => String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const TEAM = { own: "自チーム", opponent: "相手", "": "未設定" }, MIN = 10;
+const person = new Map(D.pitchers.map(p => [p.id, p])), byKey = new Map(D.pitches.map(p => [p.key, p]));
+D.pitchers.filter((p, _, all) => all.filter(q => q.name === p.name).length > 1).forEach(p => p.label = `${p.name}・${p.id.endsWith("_" + p.name) ? p.id.slice(0, -p.name.length - 1) : p.id}`);
+D.pitchers.forEach(p => p.label ??= p.name);
+const signed = v => (v < 0 ? "−" : "+") + Math.abs(v).toFixed(2);
+const nameOf = p => person.get(p.pitcher).label;
+const title = p => `${p.game} ${p.id.slice(6)}｜${Stats.typeOf(p)}｜${p.outcome || "結果未入力"}`;
+
+// 色は球種に付ける。絞り込んでも変えず、4つ目からは灰色にして名前で見分ける
+const tally = new Map();
+D.pitches.filter(p => p.type).forEach(p => tally.set(p.type, (tally.get(p.type) || 0) + 1));
+const TYPES = [...tally].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(t => t[0]);
+const colorOf = t => { const i = TYPES.indexOf(t); return i >= 0 && i < 3 ? `var(--c${i + 1})` : "var(--gray)"; };
+
+const own = D.pitchers.filter(p => p.team !== "opponent");
+const count = id => D.pitches.filter(p => p.pitcher === id).length;
+const start = [...(own.length ? own : D.pitchers)].sort((a, b) => count(b.id) - count(a.id))[0].id;
+const state = { team: "", pitcher: start, game: "", type: "", side: "", key: "" };
+
+const inTeam = p => !state.team || (person.get(p.pitcher).team || "none") === state.team;
+const chosen = (skip = {}) => Stats.filterPitches(D.pitches.filter(inTeam), { ...state, ...skip });
+
+function options(id, all, items) {
+  $(id).innerHTML = `<option value="">${all}</option>` + items.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("");
+  if (!items.some(([v]) => v === state[id])) state[id] = "";
+  $(id).value = state[id];
+}
+function filters() {
+  const teams = [...new Set(D.pitchers.map(p => p.team || "none"))];
+  options("team", "すべて", teams.map(t => [t, TEAM[t === "none" ? "" : t]]));
+  const people = D.pitchers.filter(p => !state.team || (p.team || "none") === state.team);
+  options("pitcher", "全員", people.map(p => [p.id, `${p.label}（${count(p.id)}球）`]));
+  const mine = D.pitches.filter(p => inTeam(p) && (!state.pitcher || p.pitcher === state.pitcher));
+  const values = f => [...new Set(mine.map(f))].filter(Boolean);
+  options("game", "すべて", values(p => p.game).map(v => [v, v]));
+  const kinds = values(Stats.typeOf);
+  options("type", "すべて", [...TYPES, Stats.UNTYPED].filter(t => kinds.includes(t)).map(v => [v, v]));
+  options("side", "左右とも", ["左打者", "右打者"].filter(s => mine.some(p => p.side === s)).map(v => [v, v]));
+}
+
+function share([a, n]) {
+  if (n < MIN) return `<span class="sub">まだ判断できない<br>${n ? `${a}/${n}球` : "0球"}</span>`;
+  const [lo, hi] = Stats.wilson(a, n), x = v => (v * 90 + 3).toFixed(1);
+  return `<span class="big">${Math.round(a / n * 100)}%</span> <span class="sub">${a}/${n}球</span><br>` +
+    `<svg class="range" viewBox="0 0 96 10" style="width:96px" role="img" aria-label="95%の範囲 ${Math.round(lo * 100)}〜${Math.round(hi * 100)}%">` +
+    `<line x1="3" x2="93" y1="5" y2="5" class="grid"/><line x1="${x(lo)}" x2="${x(hi)}" y1="5" y2="5" stroke="var(--ink)" stroke-width="2"/><circle cx="${x(a / n)}" cy="5" r="4" fill="var(--ink)"/></svg>`;
+}
+const RATES = [["zone", "ゾーン率"], ["whiff", "空振り率"], ["ball", "ボール率"], ["hit", "被安打率"]];
+const HINT = { zone: "ゾーンの目安に入った球 / コースとゾーンが分かる球", whiff: "空振り / 振った球", ball: "ボールと死球 / 結果が分かる球", hit: "打球（安打） / 打球" };
+const rateHead = RATES.map(([k, t]) => `<th scope="col" title="${HINT[k]}">${t}</th>`).join("");
+const rateCells = s => RATES.map(([k]) => `<td>${share(s[k])}</td>`).join("");
+
+function compare() {
+  const rows = chosen({ pitcher: "" });
+  $("compare").innerHTML = `<table><tr><th scope="col">投手</th><th scope="col">チーム</th><th scope="col">球数</th>${rateHead}</tr>` +
+    D.pitchers.map(p => [p, rows.filter(r => r.pitcher === p.id)]).filter(([, r]) => r.length).map(([p, r]) =>
+      `<tr class="${p.id === state.pitcher ? "on" : ""}"><td><button type="button" class="link" data-pitcher="${esc(p.id)}">${esc(p.label)}</button></td>` +
+      `<td>${TEAM[p.team]}</td><td>${r.length}</td>${rateCells(Stats.summarize(r))}</tr>`).join("") + "</table>";
+}
+
+const mark = (g, x, y) => g === "ball" ? `<circle cx="${x}" cy="${y}" r="5" class="mark ball"/>` :
+  g === "strike" ? `<rect x="${x - 4.5}" y="${y - 4.5}" width="9" height="9" class="mark strike"/>` :
+  `<path d="M${x} ${y - 6}l5.5 10h-11z" class="mark other"/>`;
+const groupOf = p => p.group;
+const KEYS = [["strike", "ストライク系（空振り・ファウル・打球を含む）"], ["ball", "ボール・死球"], ["other", "結果が分からない"]];
+$("courseKey").innerHTML = KEYS.map(([g, t]) => `<span><svg viewBox="0 0 12 12">${mark(g, 6, 6)}</svg>${t}</span>`).join("");
+
+// 左右と高さの図。枠からはみ出す球は、端に寄せずに描く範囲を広げる
+function plane(rows, inner, label, top) {
+  const far = Math.max(1, ...rows.map(r => Math.abs(r[0]) + .1)), low = Math.min(0, ...rows.map(r => r[1] - .05)), high = Math.max(top, ...rows.map(r => r[1] + .1));
+  const W = 300, H = 40 + (W - 40) * (high - low) / (2 * far), X = v => 34 + (v + far) / (2 * far) * (W - 40), Y = v => 8 + (high - v) / (high - low) * (H - 32);
+  let s = "";
+  for (let v = -Math.floor(far * 2) / 2; v <= far; v += .5) s += `<line class="grid" x1="${X(v)}" x2="${X(v)}" y1="8" y2="${Y(low)}"/><text x="${X(v)}" y="${H - 8}" text-anchor="middle">${v}</text>`;
+  for (let v = Math.ceil(low * 2) / 2; v <= high; v += .5) s += `<line class="grid" x1="34" x2="${W - 6}" y1="${Y(v)}" y2="${Y(v)}"/><text x="29" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${s}${inner(X, Y)}</svg>`;
+}
+function zoneBox(rows, X, Y) {
+  const z = rows.filter(p => p.zone);
+  if (!z.length) return "";
+  const b = Stats.median(z.map(p => p.zone[0])), t = Stats.median(z.map(p => p.zone[1]));
+  return `<rect class="zone" x="${X(-.216)}" y="${Y(t)}" width="${X(.216) - X(-.216)}" height="${Y(b) - Y(t)}"/>`;
+}
+function course(rows) {
+  const seen = rows.filter(p => p.course), sides = [["左打者", "左打者"], ["右打者", "右打者"], ["", "打者の左右が不明"]];
+  $("course").innerHTML = sides.map(([s, t]) => [t, seen.filter(p => p.side === s)]).filter(([, r]) => r.length).map(([t, r]) =>
+    `<div><h3>${t}（${r.length}球）</h3>${plane(r.map(p => p.course), (X, Y) => zoneBox(r, X, Y) + r.map(p =>
+      `<g class="dot ${p.key === state.key ? "on" : ""}" tabindex="0" role="button" data-key="${esc(p.key)}" data-tip="${esc(title(p))}"><circle cx="${X(p.course[0])}" cy="${Y(p.course[1])}" r="12" fill="transparent"/>${mark(groupOf(p), X(p.course[0]), Y(p.course[1]))}</g>`).join(""), `${t}へのコース`, 1.5)}</div>`).join("") ||
+    `<p class="empty">コースが分かる球がありません（0球）</p>`;
+  const bounced = rows.filter(p => p.bounced).length, unread = rows.length - seen.length - bounced;
+  $("courseNote").textContent = [bounced && `ベースの前で床に着いた球 ${bounced}球`, unread && `コースを読めていない球 ${unread}球`].filter(Boolean).join("、");
+}
+
+function types(rows) {
+  const kinds = [...TYPES, Stats.UNTYPED].map(t => [t, rows.filter(p => Stats.typeOf(p) === t)]).filter(([, r]) => r.length);
+  const typed = rows.filter(p => p.type).length;
+  $("types").innerHTML = kinds.length ? `<table><tr><th scope="col">球種</th><th scope="col">投げた割合</th>${rateHead}</tr>` + kinds.map(([t, r]) =>
+    `<tr><td><svg class="range" viewBox="0 0 10 10" style="width:10px"><circle cx="5" cy="5" r="5" fill="${colorOf(t)}"/></svg> ${esc(t)}</td>` +
+    `<td>${t === Stats.UNTYPED ? `${r.length}球` : `<span class="big">${Math.round(r.length / typed * 100)}%</span> <span class="sub">${r.length}/${typed}球</span>`}</td>${rateCells(Stats.summarize(r))}</tr>`).join("") + "</table>" : `<p class="empty">条件に合う球がありません（0球）</p>`;
+}
+
+function flight(rows) {
+  const seen = rows.filter(p => p.curve), kinds = [...TYPES, Stats.UNTYPED].map(t => [t, seen.filter(p => Stats.typeOf(p) === t)]).filter(([, r]) => r.length);
+  $("flightKey").innerHTML = kinds.map(([t, r]) => `<span><svg viewBox="0 0 12 12"><line x1="0" x2="12" y1="6" y2="6" stroke="${colorOf(t)}" stroke-width="3"/></svg>${esc(t)}（${r.length}球）</span>`).join("");
+  if (!seen.length) { $("flight").innerHTML = `<p class="empty">軌道が分かる球がありません（0球）</p>`; return; }
+  const path = (c, f) => c.map((q, i) => (i ? "L" : "M") + f(q).map(v => v.toFixed(1)).join(" ")).join("");
+  const draw = f => [...seen].sort((a, b) => (a.key === state.key) - (b.key === state.key)).map(p => `<path class="curve ${p.key === state.key ? "on" : ""}" stroke="${colorOf(p.type)}" d="${path(p.curve, f)}" data-key="${esc(p.key)}" data-tip="${esc(title(p))}"/>`).join("") +
+    kinds.map(([t, r]) => [t, Stats.medianCurve(r.map(p => p.curve))]).filter(([, c]) => c.length).map(([t, c]) => `<path class="mid" stroke="${colorOf(t)}" d="${path(c, f)}"/>`).join("");
+  const all = seen.flatMap(p => p.curve), high = Math.max(2, ...all.map(q => q[2] + .1)), low = Math.min(0, ...all.map(q => q[2])), X = t => 34 + t / .6 * 380, Y = z => 8 + (high - z) / (high - low) * 220;
+  let s = "";
+  for (let v = 0; v <= high; v += .5) s += `<line class="grid" x1="34" x2="414" y1="${Y(v)}" y2="${Y(v)}"/><text x="29" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+  for (let v = 0; v <= 6; v += 1) s += `<text x="${X(v / 10)}" y="246" text-anchor="middle">${(v / 10).toFixed(1)}</text>`;
+  s += `<line x1="${X(.5)}" x2="${X(.5)}" y1="8" y2="228" stroke="var(--sub)" stroke-dasharray="6 4"/><text x="${X(.5) + 4}" y="18">ベース</text>`;
+  $("flight").innerHTML = `<div><h3>横から：高さの変化</h3><svg viewBox="0 0 420 262" role="img" aria-label="時間ごとの高さ">${s}${draw(q => [X(q[0]), Y(q[2])])}<text x="414" y="260" text-anchor="end">リリースからの秒。縦は高さ（m）</text></svg></div>` +
+    `<div style="max-width:420px"><h3>投手側から：左右と高さ（m）</h3>${plane(all.map(q => [q[1], q[2]]), (GX, GY) => zoneBox(rows, GX, GY) + draw(q => [GX(q[1]), GY(q[2])]), "投手側から見た軌道", 1.5)}</div>`;
+}
+
+const VERDICT = { related: "● 関係がありそう", unclear: "○ はっきりしない", few: "– 球数が足りない" };
+const UNIT = { foot_x: "m", hip_x: "m", lean: "度", shoulder_tilt: "胴長比", arm_height: "胴長比", head_travel: "胴長比" };
+function relation() {
+  const p = person.get(state.pitcher);
+  if (!p) {
+    $("relationLead").textContent = "投手を1人選ぶと、その投手の関係が出ます。";
+    $("relation").innerHTML = $("steady").innerHTML = "";
+    return;
+  }
+  const untyped = D.pitches.filter(q => q.pitcher === p.id && !q.type && q.ball !== null).length;
+  $("relationLead").textContent = `${p.label} の全試合で計算する（この欄に効く絞り込みは投手だけ）。同じ試合・同じ球種の中で、数値の小さい順に3つに分けてボールの割合を比べた。関係があっても、原因とは限らない。新しい試合を足しても試合ごとの相関が同じ向きなら、確かさが増す。` +
+    (untyped ? ` 球種未入力の${untyped}球は、球種の違いが混ざっている。` : "");
+  const order = { related: 0, unclear: 1, few: 2 }, rows = [...p.relations].sort((a, b) => order[a.verdict] - order[b.verdict] || Math.abs(b.r || 0) - Math.abs(a.r || 0));
+  const bars = t => `<svg class="range" viewBox="0 0 210 60" style="width:210px" role="img" aria-label="ボールの割合">` + t.map(([a, n], i) =>
+    `<text x="50" y="${i * 20 + 14}" text-anchor="end">${["小さい", "中くらい", "大きい"][i]}</text>` + (n ? `<rect x="56" y="${i * 20 + 4}" width="${a / n * 70}" height="12" rx="3" class="ball"/><text x="${60 + a / n * 70}" y="${i * 20 + 14}">${Math.round(a / n * 100)}% ${a}/${n}</text>` : `<text x="56" y="${i * 20 + 14}">0球</text>`)).join("") + "</svg>";
+  $("relation").innerHTML = `<table><tr><th scope="col">数値</th><th scope="col">判定</th><th scope="col">ボールの割合</th><th scope="col">相関</th><th scope="col">試合ごとの相関</th></tr>` + rows.map(r => {
+    const m = D.metrics.find(q => q.key === r.metric);
+    return `<tr><td class="wrap"><b>${esc(m.label)}</b><br><span class="sub">${esc(m.help)}</span></td><td><span class="badge ${r.verdict}">${VERDICT[r.verdict]}</span><br><span class="sub">${r.count}球のうちボール${r.balls}球</span></td>` +
+      `<td>${r.count ? bars(r.thirds) : ""}</td><td>${r.verdict === "few" ? "" : `${signed(r.r)}<br><span class="sub">偶然の確率 ${r.p < .001 ? "0.1%未満" : (r.p * 100).toFixed(1) + "%"}</span>`}</td>` +
+      `<td>${r.verdict === "few" ? "" : Object.entries(r.games).map(([g, [v, n]]) => `${esc(g)} ${signed(v)} <span class="sub">${n}球</span>`).join("<br>")}</td></tr>`;
+  }).join("") + "</table>";
+  $("steady").innerHTML = p.steadiness.length ? `<table><tr><th scope="col">球種</th>${D.metrics.map(m => `<th scope="col" title="${esc(m.help)}">${esc(m.label)}（${UNIT[m.key]}）</th>`).join("")}</tr>` + p.steadiness.map(s =>
+    `<tr><td>${esc(s.type || Stats.UNTYPED)} <span class="sub">${s.count}球</span></td>${D.metrics.map(m => `<td>${s.spread[m.key] === null ? "–" : "±" + s.spread[m.key].toFixed(m.key === "lean" ? 1 : 2)}</td>`).join("")}</tr>`).join("") + "</table>" : `<p class="empty">結果が分かる球が5球以上ある球種がありません</p>`;
+}
+
+const BONES = [[5, 6], [5, 7], [7, 9], [6, 8], [8, 10], [5, 11], [6, 12], [11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [0, 5], [0, 6]];
+let timer = 0;
+function stop() { clearInterval(timer); timer = 0; if ($("go")) $("go").textContent = "再生"; }
+function one() {
+  stop();
+  const p = byKey.get(state.key);
+  if (!p) { $("one").innerHTML = `<p class="empty">図の点や線、一覧の行を押すと、その球が出ます</p>`; return; }
+  const k = D.skeletons[p.key], yes = v => v === null ? "不明" : v ? "ゾーン内" : "ゾーン外";
+  $("one").innerHTML = `<div><h3>${esc(title(p))}</h3><dl><dt>投手</dt><dd>${esc(nameOf(p))}（${p.seq}球目）</dd><dt>打者</dt><dd>${p.side || "不明"}</dd>` +
+    `<dt>コース</dt><dd>${p.course ? `左右 ${signed(p.course[0])}m、高さ ${p.course[1].toFixed(2)}m（${yes(p.inZone)}）${p.extended ? "。読めた位置から少し延ばした値" : ""}` : p.bounced ? "ベースの前で床に着いた" : "未読"}</dd>` +
+    D.metrics.map(m => `<dt title="${esc(m.help)}">${esc(m.label)}</dt><dd>${p.form[m.key] === null ? "–" : p.form[m.key].toFixed(m.key === "lean" ? 1 : 2) + " " + UNIT[m.key]}</dd>`).join("") + `</dl></div>` +
+    (k && k.frames.length ? `<div><h3>骨格と軌道</h3><svg id="stage" role="img" aria-label="投手の骨格"></svg><div id="play"><button type="button" id="go">再生</button><input type="range" id="seek" min="0" max="${k.frames.length - 1}" aria-label="コマ"><span id="now" class="sub"></span></div></div>` : `<p class="empty">リリースが分からないため、骨格を出せません</p>`) +
+    `<div id="film" hidden><h3>映像</h3><video controls muted playsinline preload="metadata" src="../games/${encodeURIComponent(p.game)}/pitches/${encodeURIComponent(p.id)}/overlay.mp4"></video></div>`;
+  const video = $("one").querySelector("video");
+  video.onloadedmetadata = () => { $("film").hidden = false; if (k) video.currentTime = Math.max(0, k.clipSec - 1); };
+  if (!k || !k.frames.length) return;
+  const seen = [...k.frames.flatMap(f => f[1].filter(Boolean)), ...k.cap.map(c => c.slice(1))], xs = seen.map(q => q[0]), ys = seen.map(q => q[1]);
+  if (!seen.length) return;
+  const x0 = Math.min(...xs) - 20, y0 = Math.min(...ys) - 20, w = Math.max(...xs) + 20 - x0, h = Math.max(...ys) + 20 - y0, unit = Math.max(w, h) / 400;
+  $("stage").setAttribute("viewBox", `${x0} ${y0} ${w} ${h}`);
+  const show = i => {
+    const [t, j] = k.frames[i];
+    $("stage").innerHTML = BONES.filter(([a, b]) => j[a] && j[b]).map(([a, b]) => `<line class="bone" style="stroke-width:${3 * unit}" x1="${j[a][0]}" y1="${j[a][1]}" x2="${j[b][0]}" y2="${j[b][1]}"/>`).join("") +
+      j.filter(Boolean).map(q => `<circle class="joint" cx="${q[0]}" cy="${q[1]}" r="${3 * unit}"/>`).join("") + k.cap.filter(c => c[0] <= t + .001).map(c => `<circle class="cap" cx="${c[1]}" cy="${c[2]}" r="${4 * unit}"/>`).join("");
+    $("seek").value = i;
+    $("now").textContent = Math.abs(t) < .001 ? "リリース" : `${t < 0 ? "−" : "+"}${Math.abs(t).toFixed(2)}秒`;
+  };
+  const release = k.frames.findIndex(f => Math.abs(f[0]) < .001);
+  show(Math.max(0, release));
+  $("seek").oninput = () => { stop(); show(+$("seek").value); };
+  $("go").onclick = () => {
+    if (timer) return stop();
+    let i = +$("seek").value >= k.frames.length - 1 || +$("seek").value === release ? 0 : +$("seek").value;
+    $("go").textContent = "止める";
+    timer = setInterval(() => { show(i); if (++i >= k.frames.length) stop(); }, 66);
+  };
+}
+
+function list(rows) {
+  $("listCount").textContent = rows.length;
+  $("list").innerHTML = `<table><tr><th scope="col">球</th><th scope="col">投手</th><th scope="col">球種</th><th scope="col">結果</th><th scope="col">打者</th><th scope="col">左右（m）</th><th scope="col">高さ（m）</th></tr>` + rows.map(p =>
+    `<tr class="${p.key === state.key ? "on" : ""}"><td><button type="button" class="link" data-key="${esc(p.key)}">${esc(p.game)} ${p.id.slice(6)}</button></td><td>${esc(nameOf(p))}</td><td>${esc(Stats.typeOf(p))}</td><td>${esc(p.outcome || "未入力")}</td><td>${p.side || "不明"}</td>` +
+    (p.course ? `<td>${signed(p.course[0])}</td><td>${p.course[1].toFixed(2)}</td>` : `<td colspan="2">${p.bounced ? "床に着いた" : "未読"}</td>`) + `</tr>`).join("") + "</table>";
+}
+
+function status() {
+  const next = s => [!s.confirmed && "投球の確認（truth.csv）", s.results < s.pitches && "結果の入力", s.typed < s.pitches && "球種の入力（分かれば）", !s.marks && "投手板とベースの位置の指定", s.marks && s.course < s.pitches && "キャップの位置の読み取り"].filter(Boolean);
+  $("status").innerHTML = `<table><tr><th scope="col">試合</th><th scope="col">球数</th><th scope="col">結果</th><th scope="col">球種</th><th scope="col">リリース</th><th scope="col">コース</th><th scope="col">足りないもの</th></tr>` + D.games.map(g => {
+    const s = g.status;
+    return `<tr><td>${esc(g.id)}${g.playedOn ? `<br><span class="sub">${esc(g.playedOn)}</span>` : ""}</td><td>${s.pitches}${s.confirmed ? "" : `<br><span class="sub">自動判定のまま</span>`}</td><td>${s.results}</td><td>${s.typed}</td><td>${s.released}</td><td>${s.course}</td><td class="wrap">${next(s).join("、") || "なし"}</td></tr>`;
+  }).join("") + "</table>";
+}
+
+function render() {
+  filters();
+  const rows = chosen();
+  if (state.key && !rows.some(p => p.key === state.key)) state.key = "";
+  $("lead").textContent = `${D.games.length}試合、${D.pitches.length}球のうち${rows.length}球を表示。投球練習は除く` + (D.games.some(g => g.status.results < g.status.pitches) ? "（結果が未入力の試合には、投球練習が残っている場合がある）" : "");
+  compare(); course(rows); types(rows); flight(rows); relation(); list(rows); one();
+}
+function pick(key) {
+  state.key = key;
+  const rows = chosen();
+  course(rows); flight(rows); list(rows); one();
+  $("one").scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+["team", "pitcher", "game", "type", "side"].forEach(id => $(id).onchange = () => { state[id] = $(id).value; render(); });
+$("filters").querySelector("form").onsubmit = e => e.preventDefault();
+$("reset").onclick = () => { Object.assign(state, { team: "", pitcher: start, game: "", type: "", side: "" }); render(); };
+document.addEventListener("click", e => {
+  const key = e.target.closest("[data-key]"), who = e.target.closest("[data-pitcher]");
+  if (key) pick(key.dataset.key);
+  else if (who) { state.pitcher = who.dataset.pitcher; render(); }
+});
+document.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches(".dot")) { e.preventDefault(); pick(e.target.dataset.key); } });
+const tip = (text, x, y) => { const t = $("tip"); t.textContent = text; t.style.display = text ? "block" : "none"; t.style.left = Math.max(4, Math.min(x + 12, innerWidth - 290)) + "px"; t.style.top = Math.min(y + 14, innerHeight - 50) + "px"; };
+document.addEventListener("pointermove", e => { const m = e.target.closest?.("[data-tip]"); tip(m ? m.dataset.tip : "", e.clientX, e.clientY); });
+document.addEventListener("focusin", e => { const m = e.target.closest("[data-tip]"); if (m) { const r = m.getBoundingClientRect(); tip(m.dataset.tip, r.right, r.top); } else tip("", 0, 0); });
+status();
+render();
+</script>
+</body>
+</html>

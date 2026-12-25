@@ -85,3 +85,15 @@ def test_結果が無くても作れ球種の誤りは終了コード2(ws):
     assert main(["--out", str(ws.root)]) == 0
     (ws.reports / "pitch-results.csv").write_text("pitch_id,outcome,pitch_type,memo\npitch-0001,ball,99,\n", encoding="utf-8")
     assert main(["--out", str(ws.root)]) == 2
+
+
+def test_平滑化は窓ごとに2次式を当てはめた値と一致する():
+    from cap_game_analysis.form import _smooth
+    rng = np.random.default_rng(0)
+    for count in (2, 3, 6, 9, 31):
+        values = rng.normal(size=count) * 100 + 900
+        window = min(9, count) - (min(9, count) % 2 == 0)
+        expected = values if window < 3 else [
+            np.polyval(np.polyfit(np.arange(window), values[a:a + window], 2), i - a)
+            for i in range(count) for a in [min(max(i - window // 2, 0), count - window)]]
+        assert _smooth(values) == pytest.approx(expected, abs=1e-8)
