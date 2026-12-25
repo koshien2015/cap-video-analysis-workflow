@@ -29,6 +29,14 @@ function Install-Tool([string]$Command, [string]$Id) {
 
 Install-Tool 'ffmpeg' 'Gyan.FFmpeg'
 Install-Tool 'uv' 'astral-sh.uv'
+Install-Tool 'node' 'OpenJS.NodeJS.LTS'
+if ([version](node -p 'process.versions.node') -lt [version]'22.12') {
+    throw 'アプリには Node 22.12 以上が要ります。winget upgrade OpenJS.NodeJS.LTS で更新してから、もう一度実行してください'
+}
+if (-not (Get-Command 'yarn' -ErrorAction SilentlyContinue)) {
+    # npm.ps1 は実行ポリシーで止まることがあるので、npm.cmd を呼ぶ
+    Invoke-Checked 'yarn を入れる' { npm.cmd install --global yarn@1 }
+}
 if (-not (Test-Path "$env:SystemRoot\System32\vcruntime140_1.dll")) {
     Invoke-Checked 'Visual C++ 再頒布可能パッケージを入れる' {
         winget install --id 'Microsoft.VCRedist.2015+.x64' --exact --accept-source-agreements --accept-package-agreements
@@ -50,4 +58,6 @@ Invoke-Checked 'パッケージを入れる' { uv pip install --python $python -
 $runtime = if ($Cpu) { 'onnxruntime>=1.18' } else { 'onnxruntime-gpu>=1.26,<1.27' }
 Invoke-Checked 'ONNX Runtime を消す' { uv pip uninstall --python $python onnxruntime onnxruntime-gpu }
 Invoke-Checked '使う ONNX Runtime だけを入れる' { uv pip install --python $python --no-deps $runtime }
+Invoke-Checked 'アプリの部品を入れる' { yarn.cmd --cwd app install --frozen-lockfile }
 Invoke-Checked '動作を確かめる' { & '.\.venv\Scripts\check-env.exe' --device $device }
+Write-Host '終わりました。start-app.cmd でアプリを開けます'

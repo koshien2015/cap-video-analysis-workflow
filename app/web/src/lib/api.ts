@@ -1,0 +1,26 @@
+import type { z } from "zod";
+
+import { buildSchema, errorSchema, gamesSchema } from "../../../shared/contract";
+
+async function call<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, init);
+  } catch (cause) {
+    throw new Error("アプリにつながりません。黒い窓を閉じていたら、start-app.cmd から開き直してください", { cause });
+  }
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const known = errorSchema.safeParse(body);
+    throw new Error(known.success ? known.data.error : `読み込めませんでした（${response.status}）`);
+  }
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) throw new Error("画面が古くなっています。ページを読み直してください", { cause: parsed.error });
+  return parsed.data;
+}
+
+export const fetchGames = () => call("/api/games", gamesSchema);
+export const fetchBuild = () => call("/api/dashboard/build", buildSchema);
+export const startBuild = () => call("/api/dashboard/build", buildSchema, { method: "POST" });
+
+export const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));

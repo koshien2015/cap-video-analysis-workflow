@@ -7,6 +7,7 @@
 
 | 見たいこと | 出てくるもの | 使うコマンド |
 |---|---|---|
+| 全試合の進み具合と分析 | ブラウザの画面 | `start-app.cmd` |
 | 投球の場面だけを見る | 1球ごとの動画と3コマの画像 | `analyze-game` |
 | 全試合を通した投手の傾向 | コース、球種ごとの結果、軌道、フォームとボールの関係 | `dashboard` |
 | 球種によるフォームの違い | リリースをそろえた映像と骨格の比較 | `form-view` |
@@ -48,6 +49,15 @@ powershell -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1
 ```
 
 キャップの軌道をモデルで求めるには、`models/cap.onnx` も要る。重みはリポジトリに入れていないので、持っている PC からコピーするか、[学習して作る](docs/cap-detector.md)。
+
+## アプリを開く
+
+`start-app.cmd` をダブルクリックすると、ブラウザに画面が開く。終わるときは、一緒に開いた黒い窓を閉じる。
+
+- **試合**: 全試合の進み具合と、次にすること
+- **全試合の分析**: `dashboard` の画面。入力や設定が変わっていれば、開いたときに作り直す
+
+動画の登録、解析、入力はまだアプリではできない。次の手順で、コマンドで行う。アプリはこの PC の中だけで動き、ほかの PC からは開けない。
 
 ## 1試合を分析する
 
@@ -122,6 +132,8 @@ Invoke-Item "$work\reports\pitches.html"
 
 ### 5. 分析画面を開く
 
+[アプリ](#アプリを開く)の「全試合の分析」を開く。コマンドで作る場合は次の通り。
+
 ```powershell
 .\.venv\Scripts\dashboard.exe
 Invoke-Item .\analysis-workspace\dashboard\index.html
@@ -140,6 +152,7 @@ analysis-workspace/            動画から作ったもの。リポジトリに�
 ├─ dashboard/index.html        全試合の分析画面
 ├─ inputs.sqlite               人が入力したものの原本
 └─ cap.sqlite                  集計用。毎回作り直す
+app/                           ブラウザの画面と、その API
 models/                        キャップ検出モデル。リポジトリには入らない
 ```
 
@@ -155,6 +168,7 @@ models/                        キャップ検出モデル。リポジトリに�
 | `.venv\Scripts` に目当てのコマンドが無い | 更新を取り込んだ後に増えたもの。`setup-windows.ps1` をもう一度実行する |
 | GPU で動かない | `.\.venv\Scripts\check-env.exe --device cuda:0` と[環境の準備](docs/setup.md) |
 | リリースのコマがずれている | [リリースのコマを直す](docs/analysis.md#リリースのコマを直す) |
+| アプリに「使われています」と出て終わる | もう開いている。表示された URL をブラウザで開く |
 | 分析画面に試合が出ない | その試合の `config.json` に `pitchers` があるか |
 | 数値をどこまで信じてよいか | [分かっている限界](docs/development.md#分かっている限界) |
 

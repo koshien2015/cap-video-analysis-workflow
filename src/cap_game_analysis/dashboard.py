@@ -8,7 +8,9 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
 import sqlite3
 import sys
 from pathlib import Path
@@ -17,17 +19,17 @@ import numpy as np
 
 from .config import ConfigError
 from .console import tolerate_unprintable
-from .course import METRICS
+from .course import AUTO_POINTS, METRICS
 from .course_rows import PRACTICE
 from .evaluate import TruthError
-from .inputs import load_inputs
+from .inputs import FILE, load_inputs
 from .labels import OUTCOMES
 from .pitches import game_config, iter_pitches
 from .insights import MIN_PER_TYPE
 from .relations import relate_ball, spread
 from .store import build_database
 from .trajectory import Spot, fit
-from .workspace import Workspace, write_json
+from .workspace import Workspace, read_json, write_json
 
 VERSION = "dashboard/0.1"
 BEFORE_SEC, AFTER_SEC, SKELETON_HZ = 1.0, 0.6, 30
@@ -127,9 +129,40 @@ def build_data(database: Path, games: Path) -> dict:
             "pitches": pitches, "skeletons": skeletons}
 
 
+def page_path(workspace: Path) -> Path:
+    return workspace / "dashboard" / "index.html"
+
+
+def _source(workspace: Path) -> str:
+    """ページのもとになるもの（設定、解析の結果、入力、プログラム）が変われば変わる値。"""
+    games = [d for d in sorted((workspace / "games").glob("*")) if d.is_dir()]
+    found = hashlib.sha256()
+    for folder in games:
+        try:
+            load_inputs(Workspace(folder))  # まだ取り込んでいない CSV があれば、先に入れる
+        except TruthError as exc:
+            found.update(str(exc).encode())  # 読めない入力も「変わった」と数える。理由は作るときに知らせる
+    if (workspace / FILE).is_file():
+        found.update((workspace / FILE).read_bytes())
+    files = [f for d in games for f in (d / "config.json", d / "config.used.json", d / "detection" / "pitch-events.json",
+                                        d / "reports" / AUTO_POINTS, *sorted((d / "pitches").glob("*/*.pose.json")))]
+    for f in (*files, *sorted(p for p in Path(__file__).parent.iterdir() if p.is_file())):
+        if f.is_file():
+            stat = f.stat()
+            found.update(f"{f.name}|{f.parent.name}|{stat.st_size}|{stat.st_mtime_ns}\n".encode())
+    return found.hexdigest()
+
+
+def is_stale(workspace: Path) -> bool:
+    """ページを作った後に、もとになるものが変わったか。"""
+    built = read_json(workspace / "dashboard" / "built.json")
+    return built is None or built.get("source") != _source(workspace)
+
+
 def write_dashboard(workspace: Path) -> tuple[Path, list[str]]:
     """作ったページと、config.json に pitchers が無くて省いた試合を返す。"""
     database, out = workspace / "cap.sqlite", workspace / "dashboard"
+    source = _source(workspace)  # 作っている間に変わったら古いと分かるよう、先に取る
     _, skipped = build_database(workspace / "games", database)
     data = build_data(database, workspace / "games")
     if not data["pitches"]:
@@ -138,8 +171,10 @@ def write_dashboard(workspace: Path) -> tuple[Path, list[str]]:
     write_json(out / "dashboard.json", data)
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
     template, stats = (Path(__file__).with_name(n).read_text(encoding="utf-8") for n in ("dashboard.html", "dashboard_stats.js"))
-    path = out / "index.html"
-    path.write_text(template.replace("__STATS__", stats).replace("__DATA__", text), encoding="utf-8")
+    path, fresh = page_path(workspace), out / "index.html.tmp"
+    fresh.write_text(template.replace("__STATS__", stats).replace("__DATA__", text), encoding="utf-8")
+    os.replace(fresh, path)  # アプリで開いている間に作り直しても、書きかけを見せない
+    write_json(out / "built.json", {"source": source})
     return path, skipped
 
 

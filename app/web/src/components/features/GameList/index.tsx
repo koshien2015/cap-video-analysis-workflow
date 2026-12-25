@@ -1,0 +1,83 @@
+import styles from "./index.module.css";
+import { useGameList, type GameRow, type Progress } from "./useGameList";
+
+function Count({ value }: { value: Progress | null }) {
+  if (!value) return <>—</>;
+  return (
+    <span className={value.done ? undefined : styles.rest}>
+      {value.text}
+      {value.done && <span aria-label="完了"> ✓</span>}
+    </span>
+  );
+}
+
+function Row({ row }: { row: GameRow }) {
+  return (
+    <tr>
+      <th scope="row">
+        {row.id}
+        {row.about && <span className={styles.about}>{row.about}</span>}
+      </th>
+      <td>
+        <Count value={row.confirmed} />
+      </td>
+      <td>
+        <Count value={row.results} />
+      </td>
+      <td>{row.atBats}</td>
+      <td>
+        <Count value={row.caps} />
+      </td>
+      <td className={styles.next}>
+        {row.error ? <span className={styles.error}>読めません: {row.error}</span> : row.next}
+      </td>
+    </tr>
+  );
+}
+
+export function GameList() {
+  const { rows, error, isLoading, reload } = useGameList();
+  return (
+    <div className={styles.page}>
+      <h1>試合</h1>
+      {error && (
+        <div role="alert" className={styles.alert}>
+          <p>{error}</p>
+          <button type="button" onClick={() => void reload()}>
+            もう一度読み込む
+          </button>
+        </div>
+      )}
+      {isLoading && <p role="status">読み込んでいます…</p>}
+      {rows?.length === 0 && (
+        <p>試合がまだありません。README の「1試合を分析する」の手順で動画を解析すると、ここに出ます。</p>
+      )}
+      {rows && rows.length > 0 && (
+        <>
+          <div className={styles.scroll}>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">試合</th>
+                  <th scope="col">投球の確認</th>
+                  <th scope="col">結果</th>
+                  <th scope="col">打席</th>
+                  <th scope="col">キャップ</th>
+                  <th scope="col">次にすること</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <Row key={row.id} row={row} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className={styles.note}>
+            投球の確認は自動で見つけた区間のうち人が確かめた数、キャップは投球練習を除いた球のうち位置が分かっている数。打席の（仮）は、スコアブックと結び付けていない区切り。
+          </p>
+        </>
+      )}
+    </div>
+  );
+}

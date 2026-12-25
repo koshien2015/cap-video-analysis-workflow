@@ -1,0 +1,51 @@
+/* 色は分析画面（dashboard.html）と同じ */
+:root {
+  color-scheme: light;
+  --page: #f4f5f6;
+  --card: #fff;
+  --ink: #191919;
+  --sub: #5f6368;
+  --line: #dfe1e4;
+  --soft: #eef3fb;
+  --accent: #1a66bd;
+  --alert: #b3261e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #101112;
+    --card: #191919;
+    --ink: #efefef;
+    --sub: #a3a5a8;
+    --line: #36383a;
+    --soft: #1c2a3b;
+    --accent: #7ab4f5;
+    --alert: #ffb4ab;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font:
+    14px/1.6 system-ui,
+    "Hiragino Sans",
+    "Yu Gothic UI",
+    sans-serif;
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
