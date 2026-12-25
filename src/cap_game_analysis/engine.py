@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from . import at_bat_review, cap_review, cli, game_setup
-from .at_bat_rows import at_bats_of
+from .at_bat_rows import at_bats_of, own_rows
 from .at_bats import CHECK
 from .backends import BackendError
 from .cap_cli import needs_tracking, track_game
@@ -35,7 +35,7 @@ from .posetrack import from_pose_json
 from .video import VideoError
 from .workspace import Workspace, read_json
 
-VERSION = "engine/0.5"
+VERSION = "engine/0.6"
 
 
 @dataclass(frozen=True)
@@ -75,7 +75,7 @@ def _status(ws: Workspace) -> GameStatus:
     events, own, points = read_events(ws)["events"], load_inputs(ws), all_points(ws)
     pitches = true_pitch_ids(ws, events)
     outcomes = {pid: own.results[pid].outcome for pid in pitches if pid in own.results}
-    targets, at_bats = [pid for pid in pitches if outcomes.get(pid) != "no_batter"], at_bats_of(ws)
+    targets, at_bats = [pid for pid in pitches if outcomes.get(pid) != "no_batter"], own_rows(ws, at_bats_of(ws))
     status = GameStatus(
         ws.root.name, analyzed=True, candidates=len(events),
         confirmed=sum((own.truth or {}).get(e["pitch_id"]) is not None for e in events),
@@ -152,6 +152,7 @@ def _commands(p: argparse.ArgumentParser) -> None:
     save.add_argument("--check", action="store_true", help="書かずに、影響だけを返す")
     whole = add("analyze", "登録した動画を解析し、位置が決まっていればキャップの軌道も求める。進み具合を、1行に1つの JSON で標準出力に書く", "--game")
     add("at-bats", "1試合の打席の画面に要るもの", "--game")
+    add("match", "この映像が入る試合と、全部の映像を通した打席", "--game")
     add("fix-at-bats", "標準入力の JSON で、打席の直しを置き換える", "--game", "--revision")
     link = add("link", "スコアブックを読んで結び付ける", "--game", "--revision", "--scorebook", "--half", "--inning")
     link.add_argument("--from-pitch", default="")
@@ -175,6 +176,8 @@ def _answer(args: argparse.Namespace) -> dict:
         return {"version": VERSION, "videos": game_setup.list_videos(root, Path(args.folder))}
     if args.command == "caps":
         return {"version": VERSION, "inputsVersion": INPUTS_VERSION, **cap_review.sheet(root, args.game, args.model)}
+    if args.command == "match":
+        return {"version": VERSION, **at_bat_review.match_sheet(root, args.game)}
     if args.command in ("at-bats", "fix-at-bats", "link", "unlink"):
         if args.command == "fix-at-bats":
             at_bat_review.save_fixes(root, args.game, args.revision, sys.stdin.buffer.read().decode("utf-8"))

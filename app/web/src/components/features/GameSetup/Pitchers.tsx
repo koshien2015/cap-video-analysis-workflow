@@ -1,5 +1,5 @@
 import type { PitcherRow } from "../../../../../shared/setup";
-import { inputHref } from "../../../useRoute";
+import { gameHref } from "../../../useRoute";
 import ui from "../../ui/ui.module.css";
 import styles from "./index.module.css";
 import type { SetupModel } from "./useGameSetup";
@@ -20,7 +20,7 @@ export function Pitchers({ gameId, model }: { gameId: string; model: SetupModel 
       {settings.analyzed && (
         <>
           <p className={ui.sub}>
-            投手が替わるたびに1行足す。球は<a href={inputHref(gameId)}>投球の確認</a>で確かめられる。
+            投手が替わるたびに1行足す。球は<a href={gameHref(gameId)}>試合の画面</a>で確かめられる。
           </p>
           {draft.pitchers.map((row, i) => (
             <div key={i} className={styles.pitcher} role="group" aria-label={`投手 ${i + 1}`}>

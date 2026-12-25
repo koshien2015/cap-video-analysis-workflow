@@ -1,30 +1,39 @@
 import { useMemo, useSyncExternalStore } from "react";
 
+/** 試合の中の画面。game は映像で、pitch は選んだ球。画面を移っても、選んだ球を引き継ぐ */
+const GAME_PAGES = {
+  game: "games",
+  atBats: "at-bats",
+  caps: "caps",
+  setup: "setup",
+  summary: "summary",
+} as const;
+export type GamePage = keyof typeof GAME_PAGES;
+
 export type Route =
   | { page: "games" }
   | { page: "register"; match: string | null }
-  | { page: "setup"; game: string }
-  | { page: "atBats"; game: string }
-  | { page: "caps"; game: string; pitch: string | null }
-  | { page: "inputs"; game: string; pitch: string | null }
-  | { page: "game"; game: string; pitch: string | null; atBat: number | null }
-  | { page: "trends" };
+  | { page: "trends" }
+  | { page: GamePage; game: string; pitch: string | null };
 
-export const gameHref = (game: string, pitch?: string) =>
-  `#/games/${encodeURIComponent(game)}${pitch ? `/${encodeURIComponent(pitch)}` : ""}`;
+export type GameHref = (game: string, pitch?: string | null) => string;
+const hrefOf =
+  (page: GamePage): GameHref =>
+  (game, pitch) =>
+    `#/${GAME_PAGES[page]}/${encodeURIComponent(game)}${pitch ? `/${encodeURIComponent(pitch)}` : ""}`;
 
-export const atBatHref = (game: string, seq: number) => gameHref(game, `at-bat-${seq}`);
-
-export const inputHref = (game: string, pitch?: string) =>
-  `#/inputs/${encodeURIComponent(game)}${pitch ? `/${encodeURIComponent(pitch)}` : ""}`;
-
-export const atBatsHref = (game: string) => `#/at-bats/${encodeURIComponent(game)}`;
-export const capsHref = (game: string, pitch?: string) =>
-  `#/caps/${encodeURIComponent(game)}${pitch ? `/${encodeURIComponent(pitch)}` : ""}`;
+/** 動画を見て、結果を入れ、姿勢とコースを見る画面 */
+export const gameHref = hrefOf("game");
+export const atBatsHref = hrefOf("atBats");
+export const capsHref = hrefOf("caps");
+export const setupHref = hrefOf("setup");
+export const summaryHref = hrefOf("summary");
 
 /** match を渡すと、その試合に映像を足す */
 export const registerHref = (match?: string) => `#/register${match ? `/${encodeURIComponent(match)}` : ""}`;
-export const setupHref = (game: string) => `#/setup/${encodeURIComponent(game)}`;
+
+/** 選んだ球を URL に残す。球ごとに履歴は増やさず、「戻る」で前の画面へ帰れるようにする */
+export const replaceHref = (href: string) => window.location.replace(href);
 
 function decode(text: string): string {
   try {
@@ -34,20 +43,20 @@ function decode(text: string): string {
   }
 }
 
+const PAGES = new Map<string, GamePage>([
+  ...(Object.keys(GAME_PAGES) as GamePage[]).map((page): [string, GamePage] => [GAME_PAGES[page], page]),
+  // 前の版の「投球の確認と入力」のブックマーク
+  ["inputs", "game"],
+]);
+
 export function parseRoute(hash: string): Route {
-  const [page, game, pitch] = hash.replace(/^#\/?/, "").split("/");
-  if (page === "trends") return { page: "trends" };
-  if (page === "register") return { page: "register", match: game ? decode(game) : null };
-  if (page === "setup" && game) return { page: "setup", game: decode(game) };
-  if (page === "at-bats" && game) return { page: "atBats", game: decode(game) };
-  if (page === "caps" && game) return { page: "caps", game: decode(game), pitch: pitch ? decode(pitch) : null };
-  if (page === "inputs" && game) return { page: "inputs", game: decode(game), pitch: pitch ? decode(pitch) : null };
-  if (page === "games" && game) {
-    const atBat = /^at-bat-(\d+)$/.exec(pitch ?? "")?.[1];
-    if (atBat) return { page: "game", game: decode(game), pitch: null, atBat: Number(atBat) };
-    return { page: "game", game: decode(game), pitch: pitch ? decode(pitch) : null, atBat: null };
-  }
-  return { page: "games" };
+  const [name = "", game, pitch] = hash.replace(/^#\/?/, "").split("/");
+  if (name === "trends") return { page: "trends" };
+  if (name === "register") return { page: "register", match: game ? decode(game) : null };
+  const page = PAGES.get(name);
+  // at-bat-3 のような前の版の場所は、球を選んでいないのと同じにする
+  const chosen = pitch && !pitch.startsWith("at-bat-") ? decode(pitch) : null;
+  return page && game ? { page, game: decode(game), pitch: chosen } : { page: "games" };
 }
 
 function subscribe(notify: () => void) {

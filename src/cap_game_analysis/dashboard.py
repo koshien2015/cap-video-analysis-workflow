@@ -31,7 +31,7 @@ from .store import build_database
 from .trajectory import Spot, fit
 from .workspace import Workspace, read_json, write_json
 
-VERSION = "dashboard/0.3"
+VERSION = "dashboard/0.4"
 """形を変えたら上げ、app/shared/analysis.ts と app/shared/samples/dashboard.json も合わせて直す"""
 BEFORE_SEC, AFTER_SEC, SKELETON_HZ = 1.0, 0.6, 30
 MIN_SCORE = 0.3
@@ -149,7 +149,7 @@ def build_data(database: Path, games: Path) -> dict:
             if key in shown and pitch.release.frame is not None:
                 releases += 1
                 skeletons[key] = _skeleton(pitch, spots.get(key, []))
-        played.append({"id": g["game_id"], "playedOn": g["played_on"] or "", "venue": g["venue"] or "", "status": {
+        played.append({"id": g["game_id"], "match": g["match_name"], "number": g["video_number"], "playedOn": g["played_on"] or "", "venue": g["venue"] or "", "status": {
             "pitches": len(own), "confirmed": load_inputs(ws).truth is not None, "marks": game_config(ws).marks is not None,
             "released": releases, "results": sum(bool(p["outcome"]) for p in own), "typed": sum(bool(p["type"]) for p in own),
             "course": sum(p["course"] is not None or p["bounced"] for p in own)}})

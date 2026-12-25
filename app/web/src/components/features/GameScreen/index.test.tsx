@@ -4,27 +4,62 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { EMPTY_INPUT, type Change, type PitchInput } from "../../../../../shared/inputs";
+import gamesSample from "../../../../../shared/samples/games.json";
 import sample from "../../../../../shared/samples/pitches.json";
+import dashboardSample from "../../../../../shared/samples/dashboard.json";
+import matchSample from "../../../../../shared/samples/match.json";
 import { frameAt, timeOf } from "../../../lib/clip";
 import { motion } from "../../../test-data";
-import { PitchInputs } from "./index";
-import { parseSpeed } from "./usePitchInputs";
+import { useRoute } from "../../../useRoute";
+import { GameScreen } from "./index";
+import { parseSpeed } from "./useGameScreen";
+
+/** 映像2本の試合。1本目の最後の球から2本目へ、2つ目の打席が続く */
+const [firstRow] = matchSample.rows;
+const pitchesOf = (...ids: [string, number][]) =>
+  ids.map(([video, n]) => ({ video, id: `pitch-000${n}`, count: [0, n - 1] }));
+const twoVideos = {
+  ...matchSample,
+  name: "開幕戦",
+  videos: [...matchSample.videos, { id: "g2", analyzed: true }],
+  rows: [
+    { ...firstRow, seq: 1, batter: null, result: "三振", pitches: pitchesOf(["g1", 2]) },
+    { ...firstRow, seq: 2, batter: null, result: "四球", status: "仮", pitches: pitchesOf(["g1", 3], ["g2", 1]) },
+  ],
+};
 
 type Reply = { status: number; body: unknown };
 let stored: Record<string, PitchInput>;
+let match: unknown;
+let fresh: boolean;
+let asked: string[];
 let sent: { pitch: string; change: Change }[];
 let refuse: ((change: Change) => Reply | null) | null;
 
 beforeEach(() => {
   stored = { "pitch-0001": { ...EMPTY_INPUT, isPitch: false } };
   sent = [];
+  asked = [];
+  match = { ...matchSample, rows: [] };
+  fresh = true;
   refuse = null;
   window.location.hash = "";
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockReturnValue(undefined);
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url.endsWith("/motion")) return Response.json(motion);
-    if (!init) return Response.json({ ...sample, inputs: stored });
+    if (url.endsWith("/match")) {
+      asked.push(url);
+      return Response.json(match);
+    }
+    if (url.endsWith("/api/games"))
+      return Response.json({ ...gamesSample, dashboard: { ...gamesSample.dashboard, exists: true, stale: !fresh } });
+    if (url.endsWith("/api/dashboard/build")) return Response.json({ running: false, error: "計算できません" });
+    if (url.endsWith("dashboard.json")) return Response.json(dashboardSample);
+    if (!init)
+      return Response.json(
+        url.includes("/g2/") ? { ...sample, game: "g2", inputs: {} } : { ...sample, inputs: stored },
+      );
     const change = JSON.parse(String(init.body)) as Change;
     const pitch = String(url).split("/").at(-1) ?? "";
     const reply = refuse?.(change);
@@ -40,24 +75,31 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** 本物のアプリと同じに、選んだ球を URL から受け取る */
+function Page() {
+  const route = useRoute();
+  return "game" in route ? <GameScreen gameId={route.game} pitchId={route.pitch} /> : null;
+}
 const open = async (pitch: string | null = null) => {
-  render(<PitchInputs gameId="g1" pitchId={pitch} />);
+  window.location.hash = `#/games/g1${pitch ? `/${pitch}` : ""}`;
+  render(<Page />);
   await screen.findByRole("region", { name: "入力" });
 };
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const outcome = (name: RegExp) => within(screen.getByRole("group", { name: "結果" })).getByRole("button", { name });
 const pressed = (name: string | RegExp) => button(name).getAttribute("aria-pressed") === "true";
 const saved = () => screen.findByText("保存しました");
 
 test("まだ入力していない最初の球から始め、結果を選ぶと投球として保存する", async () => {
   await open();
   expect(screen.getByText("pitch-0002")).toBeTruthy();
-  await userEvent.click(button(/ボール$/));
+  await userEvent.click(outcome(/ボール/));
   await saved();
   expect(sent).toEqual([
     { pitch: "pitch-0002", change: { before: EMPTY_INPUT, after: { ...EMPTY_INPUT, isPitch: true, outcome: "ball" } } },
   ]);
-  expect([pressed("投球"), pressed(/ボール$/)]).toEqual([true, true]);
-  expect(button("0002 入力済み")).toBeTruthy();
+  expect([pressed("投球"), outcome(/ボール/).getAttribute("aria-pressed") === "true"]).toEqual([true, true]);
+  expect(button("0002 ボール 入力済み")).toBeTruthy();
 });
 
 test("キーで結果を選び、次の球へ進み、投球ではないとする", async () => {
@@ -65,10 +107,10 @@ test("キーで結果を選び、次の球へ進み、投球ではないとす�
   await userEvent.keyboard("4n0");
   await waitFor(() => expect(stored["pitch-0003"]?.isPitch).toBe(false));
   expect(stored["pitch-0002"]?.outcome).toBe("foul");
-  expect(window.location.hash).toBe("#/inputs/g1/pitch-0003");
+  expect(window.location.hash).toBe("#/games/g1/pitch-0003");
   // 投球ではない区間には、結果を付けない
   await userEvent.keyboard("1");
-  expect(button(/空振り/)).toHaveProperty("disabled", true);
+  expect(outcome(/空振り/)).toHaveProperty("disabled", true);
   expect(stored["pitch-0003"]?.outcome).toBe("");
 });
 
@@ -94,7 +136,7 @@ test("文字を打っている間は、数字キーで結果を変えない", as
   await userEvent.type(screen.getByLabelText("メモ"), "1n 低い{Enter}");
   await saved();
   expect(stored["pitch-0002"]).toEqual({ ...EMPTY_INPUT, memo: "1n 低い" });
-  await userEvent.selectOptions(screen.getByLabelText(/^球種/), "フォーク");
+  await userEvent.selectOptions(screen.getByRole("combobox", { name: /^球種/ }), "フォーク");
   await waitFor(() => expect(stored["pitch-0002"]?.pitchType).toBe(5));
 });
 
@@ -119,14 +161,14 @@ test("ほかで先に変わっていたら、読み直してその内容を出�
   refuse = () => ({ status: 409, body: { error: "先に変わっています" } });
   await userEvent.keyboard("2");
   await userEvent.click(await screen.findByRole("button", { name: "直しを捨てて読み直す" }));
-  await waitFor(() => expect(pressed(/ファウル/)).toBe(true));
+  await waitFor(() => expect(outcome(/ファウル/).getAttribute("aria-pressed") === "true").toBe(true));
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("保存の間に続けて直しても、順に全部を保存する", async () => {
   await open("pitch-0002");
-  fireEvent.click(button(/ボール$/));
-  fireEvent.click(button(/ファウル/));
+  fireEvent.click(outcome(/ボール/));
+  fireEvent.click(outcome(/ファウル/));
   fireEvent.click(button(/次の球/));
   fireEvent.keyDown(document, { key: "1" });
   await waitFor(() => expect(stored["pitch-0003"]?.outcome).toBe("called_strike"));
@@ -150,7 +192,8 @@ test("リリースを今のコマに直し、自動に戻せる", async () => {
 test("読み込めなければ理由を出し、読み直せる", async () => {
   const works = globalThis.fetch;
   vi.stubGlobal("fetch", async () => Response.json({ error: "両方が直されています" }, { status: 500 }));
-  render(<PitchInputs gameId="g1" pitchId={null} />);
+  window.location.hash = "#/games/g1";
+  render(<Page />);
   const alert = await screen.findByRole("alert");
   expect(alert.textContent).toContain("両方が直されています");
   vi.stubGlobal("fetch", works);
@@ -178,4 +221,81 @@ test("球速の読み取り", () => {
     undefined,
     undefined,
   ]);
+});
+
+test("全部の映像の打席を並べ、映像をまたぐ打席を続けて見て、選んだ球を URL に残す", async () => {
+  match = twoVideos;
+  await open("pitch-0003");
+  const list = within(screen.getByRole("navigation", { name: "打席と球" }));
+  expect(list.getByRole("region", { name: "映像2" })).toBeTruthy();
+  expect(list.getByRole("button", { name: /2人目 四球（続き）/ })).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 2, name: /2人目.*1球目/ })).toBeTruthy();
+  await userEvent.keyboard("n");
+  expect(window.location.hash).toBe("#/games/g2/pitch-0001");
+  expect(await screen.findByRole("heading", { level: 2, name: /2人目.*2球目/ })).toBeTruthy();
+  expect(screen.getByLabelText("pitch-0001 の映像").getAttribute("src")).toContain("/g2/");
+  expect(asked).toHaveLength(1);
+  await userEvent.click(list.getByRole("button", { name: /1人目 三振/ }));
+  expect(window.location.hash).toBe("#/games/g1/pitch-0002");
+});
+
+test("投球ではないとしたのを取り消した後、前と同じ結果を選び直せる", async () => {
+  stored = { ...stored, "pitch-0002": { ...EMPTY_INPUT, isPitch: true, outcome: "ball" } };
+  await open("pitch-0002");
+  await userEvent.keyboard("00");
+  expect(outcome(/ボール/).getAttribute("aria-pressed")).toBe("false");
+  await userEvent.keyboard("2");
+  await waitFor(() => expect(sent.at(-1)?.change.after).toMatchObject({ isPitch: true, outcome: "ball" }));
+});
+
+test("保存したら打席を数え直す", async () => {
+  await open("pitch-0002");
+  expect(screen.getByText("未確認 2区間")).toBeTruthy();
+  match = twoVideos;
+  await userEvent.keyboard("3");
+  expect(await screen.findByRole("button", { name: /1人目 三振/ })).toBeTruthy();
+});
+
+test("投球ではない区間は隠し、頼めば出す", async () => {
+  await open("pitch-0002");
+  expect(screen.queryByRole("button", { name: /^0001/ })).toBeNull();
+  await userEvent.click(screen.getByRole("checkbox", { name: /投球ではない区間と練習も出す（1）/ }));
+  expect(button("0001 投球ではない")).toBeTruthy();
+});
+
+test("映像、コース、姿勢を1つの画面に出し、姿勢は映像の時刻に合わせる", async () => {
+  match = { ...matchSample, rows: [{ ...firstRow, pitches: pitchesOf(["g1", 2], ["g1", 3]) }] };
+  await open("pitch-0002");
+  const pose = await screen.findByRole("img", { name: /投手の骨格/ });
+  expect(
+    within(screen.getByRole("region", { name: "コース" })).getByRole("group", { name: /コースと軌道/ }),
+  ).toBeTruthy();
+  const video = screen.getByLabelText<HTMLVideoElement>("pitch-0002 の映像");
+  const before = pose.innerHTML;
+  fireEvent.change(screen.getByLabelText("再生の位置"), { target: { value: "0.34" } });
+  expect(video.currentTime).toBeCloseTo(0.34);
+  fireEvent(video, new Event("seeked"));
+  expect(pose.innerHTML).not.toBe(before);
+  // 映像が無くても、つまみで姿勢を動かせる
+  fireEvent.error(video);
+  expect(screen.getByText("この球の映像がありません。")).toBeTruthy();
+  const still = pose.innerHTML;
+  fireEvent.change(screen.getByLabelText("再生の位置"), { target: { value: "1.2" } });
+  expect(pose.innerHTML).not.toBe(still);
+});
+
+test("コースと姿勢を新しくできなくても、入力は続けられる", async () => {
+  fresh = false;
+  await open("pitch-0002");
+  expect((await screen.findByRole("alert")).textContent).toContain("計算できません");
+  expect(button("もう一度計算する")).toBeTruthy();
+  await userEvent.keyboard("2");
+  await saved();
+  expect(stored["pitch-0002"]?.outcome).toBe("ball");
+});
+
+test("片方の映像が解析前でも、読めなくても、もう片方を使える", async () => {
+  match = { ...twoVideos, videos: [...matchSample.videos, { id: "g3", analyzed: false }], rows: [] };
+  await open("pitch-0002");
+  expect(screen.getByRole("link", { name: "範囲を決めて解析する" }).getAttribute("href")).toBe("#/setup/g3");
 });

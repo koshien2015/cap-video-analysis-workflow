@@ -74,6 +74,8 @@ def test_打席の画面に要るものを見本と同じ形で出す(tmp_path, 
     _, sheet = _linked(tmp_path, ask, [*OUTCOMES[:4], "ball", OUTCOMES[5]])
     _, out = _fix(ask, sheet, (6, 1))
     assert out == _sample("at-bats.json", out)
+    _, whole = ask("match")
+    assert whole == _sample("match.json", whole)
     assert [a["batter"] for a in out["links"][0]["atBats"]] == ["選手1", "選手2", "選手3", "選手1"]
 
 

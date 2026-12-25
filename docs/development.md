@@ -65,7 +65,9 @@ pitcher-report --workspace analysis-workspace     # 全試合のSQLiteと投手�
 - 分析の JSON（`dashboard.json`）も同じ。`dashboard.py` の `VERSION`、`app/shared/analysis.ts`、`app/shared/samples/dashboard.json` を一緒に直す。見本は `UPDATE_SAMPLES=1` を付けて `tests/test_dashboard.py` を実行すると作り直せる。
 - 動画の登録と設定の読み書きは `game_setup.py` が受け持ち、`cap-engine` の `videos`、`register`（`--add` で、ある試合に映像を足す）、`relocate`、`settings`、`save-settings`、`frame` から呼ぶ。設定の検査は `config.py` と `camera.py` だけで行い、TypeScript では形だけを見る。
 - 1試合は N 本の映像、1本の映像は N 打席、1打席は N 球。`games/` の下の1フォルダと、コードと表の `game`・`game_id` は**映像1本**を指す。試合は `matches`（名前、日付、会場）と `match_videos`（どの映像が何本目か）にあり、`matches.py` が読み書きする。前からある解析結果と入力をそのまま使うため、`game` の名前は残した。表に無い映像は、それだけで1試合とみなす。
-- 打席は今は映像ごとに区切る。映像をまたぐ打席は、まだつながらない。
+- 打席は `at_bat_rows.py` の `at_bats_of` が、試合の全部の映像を通して区切る。結び付けの無い映像は、前の映像の続きとみなし、カウントとスコアブックの打順を引き継ぐ。結果も結び付けも無い映像は飛ばす。長い空きは、映像ごとの間隔で比べる。1本の映像の分だけが要る所は `own_rows` を使う。
+- 試合の画面（`GameScreen`）は、`cap-engine match`（試合と打席）と、映像ごとの `pitches`（区間と入力）から組み立て、`dashboard.json` は待たない。コースと姿勢だけ、`dashboard.json` があれば足す。一覧の並べ方は `list.ts`。結果を保存したら `match` を読み直す。
+- 選んだ球は URL（`#/games/映像/pitch-0012`）に持つ。球を移るときは履歴を増やさずに置き換え、「戻る」で前の画面へ帰れるようにする。
 - 動画の場所は `inputs.sqlite` の `videos` に置く。登録していない（コマンドで解析した）映像は、`reports/summary.json` の場所を使う。
 - 解析は `cap-engine analyze` が、登録した動画と設定を確かめてから `analyze-game` を呼ぶ。`--progress` を付けると、進み具合を1行に1つの JSON で標準出力に書く。推論の部品も標準出力に書くことがあるので、JSON でない行は記録として扱う。
 - 打席の直しは `at_bat_review.py` が受け持つ。割り当てを計算し直して、守れない直しを断る必要があるので、API から直接は書かない。決めた区切りは `at_bats.py` の探索に条件として渡す。

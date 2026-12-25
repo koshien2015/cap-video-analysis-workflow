@@ -7,14 +7,14 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .at_bat_rows import at_bats_of
+from .at_bat_rows import AtBatRow, at_bats_of, own_rows
 from .at_bats import RESULTS
 from .config import ConfigError
 from .evaluate import TruthError, read_events
-from .game_setup import game_of
-from .inputs import load_inputs, load_links, remove_links, save_at_bat_fixes, true_pitch_ids
+from .game_setup import game_of, is_analyzed
+from .inputs import forget_batters, load_inputs, load_links, remove_links, save_at_bat_fixes, true_pitch_ids
 from .labels import OUTCOME_LABELS, PITCH_TYPES
-from .matches import scorebook_of
+from .matches import match_of, scorebook_of
 from .scorebook import HALVES, at_bats, connect
 from .workspace import Workspace
 
@@ -35,15 +35,29 @@ def _pitches(ws: Workspace) -> list[dict]:
     return found
 
 
+def _row(r: AtBatRow) -> dict:
+    return {"seq": r.seq, "inning": r.inning, "half": r.half, "batter": r.batter, "side": r.side, "result": r.result, "status": r.status, "note": r.note}
+
+
+def match_sheet(workspace: Path, game: str) -> dict:
+    """この映像が入る試合と、全部の映像を通した打席。"""
+    ws = game_of(workspace, game)
+    match = match_of(ws)
+    analyzed = [is_analyzed(Workspace(ws.root.parent / v)) for v in match.videos]
+    rows = at_bats_of(Workspace(ws.root.parent / match.videos[analyzed.index(True)])) if any(analyzed) else []
+    return {"name": match.name, "playedOn": match.played_on, "venue": match.venue,
+            "videos": [{"id": v, "analyzed": done} for v, done in zip(match.videos, analyzed)],
+            "rows": [{**_row(r), "pitches": [{"video": p.video, "id": p.pitch_id, "count": p.count} for p in r.pitches]} for r in rows]}
+
+
 def sheet(workspace: Path, game: str) -> dict:
     ws = game_of(workspace, game)
     links = [{"fromPitch": link.from_pitch, "half": link.half, "inning": link.inning, "scorebookId": link.scorebook_id,
               "playedOn": link.book.get("date") or "", "top": link.book["teams"].get("top") or "", "bottom": link.book["teams"].get("bottom") or "",
               "atBats": [{"order": a.order, "inning": a.inning, "batter": a.batter, "result": RESULTS.get(a.result or 0, "")}
                          for a in at_bats(link.book, link.half, link.inning)]} for link in load_links(ws)]
-    rows = [{"seq": r.seq, "inning": r.inning, "half": r.half, "batter": r.batter, "side": r.side, "result": r.result, "status": r.status,
-             "note": r.note, "order": r.order, "pinned": r.pinned,
-             "pitches": [{"id": p.pitch_id, "count": p.count} for p in r.pitches]} for r in at_bats_of(ws)]
+    rows = [{**_row(r), "order": r.order, "pinned": r.pinned, "pitches": [{"id": p.pitch_id, "count": p.count} for p in r.pitches]}
+            for r in own_rows(ws, at_bats_of(ws))]
     return {"game": game, "revision": _revision(ws), "links": links, "scorebook": scorebook_of(ws), "rows": rows, "pitches": _pitches(ws),
             "fixes": [{"pitch": pid, "order": order} for pid, order in sorted(load_inputs(ws).at_bats.items())]}
 
@@ -65,15 +79,28 @@ def save_fixes(workspace: Path, game: str, revision: str, text: str) -> None:
     save_at_bat_fixes(ws, fixes)
 
 
+def _forget_later(ws: Workspace) -> None:
+    """結び付けの無い後の映像は、前の映像の続きとして読むので、選んだ打者の番号も意味が変わる。"""
+    videos = match_of(ws).videos
+    for name in videos[videos.index(ws.root.name) + 1:]:
+        later = Workspace(ws.root.parent / name)
+        links = load_links(later)
+        forget_batters(later, links[0].from_pitch if links else None)
+        if links:
+            break
+
+
 def link(workspace: Path, game: str, revision: str, scorebook: str, half: str, inning: int, from_pitch: str) -> None:
     ws = game_of(workspace, game)
     _expect(ws, revision)
     if half not in HALVES or inning < 1:
         raise TruthError("表か裏と、1以上の回を選んでください")
     connect(ws, scorebook, half, inning, from_pitch)
+    _forget_later(ws)
 
 
 def unlink(workspace: Path, game: str, revision: str, from_pitch: str) -> None:
     ws = game_of(workspace, game)
     _expect(ws, revision)
     remove_links(ws, from_pitch)
+    _forget_later(ws)

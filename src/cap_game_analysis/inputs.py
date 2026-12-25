@@ -283,6 +283,12 @@ def _forget_batters(db: sqlite3.Connection, game: str, from_pitch: str) -> None:
     db.execute("UPDATE at_bat_fixes SET book_order = NULL WHERE game_id = ? AND pitch_id >= ?", (game, from_pitch))
 
 
+def forget_batters(ws: Workspace, until: str | None) -> None:
+    """until の球の手前までの、打者の指定を外す。None なら全部。"""
+    with open_inputs(inputs_path(ws)) as db:
+        db.execute("UPDATE at_bat_fixes SET book_order = NULL WHERE game_id = ? AND (? IS NULL OR pitch_id < ?)", (ws.root.name, until, until))
+
+
 def save_link(ws: Workspace, scorebook_id: str, link: Link) -> None:
     with open_inputs(inputs_path(ws)) as db:
         db.execute("INSERT INTO scorebook_games VALUES (?,?,?) ON CONFLICT (scorebook_id) DO UPDATE SET payload = excluded.payload, "

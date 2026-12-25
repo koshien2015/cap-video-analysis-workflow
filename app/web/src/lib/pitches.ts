@@ -58,6 +58,7 @@ export function pitcherLabel(pitcher: Pitcher, all: Pitcher[]): string {
   return `${pitcher.name}・${pitcher.id.endsWith(suffix) ? pitcher.id.slice(0, -suffix.length) : pitcher.id}`;
 }
 
+export const HALVES = { top: "表", bottom: "裏" };
 export const batterLabel = (atBat: AtBat) => atBat.batter ?? `${atBat.seq}人目`;
 
 /** 図に出せない球の数。黙って減らさずに知らせる。 */

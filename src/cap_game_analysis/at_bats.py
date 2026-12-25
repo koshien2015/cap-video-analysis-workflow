@@ -243,14 +243,19 @@ def _only(values: set):
     return next(iter(values)) if len(values) == 1 else None
 
 
-def doubt_gaps(at_bats: Sequence[AtBat], starts: Sequence[float]) -> list[AtBat]:
-    """長い空きがある打席を要確認にし、空きの後のカウントを空にする。starts は投球ごとの時刻（秒）。"""
+def long_gaps(starts: Sequence[float]) -> set[int]:
+    """前の球から長く空いた球の番号。starts は1本の映像の、投球ごとの時刻（秒）。"""
     if len(starts) < 3:
-        return list(at_bats)
-    limit = LONG_GAP * median(b - a for a, b in zip(starts, starts[1:]))
+        return set()
+    gaps = [b - a for a, b in zip(starts, starts[1:])]
+    return {i for i, gap in enumerate(gaps, 1) if gap > LONG_GAP * median(gaps)}
+
+
+def doubt_gaps(at_bats: Sequence[AtBat], after: Collection[int]) -> list[AtBat]:
+    """長い空きがある打席を要確認にし、空きの後のカウントを空にする。after は、長く空いた後の球。"""
     result = []
     for a in at_bats:
-        cut = next((n for n in range(1, len(a.pitches)) if starts[a.pitches[n]] - starts[a.pitches[n - 1]] > limit), None)
+        cut = next((n for n in range(1, len(a.pitches)) if a.pitches[n] in after), None)
         if cut is not None:
             blank = (None,) * (len(a.pitches) - cut)
             a = replace(a, counts=a.counts[:cut] + blank, numbers=a.numbers[:cut] + blank, status=CHECK if a.status == MATCHED else a.status)

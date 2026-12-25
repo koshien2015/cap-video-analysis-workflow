@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import type { AtBatSheet } from "../../../../../shared/at-bats";
-import { inputHref } from "../../../useRoute";
+import { gameHref } from "../../../useRoute";
 import { Film } from "../../ui/Film";
 import ui from "../../ui/ui.module.css";
 import styles from "./index.module.css";
@@ -53,7 +53,7 @@ export function PitchPanel({ gameId, sheet, pitch, model }: Props) {
             </button>
           )}
         </div>
-        <a href={inputHref(gameId, pitch)}>この球の結果を直す</a>
+        <a href={gameHref(gameId, pitch)}>この球の結果を直す</a>
       </div>
     </section>
   );

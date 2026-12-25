@@ -34,7 +34,7 @@ afterEach(() => {
 });
 
 const open = async () => {
-  render(<AtBats gameId="g1" />);
+  render(<AtBats gameId="g1" pitchId={null} />);
   await screen.findByRole("heading", { name: "スコアブック" });
 };
 const press = (name: string | RegExp) => userEvent.click(screen.getByRole("button", { name }));

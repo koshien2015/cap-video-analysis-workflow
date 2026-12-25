@@ -1,5 +1,5 @@
 import { jobText } from "../../../lib/useJobs";
-import { gameHref, inputHref } from "../../../useRoute";
+import { gameHref } from "../../../useRoute";
 import ui from "../../ui/ui.module.css";
 import styles from "./index.module.css";
 import type { AnalysisModel } from "./useAnalysis";
@@ -50,7 +50,7 @@ export function Analysis({ gameId, model, analysis }: Props) {
       )}
       {!active && analyzed && (
         <p>
-          解析は済んでいます。<a href={inputHref(gameId)}>投球の確認と入力</a>、<a href={gameHref(gameId)}>分析</a>
+          解析は済んでいます。<a href={gameHref(gameId)}>試合の画面</a>
         </p>
       )}
       {!active && !job && remaining.length > 0 && (

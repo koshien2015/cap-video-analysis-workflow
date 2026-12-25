@@ -2,7 +2,7 @@ import time
 
 import pytest
 
-from cap_game_analysis.at_bats import CHECK, FIXED, MATCHED, TENTATIVE, BookAtBat, BookPitch, doubt_gaps, match, split
+from cap_game_analysis.at_bats import CHECK, FIXED, MATCHED, TENTATIVE, BookAtBat, BookPitch, doubt_gaps, long_gaps, match, split
 
 # 実際の試合の並び（2イニング、投球の抜けなし）。名前は架空
 SEEN = ["BSSS", "BBSH", "BSBSH", "BBSSBS", "SSBBBB", "SBFH", "H", "SBO"]
@@ -50,14 +50,14 @@ def test_偶然つじつまが合う抜けは投球の間隔で気づく():
     seen, starts = "BSS" + "BBSH", [0, 16, 32, 80, 96, 112, 128]
     found = match(seen, _book([1, 5]))
     assert found[0].status == MATCHED and len(found[0].pitches) == 6
-    found = doubt_gaps(found, starts)
+    found = doubt_gaps(found, long_gaps(starts))
     assert found[0].status == CHECK
     assert found[0].counts == ((0, 0), (1, 0), (1, 1), None, None, None)
     assert found[1].status == MATCHED
 
 
 def test_打席の間の長い空きは疑わない():
-    found = doubt_gaps(match("SSS" + "SSS", _book([1, 1])), [0, 16, 32, 200, 216, 232])
+    found = doubt_gaps(match("SSS" + "SSS", _book([1, 1])), long_gaps([0, 16, 32, 200, 216, 232]))
     assert [a.status for a in found] == [MATCHED, MATCHED]
 
 
@@ -140,7 +140,7 @@ def test_かなわない決め方は割り当てを返さない():
 
 
 def test_決めた打席は間隔が長くても疑わない():
-    found = doubt_gaps(match("BSS" + "BBSH", _book([1, 5]), {0: 0, 3: 1}), [0, 90, 100, 110, 120, 130, 140])
+    found = doubt_gaps(match("BSS" + "BBSH", _book([1, 5]), {0: 0, 3: 1}), long_gaps([0, 90, 100, 110, 120, 130, 140]))
     assert [a.status for a in found] == [FIXED, FIXED]
 
 

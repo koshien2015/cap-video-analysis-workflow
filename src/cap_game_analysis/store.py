@@ -8,9 +8,11 @@ from __future__ import annotations
 import os
 import sqlite3
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
-from .at_bat_rows import at_bats_of, labelled
+from .at_bat_rows import AtBatRow, Place, at_bats_of, labelled
 from .config import GameConfig
 from .course import COURSE_VERSION, SWEEP_FRACTION
 from .course_rows import NO_BATTER, PRACTICE, Setup, load_setup, measure_row
@@ -90,6 +92,36 @@ def _add_course(db: sqlite3.Connection, key: str, setup: Setup, pitch: Pitch) ->
                        (key, f"delivery_{name}", None, value, max(moved, default=None), COURSE_VERSION))
 
 
+@contextmanager
+def _named(ws: Workspace) -> Iterator[None]:
+    """どの映像の誤りか分かるようにする。"""
+    try:
+        yield
+    except TruthError as exc:
+        raise TruthError(f"{ws.root.name}: {exc}") from exc
+
+
+def _add_at_bats(db: sqlite3.Connection, spaces: list[Workspace]) -> dict[tuple[str, str], tuple[str, AtBatRow, Place]]:
+    """打席は試合を通して1回だけ入れる。(映像, 投球) → その打席の番号と中身。"""
+    games, places, done = {ws.root.name for ws in spaces}, {}, set()
+    for ws in spaces:
+        videos = match_of(ws).videos
+        if videos[0] in done:
+            continue
+        done.add(videos[0])
+        owner = ws.root.name
+        with _named(ws):
+            rows = at_bats_of(ws)
+        for a in rows:
+            # 球が映像に無い打席は、直前の打席の映像に付ける
+            owner = next((p.video for p in a.pitches if p.video in games), owner)
+            key = f"{videos[0]}/{a.seq}"
+            db.execute("INSERT INTO at_bats VALUES (?,?,?,?,?,?,?,?,?,?)",
+                       (key, owner, a.seq, a.inning, a.half, a.batter, a.side, a.result, a.status, a.note))
+            places |= {(p.video, p.pitch_id): (key, a, p) for p in a.pitches}
+    return places
+
+
 def _add_game(db: sqlite3.Connection, ws: Workspace) -> None:
     game, config, data = ws.root.name, game_config(ws), read_events(ws)
     people = {s.name: s.person or f"{game}_{s.name}" for s in config.pitchers}
@@ -98,14 +130,15 @@ def _add_game(db: sqlite3.Connection, ws: Workspace) -> None:
         game, data.get("video_id"), match.name, match.videos.index(game) + 1, match.played_on or None, match.venue or None,
         config.camera_view, data["fps"]))
     _teams(config, game, db)
+
+
+def _add_pitches(db: sqlite3.Connection, ws: Workspace, places: dict[tuple[str, str], tuple[str, AtBatRow, Place]]) -> None:
+    game, config, data = ws.root.name, game_config(ws), read_events(ws)
+    people = {s.name: s.person or f"{game}_{s.name}" for s in config.pitchers}
     setup = load_setup(ws) if config.marks else None
     order: dict[str, int] = {}
-    at_bats = at_bats_of(ws)
-    db.executemany("INSERT INTO at_bats VALUES (?,?,?,?,?,?,?,?,?,?)", (
-        (f"{game}/{a.seq}", game, a.seq, a.inning, a.half, a.batter, a.side, a.result, a.status, a.note) for a in at_bats))
-    places = {p.pitch_id: (a, p) for a in at_bats for p in a.pitches}
     for original in iter_pitches(ws):
-        at_bat, place = places.get(original.pitch_id, (None, None))
+        at_bat, _, place = places.get((game, original.pitch_id), (None, None, None))
         pitch, source = labelled(original, place)
         pid, name = pitch.pitch_id, pitch.pitcher
         pitcher = people.get(name, f"{game}_{name}")
@@ -118,7 +151,7 @@ def _add_game(db: sqlite3.Connection, ws: Workspace) -> None:
             key, game, pitcher, pid, order[pitcher], pitch.pitch_type or None, pitch.outcome or None, pitch.group,
             None if release is None else release / data["fps"], hand,
             "・".join(v for v in (features.form.reason, pitch.memo) if v) or None,
-            source, at_bat and f"{game}/{at_bat.seq}", place and place.number, *(place.count if place and place.count else (None, None)), pitch.speed_kmh))
+            source, at_bat, place and place.number, *(place.count if place and place.count else (None, None)), pitch.speed_kmh))
         db.executemany("INSERT INTO metrics VALUES (?,?,?,?,?,?)", (
             (key, m.name, m.at_sec, m.value, m.release_error, m.version) for m in features.metrics
         ))
@@ -154,10 +187,12 @@ def build_database(games: Path, path: Path) -> tuple[list[str], list[str]]:
             db.execute("PRAGMA foreign_keys = ON")
             db.executescript(SCHEMA)
             for ws in spaces:
-                try:
+                with _named(ws):
                     _add_game(db, ws)
-                except TruthError as exc:
-                    raise TruthError(f"{ws.root.name}: {exc}") from exc
+            places = _add_at_bats(db, spaces)
+            for ws in spaces:
+                with _named(ws):
+                    _add_pitches(db, ws, places)
             db.execute("DELETE FROM pitchers WHERE pitcher_id NOT IN (SELECT pitcher_id FROM pitches)")
             db.commit()
         finally:

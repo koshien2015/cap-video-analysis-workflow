@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import type { AtBatRow, AtBatSheet, Fix, LinkRequest, ScorebookLink } from "../../../../../shared/at-bats";
 import { fetchAtBats, linkScorebook, messageOf, saveAtBatFixes, unlinkScorebook } from "../../../lib/api";
+import { atBatsHref, replaceHref } from "../../../useRoute";
 
 export const CHECK = "要確認";
 
@@ -48,14 +49,14 @@ export function looseOf(sheet: AtBatSheet): { before: string[]; after: Map<numbe
   return { before, after };
 }
 
-export function useAtBats(gameId: string) {
+export function useAtBats(gameId: string, pitchId: string | null) {
   const [attempt, setAttempt] = useState(0);
   const [sheet, setSheet] = useState<AtBatSheet | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState(pitchId);
   /** 1つ前の直し。元に戻すときに使う */
   const [past, setPast] = useState<Fix[][]>([]);
 
@@ -66,7 +67,7 @@ export function useAtBats(gameId: string) {
         if (left) return;
         setSheet(found);
         setPast([]);
-        setPicked(null);
+        setPicked((old) => (found.pitches.some((p) => p.id === old) ? old : null));
         setError(null);
         setFailure(null);
       },
@@ -117,7 +118,10 @@ export function useAtBats(gameId: string) {
     saved,
     picked,
     toCheck: sheet?.rows.filter((r) => r.status === CHECK).length ?? 0,
-    pick: (pitch: string) => setPicked((old) => (old === pitch ? null : pitch)),
+    pick: (pitch: string) => {
+      setPicked((old) => (old === pitch ? null : pitch));
+      replaceHref(atBatsHref(gameId, pitch));
+    },
     reload: () => setAttempt((n) => n + 1),
     begin: (pitch: string, order: number | null) => sheet && void change(withFix(sheet.fixes, { pitch, order })),
     release: (pitch: string) => sheet && void change(sheet.fixes.filter((f) => f.pitch !== pitch)),

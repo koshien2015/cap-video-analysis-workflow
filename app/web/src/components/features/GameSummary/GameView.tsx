@@ -1,4 +1,4 @@
-import { atBatHref, gameHref } from "../../../useRoute";
+import { gameHref } from "../../../useRoute";
 import { groupByType, styleOf } from "../../../lib/pitches";
 import { Stats } from "../../../lib/stats";
 import { Mark } from "../../ui/Mark";
@@ -10,7 +10,7 @@ import ui from "../../ui/ui.module.css";
 import { usePlayer } from "../../ui/usePlayer";
 import { ZoneOverview } from "../../ui/ZoneOverview";
 import styles from "./index.module.css";
-import type { GameModel } from "./useGameAnalysis";
+import type { GameModel } from "./useGameSummary";
 
 const FROM = -1;
 const TO = 0.6;
@@ -20,7 +20,7 @@ function Poses({ model }: { model: GameModel }) {
   return (
     <section className={ui.card}>
       <h2>
-        球種ごとの姿勢 <span className={ui.sub}>リリースでそろえた中央値</span>
+        球種ごとの姿勢 <span className={ui.sub}>{model.posed && `${model.posed}を`}リリースでそろえた中央値</span>
       </h2>
       {model.poses.length > 0 ? (
         <>
@@ -42,12 +42,12 @@ function Poses({ model }: { model: GameModel }) {
   );
 }
 
-function AtBats({ model, gameId }: { model: GameModel; gameId: string }) {
+function AtBats({ model }: { model: GameModel }) {
   if (!model.atBats.length) return null;
   return (
     <section className={ui.card}>
       <h2>
-        打席 <span className={ui.sub}>打者を押すと打席を、球を押すとその球を詳しく見る</span>
+        打席 <span className={ui.sub}>押すと、その球の映像と姿勢を見る</span>
       </h2>
       <div className={ui.scroll}>
         <table className={ui.table}>
@@ -62,7 +62,7 @@ function AtBats({ model, gameId }: { model: GameModel; gameId: string }) {
             {model.atBats.map((a) => (
               <tr key={a.key}>
                 <td>
-                  <a href={atBatHref(gameId, a.seq)}>{a.title}</a>
+                  <a href={gameHref(a.pitches[0]?.game ?? "", a.pitches[0]?.id)}>{a.title}</a>
                   <br />
                   <span className={ui.sub}>{a.about}</span>
                 </td>
@@ -75,7 +75,7 @@ function AtBats({ model, gameId }: { model: GameModel; gameId: string }) {
                     {a.pitches.map((p) => (
                       <a
                         key={p.key}
-                        href={gameHref(gameId, p.id)}
+                        href={gameHref(p.game, p.id)}
                         title={`${Stats.typeOf(p)}｜${p.outcome || "結果未入力"}`}
                         aria-label={`${p.count ? `${p.count[0]}-${p.count[1]} から` : "カウント不明"} ${Stats.typeOf(p)} ${p.outcome || "結果未入力"}`}
                       >
@@ -133,10 +133,18 @@ function Counts({ model }: { model: GameModel }) {
 
 export function GameView({ model }: { model: GameModel }) {
   const { filter, setFilter } = model;
-  const gameId = model.all[0]?.game ?? "";
   return (
     <>
       <form className={ui.filters} aria-label="絞り込み" onSubmit={(e) => e.preventDefault()}>
+        {model.videoOptions.length > 0 && (
+          <Select
+            label="映像"
+            value={filter.video}
+            options={model.videoOptions}
+            all="全部"
+            onChange={(video) => setFilter({ video })}
+          />
+        )}
         <Select
           label="投手"
           value={filter.pitcher}
@@ -167,14 +175,14 @@ export function GameView({ model }: { model: GameModel }) {
               pitches={model.pitches}
               types={model.types}
               onPick={(p) => {
-                window.location.hash = gameHref(gameId, p.id);
+                window.location.hash = gameHref(p.game, p.id);
               }}
             />
           </div>
           <div className={ui.stack}>
             <Poses model={model} />
             <TypeRates pitches={model.pitches} types={model.types} />
-            <AtBats model={model} gameId={gameId} />
+            <AtBats model={model} />
             <Counts model={model} />
           </div>
         </div>
