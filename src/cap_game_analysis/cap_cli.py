@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from .backends import BackendError
-from .cap_dataset import region_origin
+from .cap_dataset import region_of
 from .cap_detector import DETECTOR_VERSION, Detector, YoloxCapDetector, locate
 from .captrack import AFTER, BEFORE, CAPTRACK_VERSION, CapPoint, CapTrack, composite, foreground, track_cap
 from .config import ConfigError, RuntimeConfig, parse_config
@@ -149,11 +149,11 @@ def run(ws: Workspace, video: Path, log, detector: Detector | None = None) -> Pa
         raise ConfigError("roles.pitcher_roi と roles.batter_roi が要ります")
     info = probe(video)
     # 位置の指定が無ければ、動画を読む前に止める
-    origin = region_origin(marks_of(ws), (info.width, info.height)) if detector else None
+    region = region_of(marks_of(ws), (info.width, info.height)) if detector else None
     found: dict[str, dict[int, tuple[float, float]]] = {}
 
     def process(window: dict, frames: dict[int, np.ndarray]) -> None:
-        plate = None if detector is None or origin is None else locate(frames, origin, info.fps, detector)
+        plate = None if detector is None or region is None else locate(frames, region, info.fps, detector)
         if plate:
             found[window["pid"]] = {window["release"] + k: at for k, at in plate.items()}
         _process(ws, window, frames, direction, plate)

@@ -3,8 +3,9 @@ import csv
 import numpy as np
 import pytest
 
-from cap_game_analysis.cap_dataset import (BEFORE_RELEASE, REGION, box_size, main, negative_frames, region_origin, score_detections)
+from cap_game_analysis.cap_dataset import (BEFORE_RELEASE, INPUT, PLATE, box_size, main, negative_frames, region_of, score_detections)
 from cap_game_analysis.config import MarksConfig
+from cap_game_analysis.course_rows import marks_of
 from cap_game_analysis.video import iter_picked, probe
 from cap_game_analysis.workspace import read_json
 from conftest import stamped
@@ -23,9 +24,16 @@ def test_指定したコマだけを元の番号のまま読む(video_factory):
 
 
 def test_切り出す範囲はベースを中心に上へ広く取る():
-    x, y = region_origin(MARKS, (1920, 1080))
-    assert x + REGION / 2 == pytest.approx(1056, abs=1)
-    assert 540 - y == pytest.approx(REGION * 0.75, abs=1)
+    x, y, side = region_of(MARKS, (1920, 1080))
+    assert x + side / 2 == pytest.approx(1056, abs=1)
+    assert 540 - y == pytest.approx(side * 0.75, abs=1)
+
+
+@pytest.mark.parametrize("width, size", [(49, (1920, 1080)), (84, (1920, 1080)), (98, (3840, 2160))])
+def test_遠くから撮った映像ほど狭く切り出しベースの幅を入力でそろえる(width, size):
+    marks = MarksConfig(MARKS.rubber, ((0.5, 0.5), (0.5 + width / size[0], 0.5)))
+    side = region_of(marks, size)[2]
+    assert width * INPUT / side == pytest.approx(PLATE, rel=0.005)
 
 
 def _moving(size, offset=(0, 0)):
@@ -79,6 +87,8 @@ def test_動画と座標から学習用の切り出しを作る(ws):  # noqa: F8
     assert data["frames"][index] == RELEASE + 14
     x, y = data["centers"][index] + data["origin"]
     assert (x, y) == (pytest.approx(144), pytest.approx(100))
+    info = probe(video)
+    assert tuple(data["region"]) == region_of(marks_of(w), (info.width, info.height))
     meta = read_json(next(out.glob("*.json")))
     assert meta["video_id"] and meta["caps"] == 1
 
