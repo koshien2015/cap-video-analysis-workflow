@@ -1,0 +1,5 @@
+web/dist
+coverage
+node_modules
+shared/samples
+yarn.lock

@@ -1,0 +1,68 @@
+.page {
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 16px;
+}
+.page h1 {
+  font-size: 22px;
+  margin: 0 0 12px;
+}
+.scroll {
+  overflow-x: auto;
+  background: var(--card);
+  border-radius: 10px;
+}
+.page table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.page th,
+.page td {
+  padding: 10px 14px;
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+.page tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.page thead th {
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 500;
+}
+.about {
+  display: block;
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 400;
+}
+.rest {
+  font-weight: 600;
+}
+.page .next {
+  white-space: normal;
+  min-width: 14em;
+}
+.error {
+  color: var(--alert);
+  overflow-wrap: anywhere;
+}
+.note {
+  color: var(--sub);
+  font-size: 13px;
+}
+.alert {
+  background: var(--card);
+  border: 1px solid var(--alert);
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+}
+.alert p {
+  margin: 0 0 8px;
+  white-space: pre-wrap;
+}

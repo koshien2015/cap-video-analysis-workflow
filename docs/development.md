@@ -56,6 +56,22 @@ pitcher-report --workspace analysis-workspace     # 全試合のSQLiteと投手�
 - **役割の割り当て**: 範囲と枠の大きさで決めるので、打者の範囲に審判や捕手が重なると取り違えることがある。
 - **重み**: 既定の重み（`body7`、`humanart`）の学習データの利用条件は、まだ確認していない。外部提供の前に確認する。
 
+## アプリ（app/）
+
+画面は React、API は Express で、どちらも TypeScript。Python は解析エンジンとして、コマンドと JSON だけでつながる。決まりは[設計書](superpowers/specs/2026-12-25-web-app-design.md)。
+
+- 投球の数え方や集計を TypeScript に書かない。要る数は `engine.py` が出す JSON に足す。
+- JSON の形を変えるときは、`engine.py` の `VERSION`、`app/shared/contract.ts`、`app/shared/samples/games.json` を一緒に直す。同じ見本を Python と TypeScript の両方のテストが読むので、片方だけ直すとテストが失敗する。
+- 分析画面が古いかは、`dashboard.py` の `_source` が、設定、解析の結果、入力、プログラムから決める。
+
+```bash
+yarn --cwd app dev:api      # API。変更すると再起動する
+yarn --cwd app dev          # 画面。別の窓で動かし、表示された URL を開く
+yarn --cwd app type-check && yarn --cwd app lint && yarn --cwd app test
+```
+
+Windows 以外では、`yarn --cwd app install` の後に `yarn --cwd app start` で開く。
+
 ## テスト
 
 ```bash

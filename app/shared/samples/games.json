@@ -1,0 +1,13 @@
+{
+  "version": "engine/0.1",
+  "games": [
+    {"id": "g3", "playedOn": "", "venue": "", "analyzed": false, "candidates": 0, "confirmed": 0, "pitches": 0, "results": 0,
+     "targets": 0, "caps": 0, "atBats": 0, "atBatsToCheck": 0, "scorebook": false, "next": null,
+     "error": "config.json に知らない項目があります: 知らない項目"},
+    {"id": "g1", "playedOn": "2026-12-20", "venue": "", "analyzed": true, "candidates": 3, "confirmed": 3, "pitches": 3, "results": 3,
+     "targets": 2, "caps": 0, "atBats": 1, "atBatsToCheck": 0, "scorebook": false, "next": "marks", "error": null},
+    {"id": "g2", "playedOn": "2026-12-20", "venue": "", "analyzed": false, "candidates": 0, "confirmed": 0, "pitches": 0, "results": 0,
+     "targets": 0, "caps": 0, "atBats": 0, "atBatsToCheck": 0, "scorebook": false, "next": "analyze", "error": null}
+  ],
+  "dashboard": {"exists": false, "stale": false}
+}
