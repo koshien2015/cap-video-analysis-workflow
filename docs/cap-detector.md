@@ -11,7 +11,7 @@
 
 ## 準備（学習する PC だけ）
 
-学習のプログラムと環境は `training/` にまとめ、解析の環境とは分けている。版は `training/uv.lock` で固定し、初めて `uv run --project training` を実行したときに `training/.venv` に入る。学習には NVIDIA GPU が要る（RTX 3060 で確認）。書き出しだけなら GPU は要らない。
+学習のプログラムと環境は `training/` にまとめ、解析の環境とは分けている。版は `training/uv.lock` で固定し、初めて `uv run --project training` を実行したときに `training/.venv` に入る。学習には NVIDIA GPU が要る。学習中のメモリは約3GB。書き出しだけなら GPU は要らない。
 
 ```bash
 git clone https://github.com/Megvii-BaseDetection/YOLOX.git models/yolox-src
