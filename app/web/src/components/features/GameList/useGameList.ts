@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { Game, NextStep } from "../../../../../shared/contract";
 import { fetchGames, messageOf } from "../../../lib/api";
+import { inputHref, setupHref } from "../../../useRoute";
 
 const STEPS: Record<NextStep, string> = {
   analyze: "動画を解析する",
@@ -28,9 +29,14 @@ export interface GameRow {
   atBats: string;
   caps: Progress | null;
   next: string;
-  /** 次にすることが、入力の画面でできるか */
-  toInput: boolean;
+  /** 次にすることができる画面。無ければ、コマンドで進める */
+  nextHref: string | null;
   error: string | null;
+}
+
+function hrefOf(game: Game): string | null {
+  if (game.next === "confirm" || game.next === "results") return inputHref(game.id);
+  return game.next === null || game.next === "cap" ? null : setupHref(game.id);
 }
 
 const progress = (n: number, of: number): Progress => ({ text: `${n} / ${of}`, done: n >= of });
@@ -52,7 +58,7 @@ export function toRow(game: Game): GameRow {
     atBats: shown ? atBatsOf(game) : "—",
     caps: shown ? progress(game.caps, game.targets) : null,
     next: game.next ? STEPS[game.next] : "",
-    toInput: game.next === "confirm" || game.next === "results",
+    nextHref: hrefOf(game),
     error: game.error,
   };
 }

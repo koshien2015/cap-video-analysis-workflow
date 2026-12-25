@@ -1,0 +1,137 @@
+import { useState } from "react";
+
+import ui from "../../ui/ui.module.css";
+import { VideoPicker } from "../../ui/VideoPicker";
+import styles from "./index.module.css";
+import { Pitchers } from "./Pitchers";
+import { Positions } from "./Positions";
+import { useGameSetup, type SetupModel } from "./useGameSetup";
+
+function MissingVideo({ gameId, name, model }: { gameId: string; name: string | null; model: SetupModel }) {
+  const [path, setPath] = useState("");
+  return (
+    <section className={`${ui.card} ${ui.alert}`}>
+      <h2>動画が見つかりません</h2>
+      <p>
+        {name ? `${name} が前の場所にありません。` : "この試合の動画の場所が分かりません。"}
+        位置を決めるには、同じ動画を選び直してください。
+      </p>
+      <VideoPicker path={path} onPick={setPath} own={gameId} />
+      <button type="button" disabled={!path} onClick={() => void model.relocate(path)}>
+        この動画を使う
+      </button>
+    </section>
+  );
+}
+
+function SaveBar({ model }: { model: SetupModel }) {
+  const { state, dirty, warnings, failure } = model;
+  return (
+    <div className={styles.save}>
+      {failure && (
+        <div role="alert" className={`${ui.card} ${ui.alert}`}>
+          <p>
+            <strong>保存できていません。</strong> {failure}
+          </p>
+          <button type="button" onClick={model.reload}>
+            直しを捨てて読み直す
+          </button>
+        </div>
+      )}
+      {warnings.length > 0 ? (
+        <div role="alert" className={`${ui.card} ${ui.alert}`}>
+          <p>保存する前に確かめてください。</p>
+          <ul>
+            {warnings.map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+          <div className={ui.row}>
+            <button type="button" className={ui.primary} onClick={() => void model.save(true)}>
+              このまま保存する
+            </button>
+            <button type="button" onClick={model.dismiss}>
+              直しに戻る
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className={ui.row}>
+          <button
+            type="button"
+            className={ui.primary}
+            disabled={!dirty || state === "saving"}
+            onClick={() => void model.save(false)}
+          >
+            保存する
+          </button>
+          <span role="status">
+            {state === "saving"
+              ? "保存しています…"
+              : dirty
+                ? "まだ保存していません"
+                : state === "saved" && "保存しました"}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function GameSetup({ gameId }: { gameId: string }) {
+  const model = useGameSetup(gameId);
+  const { settings, draft, error } = model;
+  return (
+    <div className={ui.page}>
+      <h1 className={styles.title}>{gameId} の設定</h1>
+      {error && (
+        <div role="alert" className={`${ui.card} ${ui.alert}`}>
+          <p>{error}</p>
+          <button type="button" onClick={model.reload}>
+            もう一度読み込む
+          </button>
+        </div>
+      )}
+      {!settings && !error && <p role="status">読み込んでいます…</p>}
+      {settings && draft && (
+        <>
+          {settings.video?.found ? (
+            <Positions gameId={gameId} video={settings.video} values={draft} onChange={model.change} />
+          ) : (
+            <MissingVideo gameId={gameId} name={settings.video?.name ?? null} model={model} />
+          )}
+          <section className={ui.card}>
+            <h2>試合</h2>
+            <div className={styles.info}>
+              <label className={ui.field}>
+                日付
+                <input
+                  type="date"
+                  value={draft.playedOn}
+                  onChange={(e) => model.change({ playedOn: e.target.value })}
+                />
+              </label>
+              <label className={ui.field}>
+                会場
+                <input
+                  value={draft.venue}
+                  maxLength={100}
+                  list="venues"
+                  onChange={(e) => model.change({ venue: e.target.value })}
+                />
+              </label>
+              <datalist id="venues">
+                {settings.venues.map((venue) => (
+                  <option key={venue} value={venue} />
+                ))}
+              </datalist>
+            </div>
+            {settings.video && <p className={ui.sub}>動画: {settings.video.path}</p>}
+          </section>
+          <Pitchers gameId={gameId} model={model} />
+          <SaveBar model={model} />
+        </>
+      )}
+    </div>
+  );
+}

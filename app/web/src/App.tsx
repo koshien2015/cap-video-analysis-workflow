@@ -2,7 +2,9 @@ import styles from "./App.module.css";
 import { DashboardData } from "./components/features/DashboardData";
 import { GameAnalysis } from "./components/features/GameAnalysis";
 import { GameList } from "./components/features/GameList";
+import { GameSetup } from "./components/features/GameSetup";
 import { PitchInputs } from "./components/features/PitchInputs";
+import { RegisterVideo } from "./components/features/RegisterVideo";
 import { Trends } from "./components/features/Trends";
 import { useRoute } from "./useRoute";
 
@@ -25,6 +27,10 @@ export function App() {
       <main className={styles.main}>
         {route.page === "games" ? (
           <GameList />
+        ) : route.page === "register" ? (
+          <RegisterVideo />
+        ) : route.page === "setup" ? (
+          <GameSetup key={route.game} gameId={route.game} />
         ) : route.page === "inputs" ? (
           <PitchInputs key={route.game} gameId={route.game} pitchId={route.pitch} />
         ) : (

@@ -2,6 +2,7 @@ import type { z } from "zod";
 
 import { dashboardSchema } from "../../../shared/analysis";
 import { pitchInputSchema, pitchInputsSchema, type Change } from "../../../shared/inputs";
+import { settingsSchema, videosSchema, type Register, type SaveSettings } from "../../../shared/setup";
 import { buildSchema, errorSchema, gamesSchema } from "../../../shared/contract";
 
 /** 返事の形が、この画面の版と合わない。 */
@@ -30,14 +31,25 @@ export const fetchDashboard = () => call("/workspace/dashboard/dashboard.json", 
 export const fetchBuild = () => call("/api/dashboard/build", buildSchema);
 export const startBuild = () => call("/api/dashboard/build", buildSchema, { method: "POST" });
 
-const pitchesPath = (game: string) => `/api/games/${encodeURIComponent(game)}/pitches`;
+const send = (method: "POST" | "PUT", body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+const gamePath = (game: string) => `/api/games/${encodeURIComponent(game)}`;
+export const fetchVideos = () => call("/api/videos", videosSchema);
+export const registerGame = (wanted: Register) => call("/api/games", settingsSchema, send("POST", wanted));
+export const relocateVideo = (game: string, path: string) =>
+  call(`${gamePath(game)}/video`, settingsSchema, send("PUT", { path }));
+export const fetchSettings = (game: string) => call(`${gamePath(game)}/settings`, settingsSchema);
+export const saveSettings = (game: string, wanted: SaveSettings) =>
+  call(`${gamePath(game)}/settings`, settingsSchema, send("PUT", wanted));
+export const frameSrc = (game: string, sec: number) => `${gamePath(game)}/frame?sec=${sec}`;
+
+const pitchesPath = (game: string) => `${gamePath(game)}/pitches`;
 export const fetchPitchInputs = (game: string) => call(pitchesPath(game), pitchInputsSchema);
 export const savePitchInput = (game: string, pitch: string, change: Change) =>
-  call(`${pitchesPath(game)}/${encodeURIComponent(pitch)}`, pitchInputSchema, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(change),
-  });
+  call(`${pitchesPath(game)}/${encodeURIComponent(pitch)}`, pitchInputSchema, send("PUT", change));
 
 export const videoSrc = (game: string, pitch: string) =>
   `/workspace/games/${encodeURIComponent(game)}/pitches/${encodeURIComponent(pitch)}/overlay.mp4`;

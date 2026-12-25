@@ -2,6 +2,8 @@ import { useMemo, useSyncExternalStore } from "react";
 
 export type Route =
   | { page: "games" }
+  | { page: "register" }
+  | { page: "setup"; game: string }
   | { page: "inputs"; game: string; pitch: string | null }
   | { page: "game"; game: string; pitch: string | null; atBat: number | null }
   | { page: "trends" };
@@ -14,6 +16,9 @@ export const atBatHref = (game: string, seq: number) => gameHref(game, `at-bat-$
 export const inputHref = (game: string, pitch?: string) =>
   `#/inputs/${encodeURIComponent(game)}${pitch ? `/${encodeURIComponent(pitch)}` : ""}`;
 
+export const registerHref = "#/register";
+export const setupHref = (game: string) => `#/setup/${encodeURIComponent(game)}`;
+
 function decode(text: string): string {
   try {
     return decodeURIComponent(text);
@@ -25,6 +30,8 @@ function decode(text: string): string {
 export function parseRoute(hash: string): Route {
   const [page, game, pitch] = hash.replace(/^#\/?/, "").split("/");
   if (page === "trends") return { page: "trends" };
+  if (page === "register") return { page: "register" };
+  if (page === "setup" && game) return { page: "setup", game: decode(game) };
   if (page === "inputs" && game) return { page: "inputs", game: decode(game), pitch: pitch ? decode(pitch) : null };
   if (page === "games" && game) {
     const atBat = /^at-bat-(\d+)$/.exec(pitch ?? "")?.[1];
