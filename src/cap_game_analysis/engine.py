@@ -30,6 +30,7 @@ from .keyframes import find_release, home_direction
 from .labels import OUTCOMES, PITCH_TYPES, SPEED_KMH
 from .matches import Match, load_matches, save_match
 from .pitch_label import zoom_center
+from .measures import prepare
 from .pitches import game_config
 from .posetrack import from_pose_json
 from .video import VideoError
@@ -201,11 +202,21 @@ def _track(ws: Workspace, model: Path) -> None:
     track_game(ws, model, lambda m: print(m, file=sys.stderr, flush=True), cli.print_progress)
 
 
+def _prepare(ws: Workspace) -> None:
+    """解析の結果はもうできているので、ここで失敗しても解析の失敗にはしない。画面を開いたときに計算する。"""
+    try:
+        prepare(ws)
+    except (TruthError, ConfigError, OSError, ValueError, KeyError) as exc:
+        print(f"コースと姿勢の計算は、画面を開いたときに行います: {exc}", file=sys.stderr)
+
+
 def _analyze(root: Path, game: str, model: Path) -> int:
     """姿勢の推定と動画の切り出しに続けて、位置が決まっていれば、キャップの軌道も求める。"""
     code, ws = cli.main(game_setup.analyze_args(root, game)), game_setup.game_of(root, game)
     if code == 0 and needs_tracking(ws, model):
         _track(ws, model)
+    if code == 0:
+        _prepare(ws)
     return code
 
 
@@ -227,7 +238,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "analyze":
             return _analyze(args.workspace, args.game, args.model)
         if args.command == "track-caps":
-            _track(game_setup.game_of(args.workspace, args.game), args.model)
+            ws = game_setup.game_of(args.workspace, args.game)
+            _track(ws, args.model)
+            _prepare(ws)
         elif args.command == "frame":
             sys.stdout.buffer.write(game_setup.frame_jpeg(args.workspace, args.game, float(args.sec)))
         else:

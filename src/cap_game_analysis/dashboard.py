@@ -24,8 +24,9 @@ from .course_rows import PRACTICE
 from .evaluate import TruthError
 from .inputs import FILE, load_inputs
 from .labels import OUTCOMES
-from .pitches import game_config, iter_pitches
+from .pitches import game_config, iter_throws
 from .insights import MIN_PER_TYPE
+from .measures import measures
 from .relations import relate_ball, spread
 from .store import build_database
 from .trajectory import Spot, fit
@@ -33,28 +34,10 @@ from .workspace import Workspace, read_json, write_json
 
 VERSION = "dashboard/0.4"
 """形を変えたら上げ、app/shared/analysis.ts と app/shared/samples/dashboard.json も合わせて直す"""
-BEFORE_SEC, AFTER_SEC, SKELETON_HZ = 1.0, 0.6, 30
-MIN_SCORE = 0.3
 SWUNG = {label: swung for _, label, swung in OUTCOMES}
 LABELS = {key: label for key, label, _ in OUTCOMES}
 BALLS = (LABELS["ball"], LABELS["hit_by_pitch"])
 IN_PLAY = (LABELS["in_play_out"], LABELS["in_play_hit"])
-
-
-def _skeleton(pitch, spots: list[Spot]) -> dict:
-    """リリースからの秒でそろえた、17点の画面上の位置。見えない点は null。"""
-    step, release = max(1, round(pitch.fps / SKELETON_HZ)), pitch.release.frame
-    frames = []
-    for s in pitch.track.samples:
-        at = (s.frame_index - release) / pitch.fps
-        if (s.frame_index - release) % step or not -BEFORE_SEC <= at <= AFTER_SEC:
-            continue
-        joints = [None] * 17 if s.person is None else [
-            None if score < MIN_SCORE or np.isnan(p).any() else [round(float(p[0])), round(float(p[1]))]
-            for p, score in zip(s.person.keypoints, s.person.scores)]
-        frames.append([round(at, 3), joints])
-    return {"frames": frames, "cap": [[s.at_sec, round(s.px), round(s.py)] for s in spots],
-            "clipSec": round((release - pitch.start_frame) / pitch.fps, 3)}
 
 
 def _typical_poses(pitches: list[dict], skeletons: dict[str, dict]) -> list[dict]:
@@ -144,11 +127,13 @@ def build_data(database: Path, games: Path) -> dict:
     for g in found:
         ws, own = Workspace(games / g["game_id"]), [p for p in pitches if p["game"] == g["game_id"]]
         releases = 0
-        for pitch in iter_pitches(ws):
-            key = f"{g['game_id']}/{pitch.pitch_id}"
-            if key in shown and pitch.release.frame is not None:
-                releases += 1
-                skeletons[key] = _skeleton(pitch, spots.get(key, []))
+        with measures(ws) as measured:
+            for throw in iter_throws(ws):
+                key = f"{g['game_id']}/{throw.pitch_id}"
+                if key in shown and (body := measured.body(throw)).release is not None:
+                    releases += 1
+                    skeletons[key] = {"frames": body.skeleton, "cap": [[s.at_sec, round(s.px), round(s.py)] for s in spots.get(key, [])],
+                                      "clipSec": round((body.release - throw.start_frame) / body.fps, 3)}
         played.append({"id": g["game_id"], "match": g["match_name"], "number": g["video_number"], "playedOn": g["played_on"] or "", "venue": g["venue"] or "", "status": {
             "pitches": len(own), "confirmed": load_inputs(ws).truth is not None, "marks": game_config(ws).marks is not None,
             "released": releases, "results": sum(bool(p["outcome"]) for p in own), "typed": sum(bool(p["type"]) for p in own),

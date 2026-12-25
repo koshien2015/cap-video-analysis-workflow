@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
 
 import numpy as np
 
@@ -23,7 +24,9 @@ def _rotation(yaw: float, pitch: float, roll: float) -> np.ndarray:
     """行が、カメラの右、下、前の向き。"""
     front = np.array([np.sin(yaw) * np.cos(pitch), np.cos(yaw) * np.cos(pitch), -np.sin(pitch)])
     right = np.array([np.cos(yaw), -np.sin(yaw), 0.0])
-    down = np.cross(front, right)
+    # np.cross(front, right) と同じ。何万回も呼ぶので、直に書く
+    down = np.array([front[1] * right[2] - front[2] * right[1], front[2] * right[0] - front[0] * right[2],
+                     front[0] * right[1] - front[1] * right[0]])
     return np.array([np.cos(roll) * right + np.sin(roll) * down, -np.sin(roll) * right + np.cos(roll) * down, front])
 
 
@@ -37,13 +40,17 @@ class Camera:
     error: float = 0.0
     """投手板とベースの4点の、当てはめのずれの最大（px）"""
 
+    @cached_property
+    def _turn(self) -> np.ndarray:
+        return _rotation(*self.angles)
+
     def project(self, points: np.ndarray) -> np.ndarray:
-        seen = (np.atleast_2d(points) - self.position) @ _rotation(*self.angles).T
+        seen = (np.atleast_2d(points) - self.position) @ self._turn.T
         return seen[:, :2] / seen[:, 2:] * self.focal + np.array(self.size) / 2
 
     def _cut(self, pixel, axis: int, value: float) -> np.ndarray:
         ray = np.array([(pixel[0] - self.size[0] / 2) / self.focal, (pixel[1] - self.size[1] / 2) / self.focal, 1.0])
-        ray = ray @ _rotation(*self.angles)
+        ray = ray @ self._turn
         return np.array(self.position) + ray * (value - self.position[axis]) / ray[axis]
 
     def at_depth(self, pixel, y: float) -> np.ndarray:

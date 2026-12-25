@@ -171,7 +171,8 @@ analysis-workspace/            動画から作ったもの。リポジトリに�
 │  └─ reports/                 確認や入力のページと、人が入力した CSV
 ├─ dashboard/index.html        全試合の分析画面
 ├─ inputs.sqlite               人が入力したものの原本
-└─ cap.sqlite                  集計用。毎回作り直す
+├─ cap.sqlite                  集計用。毎回作り直す
+└─ measures.sqlite             1球ずつの計算の結果。消しても、次に開いたときに計算し直すだけ
 app/                           ブラウザの画面と、その API
 models/                        キャップ検出モデル。リポジトリには入らない
 training/                      キャップ検出モデルの学習、書き出し、配布情報の更新
