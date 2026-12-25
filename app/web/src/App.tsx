@@ -28,7 +28,13 @@ export function App() {
           <DashboardData>
             {(data) =>
               route.page === "game" ? (
-                <GameAnalysis key={route.game} data={data} gameId={route.game} pitchId={route.pitch} />
+                <GameAnalysis
+                  key={route.game}
+                  data={data}
+                  gameId={route.game}
+                  pitchId={route.pitch}
+                  atBatSeq={route.atBat}
+                />
               ) : (
                 <Trends data={data} />
               )

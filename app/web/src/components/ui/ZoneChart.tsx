@@ -9,13 +9,20 @@ export interface ZonePoint {
   course: [number, number];
   style: MarkStyle;
   label: string;
+  /** 点の横に出す番号 */
+  tag?: string;
 }
+
+/** 1球の軌道。[秒, 左右, 高さ] */
+export type Curve = [number, number, number][];
 
 interface Props {
   points: ZonePoint[];
   zone: [number, number] | null;
-  /** 1球の軌道。[秒, 左右, 高さ] */
-  curve?: [number, number, number][] | null;
+  curves?: { key: string; curve: Curve }[];
+  /** 投げた順に結ぶ線。両端の点の key */
+  links?: [string, string][];
+  selected?: string;
   label: string;
   hint?: string;
   onPick?: (key: string) => void;
@@ -45,9 +52,12 @@ function ribbon(line: [number, number][]): string {
 }
 
 /** 投手側から見たベース上の図（m）。はみ出す球は端に寄せず、描く範囲を広げる。 */
-export function ZoneChart({ points, zone, curve, label, hint = "", onPick }: Props) {
+export function ZoneChart({ points, zone, curves = [], links = [], selected, label, hint = "", onPick }: Props) {
   const [active, setActive] = useState("");
-  const places = [...points.map((p) => p.course), ...(curve ?? []).map(([, x, z]): [number, number] => [x, z])];
+  const places = [
+    ...points.map((p) => p.course),
+    ...curves.flatMap((c) => c.curve.map(([, x, z]): [number, number] => [x, z])),
+  ];
   const far = Math.max(1, ...places.map(([x]) => Math.abs(x) + 0.1));
   const high = Math.max(1.7, ...places.map(([, z]) => z + 0.1));
   const low = Math.min(0, ...places.map(([, z]) => z - 0.05));
@@ -107,7 +117,29 @@ export function ZoneChart({ points, zone, curve, label, hint = "", onPick }: Pro
             />
           </g>
         )}
-        {curve && <path className={styles.trail} d={ribbon(curve.map(([, x, z]) => [X(x), Y(z)]))} />}
+        {curves.map((c) => (
+          <path
+            key={c.key}
+            className={selected && c.key !== selected ? styles.faint : styles.trail}
+            d={ribbon(c.curve.map(([, x, z]) => [X(x), Y(z)]))}
+          />
+        ))}
+        {links.map(([a, b]) => {
+          const [from, to] = [points.find((p) => p.key === a), points.find((p) => p.key === b)];
+          return (
+            from &&
+            to && (
+              <line
+                key={a}
+                className={styles.link}
+                x1={X(from.course[0])}
+                y1={Y(from.course[1])}
+                x2={X(to.course[0])}
+                y2={Y(to.course[1])}
+              />
+            )
+          );
+        })}
         {points.map((p) => {
           const [x, z] = p.course;
           const mark = <MarkPath style={p.style} className={styles.ring} />;
@@ -122,8 +154,9 @@ export function ZoneChart({ points, zone, curve, label, hint = "", onPick }: Pro
             <g
               key={p.key}
               transform={at}
-              className={styles.dot}
+              className={p.key === selected ? `${styles.dot} ${styles.selected}` : styles.dot}
               role="button"
+              aria-pressed={selected === undefined ? undefined : p.key === selected}
               tabIndex={0}
               aria-label={p.label}
               onClick={() => onPick(p.key)}
@@ -139,6 +172,11 @@ export function ZoneChart({ points, zone, curve, label, hint = "", onPick }: Pro
             >
               <circle r="11" fill="transparent" />
               {mark}
+              {p.tag && (
+                <text x="9" y="-6" className={styles.tag}>
+                  {p.tag}
+                </text>
+              )}
             </g>
           );
         })}

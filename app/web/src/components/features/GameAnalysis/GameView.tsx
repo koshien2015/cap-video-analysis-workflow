@@ -1,4 +1,4 @@
-import { gameHref } from "../../../useRoute";
+import { atBatHref, gameHref } from "../../../useRoute";
 import { groupByType, styleOf } from "../../../lib/pitches";
 import { Stats } from "../../../lib/stats";
 import { Mark } from "../../ui/Mark";
@@ -47,7 +47,7 @@ function AtBats({ model, gameId }: { model: GameModel; gameId: string }) {
   return (
     <section className={ui.card}>
       <h2>
-        打席 <span className={ui.sub}>球を押すと、その球を詳しく見る</span>
+        打席 <span className={ui.sub}>打者を押すと打席を、球を押すとその球を詳しく見る</span>
       </h2>
       <div className={ui.scroll}>
         <table className={ui.table}>
@@ -62,7 +62,7 @@ function AtBats({ model, gameId }: { model: GameModel; gameId: string }) {
             {model.atBats.map((a) => (
               <tr key={a.key}>
                 <td>
-                  <b>{a.title}</b>
+                  <a href={atBatHref(gameId, a.seq)}>{a.title}</a>
                   <br />
                   <span className={ui.sub}>{a.about}</span>
                 </td>
