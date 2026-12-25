@@ -20,6 +20,10 @@ if ! node -e 'const [a, b] = process.versions.node.split(".").map(Number); proce
   exit 1
 fi
 command -v yarn >/dev/null || npm install --global yarn@1
+if [[ "$(yarn --version)" != 1.* ]]; then
+  echo "Yarn 1 (Classic) が要ります。PATH を確認してから、もう一度実行してください" >&2
+  exit 1
+fi
 
 [ -x .venv/bin/python ] || uv venv -p 3.12
 uv pip install --python .venv -e '.[cpu,dev]'
