@@ -1,7 +1,7 @@
 # キャップ検出モデル（YOLOX）
 
 固定カメラの映像で、ホームベース周辺を飛ぶキャップの位置を検出する。Ultralytics（AGPL）のコード、重み、ラベルは使わない。
-まだ `track-cap` や `course-report` にはつないでいない。
+`track-cap --detector` で使う。使い方は [analysis.md](analysis.md) の「ホームベース付近をモデルで求める」。
 
 ## 仕組み
 
@@ -16,7 +16,7 @@
 ```bash
 uv venv --python 3.12 .venv-train
 uv pip install --python .venv-train/Scripts/python.exe torch torchvision --index-url https://download.pytorch.org/whl/cu126
-uv pip install --python .venv-train/Scripts/python.exe numpy opencv-python-headless loguru pytest
+uv pip install --python .venv-train/Scripts/python.exe numpy opencv-python-headless loguru onnx pytest
 git clone https://github.com/Megvii-BaseDetection/YOLOX.git models/yolox-src   # 6ddff48 で確認
 curl -L -o models/yolox_s.pth https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.pth
 ```
@@ -45,6 +45,12 @@ curl -L -o models/yolox_s.pth https://github.com/Megvii-BaseDetection/YOLOX/rele
    .venv-train/Scripts/python scripts/score_cap.py --model analysis-workspace/cap-detector/final/cap.pth --data analysis-workspace/cap-dataset-holdout/*.npz
    ```
 
+5. `track-cap` で使う形（ONNX）に書き出す。
+
+   ```bash
+   .venv-train/Scripts/python scripts/export_cap.py --model analysis-workspace/cap-detector/final/cap.pth --out models/cap.onnx
+   ```
+
 **同じ体育館の試合を、学習と採点に分けない。** DSC_1600 と TINY 戦は同じ体育館なので、`cross_check_cap.sh` はまとめて抜く。体育館が増えたら、このスクリプトに足す。
 
 ## 結果（2026-12-25）
@@ -71,11 +77,27 @@ curl -L -o models/yolox_s.pth https://github.com/Megvii-BaseDetection/YOLOX/rele
 | 6試合すべて | 136（95%） | 119（83%） | 0 |
 | この体育館を除く5試合 | 136（95%） | 120（84%） | 0 |
 
+### 本番と同じ条件
+
+上の2つの表は、キャップが見えるコマだけで、軌道の基準（実際に検出できたコマの割合）を4割にして採点したもの。
+今の基準は7割。次の表は、捕球後なども含むリリース後の全コマで、体育館を学習に使っていないモデルを動かした結果（`scripts/score_track.py`）。
+コースは、リリースの0.5秒後の位置が、読み取った位置から 6px 以内なら正しいとする。
+
+| 試合 | コースが正しい | 間違い | 出せない |
+|---|---|---|---|
+| 6試合（122球） | 93（76%） | 2 | 27 |
+| 東大A 戦（10球） | 9 | 1 | 0 |
+
+- 間違いは、6試合の2球が 6.7px と 8.2px、東大A 戦の1球が 7.8px のずれ。基準が4割のときは、6試合で正しい97球、間違い9球だった。
+- 7割という基準は、この6試合を見て決めた。東大A 戦の結果は基準を変えても同じ。
+- 全試合で学習したモデルを `track-cap` で東大A 戦に使うと、18球中16球で軌道が決まり、読み取った位置から 6px を超えたコマは 130 コマ中 0。
+- 体育館による差が大きい。TINY 戦は55球中49球、DSC_1600 は20球中10球でコースが正しい。
+
 ## 分かっている限界
 
-- 見逃しの大半は後処理による。4球は軌道が1つも出なかった。3球は読み取ったコマが4つしかなく、軌道に要る5点に届かない。1球は画面上でほとんど動かず、止まった物とみなした。
-- キャップが見えると分かっているコマだけで軌道を採点している。捕球後や打たれた後のコマが混ざる実際の使い方では、まだ測っていない。
-- リリース直後のキャップは範囲の外にあり、検出できない。
+- 画面上でほとんど動かない球は、止まった物とみなして出さない。
+- リリース直後のキャップは範囲の外にある。`track-cap` は、そこだけ以前からの差分の方法で追う。
+- 床に着いたかどうかは見分けない。
 - 正解の読み取りは、人が全コマを確かめたものではない。
 - 白っぽいキャップ、固定カメラ、1920x1080 で、`marks.plate` がある試合だけが対象。
 - YOLOX のコードは Apache-2.0。公開されている重みの学習データ（COCO）の利用条件は確認していない。外部提供の前に確認する。

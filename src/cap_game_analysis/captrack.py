@@ -78,8 +78,12 @@ class _Path:
 def foreground(frames: Mapping[int, np.ndarray]) -> dict[int, np.ndarray]:
     keys = sorted(frames)
     background = np.median(np.stack([frames[k] for k in keys[::BACKGROUND_STEP]]), axis=0).min(axis=2).astype(np.int16)
-    return {k: ((frames[k].min(axis=2).astype(np.int16) - background > BRIGHTER)
-                & (np.ptp(frames[k], axis=2) < MAX_COLOR_SPREAD)).astype(np.uint8) for k in keys}
+    masks = {}
+    for k in keys:
+        b, g, r = cv2.split(frames[k])
+        low, high = cv2.min(cv2.min(b, g), r), cv2.max(cv2.max(b, g), r)
+        masks[k] = ((low.astype(np.int16) - background > BRIGHTER) & (high - low < MAX_COLOR_SPREAD)).astype(np.uint8)
+    return masks
 
 
 def blobs(masks: Mapping[int, np.ndarray], offset: int) -> list[Blob]:
@@ -186,16 +190,17 @@ def link(candidates: Mapping[int, Sequence[Blob]], hand: np.ndarray) -> CapTrack
 
 
 def track_cap(frames: Mapping[int, np.ndarray], hand: np.ndarray, direction: int,
-              pitchers: Mapping[int, Person | None], batter_box: Sequence[float]) -> CapTrack | None:
-    """frames と pitchers の番号は、リリースを 0 としたフレーム数。"""
-    masks = foreground(frames)
+              pitchers: Mapping[int, Person | None], batter_box: Sequence[float],
+              masks: Mapping[int, np.ndarray] | None = None) -> CapTrack | None:
+    """frames と pitchers の番号は、リリースを 0 としたフレーム数。masks は foreground の結果で、渡せば計算を省く。"""
+    masks = foreground(frames) if masks is None else masks
     return link({k: [b for b in blobs(masks, k) if _plausible(b, k, hand, direction, pitchers.get(k), batter_box)]
                  for k in range(1, LAST + 1) if k in masks}, hand)
 
 
-def composite(frames: Mapping[int, np.ndarray], track: CapTrack | None) -> np.ndarray:
+def composite(frames: Mapping[int, np.ndarray], track: CapTrack | None, masks: Mapping[int, np.ndarray] | None = None) -> np.ndarray:
     """リリース後の動きを1枚に重ね、追った点に丸を付けた画像。"""
-    masks = foreground(frames)
+    masks = foreground(frames) if masks is None else masks
     image = frames[min(8, max(frames))].copy()
     for k in range(1, LAST + 1):
         if k in frames:
