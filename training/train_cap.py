@@ -1,8 +1,8 @@
 """キャップ検出モデル（YOLOX-s、1クラス）を学習し、学習に使わなかった会場で採点する。
 
-    uv run --no-project --python .venv-train python scripts/train_cap.py --hold c1516 --input motion
+    uv run --project training python training/train_cap.py --stretch --hold c1516 --out <出力先>
 
-推論の環境（.venv）には PyTorch を入れない。準備は docs/cap-detector.md を参照。
+解析の環境（ルートの .venv）には PyTorch を入れない。準備は docs/cap-detector.md を参照。
 """
 
 from __future__ import annotations
@@ -120,17 +120,34 @@ def batch_of(data, index, train):
     return images, labels
 
 
-def build_model(weights: Path, size: str = "s"):
+def build_model(weights: Path | None = None, size: str = "s"):
     depth, width = SCALES[size]
     model = YOLOX(YOLOPAFPN(depth, width), YOLOXHead(1, width))
     for m in model.modules():
         if isinstance(m, torch.nn.BatchNorm2d):
             m.eps, m.momentum = 1e-3, 0.03
     model.head.initialize_biases(1e-2)
-    own = model.state_dict()
-    saved = torch.load(weights, map_location="cpu", weights_only=True)["model"]
-    model.load_state_dict({k: v for k, v in saved.items() if own[k].shape == v.shape}, strict=False)
+    if weights:
+        own = model.state_dict()
+        saved = torch.load(weights, map_location="cpu", weights_only=True)["model"]
+        model.load_state_dict({k: v for k, v in saved.items() if own[k].shape == v.shape}, strict=False)
     return model
+
+
+def load_trained(path: Path) -> tuple[YOLOX, dict]:
+    """学習済みの cap.pth から、モデルと、学習したときの条件を返す。"""
+    saved = torch.load(path, map_location="cpu", weights_only=True)
+    model = build_model(None, saved.get("size", "s"))
+    model.load_state_dict(saved.pop("model"))
+    return model, saved
+
+
+def check_base(base: dict, kind: str, held: list[str]) -> None:
+    """続きから学習してよいかを確かめる。元のモデルが見た試合では採点できない。"""
+    if base["input"] != kind:
+        raise ValueError(f"元のモデルと入力の作り方が違います: {base['input']} と {kind}")
+    if seen := sorted(set(held) & set(base["games"])):
+        raise ValueError(f"元のモデルが学習に使った試合では採点できません: {seen}")
 
 
 def restored(xy, data, index):
@@ -166,7 +183,8 @@ def evaluate(model, data) -> tuple[dict, list]:
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--dataset", type=Path, default=ROOT / "analysis-workspace" / "cap-dataset")
-    p.add_argument("--weights", type=Path, help="転移元の重み。既定は models/yolox_<大きさ>.pth")
+    p.add_argument("--base", type=Path, help="続きから学習する cap.pth。既定は、YOLOX 公式の重み（models/yolox_<大きさ>.pth）から始める")
+    p.add_argument("--lr", type=float, help="学習率の最大。既定は 0.01、--base を付けたときは 0.002")
     p.add_argument("--size", choices=tuple(SCALES), default="s")
     p.add_argument("--hold", nargs="*", default=[], help="学習に使わず、採点だけに使う試合の名前の先頭")
     p.add_argument("--input", choices=("rgb", "motion", "diff"), default="diff",
@@ -177,6 +195,8 @@ def main() -> int:
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args()
+    if not torch.cuda.is_available():
+        p.error("学習には NVIDIA GPU が要ります")
     torch.manual_seed(args.seed)
     torch.backends.cudnn.benchmark = True
     torch.set_num_threads(4)
@@ -185,10 +205,23 @@ def main() -> int:
     held = [q for q in paths if any(q.stem.startswith(h) for h in args.hold)]
     if args.hold and not held:
         p.error(f"採点に使う試合がありません: {args.hold}")
+    if len(held) == len(paths):
+        p.error(f"学習に使う試合がありません: {args.dataset}")
+    seen: list[str] = []
+    if args.base:
+        model, base = load_trained(args.base)
+        try:
+            check_base(base, args.input, [q.stem for q in held])
+        except ValueError as exc:
+            p.error(str(exc))
+        args.size, seen = base.get("size", "s"), base["games"]
+    else:
+        model = build_model(ROOT / "models" / f"yolox_{args.size}.pth", args.size)
+    model.cuda()
     games = [load(q, args.input) for q in paths if q not in held]
     data = {k: torch.cat([g[k] for g in games]).cuda() for k in TENSORS}
     data["kind"], data["stretch"] = args.input, args.stretch
-    model = build_model(args.weights or ROOT / "models" / f"yolox_{args.size}.pth", args.size).cuda()
+    trained_on = sorted({*seen, *(g["game"] for g in games)})
     groups = [[], [], []]
     for m in model.modules():
         if isinstance(m, torch.nn.BatchNorm2d):
@@ -205,7 +238,7 @@ def main() -> int:
     kept, current = ([v for v in m.state_dict().values() if v.dtype.is_floating_point] for m in (average, model))
     count = len(data["images"])
     steps, step = args.epochs * (count // args.batch), 0
-    peak = 0.01 * args.batch / 16
+    peak = (args.lr or (0.002 if args.base else 0.01)) * args.batch / 16
     begun = time.time()
     for epoch in range(args.epochs):
         model.train()
@@ -230,9 +263,10 @@ def main() -> int:
               f"{time.time() - begun:.0f}s vram {torch.cuda.max_memory_allocated() / 2**30:.1f}GB", flush=True)
 
     args.out.mkdir(parents=True, exist_ok=True)
-    torch.save({"model": average.state_dict(), "input": args.input, "size": args.size, "games": [g["game"] for g in games]}, args.out / "cap.pth")
+    torch.save({"model": average.state_dict(), "input": args.input, "size": args.size, "games": trained_on}, args.out / "cap.pth")
     del data
-    report = {"input": args.input, "size": args.size, "stretch": args.stretch, "epochs": args.epochs, "seed": args.seed, "trained_on": [g["game"] for g in games], "held": {}}
+    report = {"input": args.input, "size": args.size, "stretch": args.stretch, "epochs": args.epochs, "seed": args.seed,
+              "base": str(args.base) if args.base else None, "lr": peak, "trained_on": trained_on, "held": {}}
     for q in held:
         g = load(q, args.input)
         cuda = {k: g[k].cuda() for k in TENSORS} | {"kind": args.input}

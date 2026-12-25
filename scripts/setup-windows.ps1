@@ -60,4 +60,7 @@ Invoke-Checked 'ONNX Runtime を消す' { uv pip uninstall --python $python onnx
 Invoke-Checked '使う ONNX Runtime だけを入れる' { uv pip install --python $python --no-deps $runtime }
 Invoke-Checked 'アプリの部品を入れる' { yarn.cmd --cwd app install --frozen-lockfile }
 Invoke-Checked '動作を確かめる' { & '.\.venv\Scripts\check-env.exe' --device $device }
+Write-Host '== キャップ検出モデルを取得する'
+& '.\.venv\Scripts\fetch-cap-model.exe'
+if ($LASTEXITCODE -ne 0) { Write-Warning 'キャップ検出モデルは後で取得できます: uv run --no-sync fetch-cap-model' }
 Write-Host '終わりました。yarn --cwd app start か、start-app.cmd のダブルクリックでアプリを開けます'

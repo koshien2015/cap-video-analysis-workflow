@@ -1,6 +1,6 @@
 """学習済みのキャップ検出モデルを、学習に使っていない試合で採点する。
 
-    uv run --no-project --python .venv-train python scripts/score_cap.py --model <cap.pth> --data analysis-workspace/cap-dataset-holdout/<試合>.npz
+    uv run --project training python training/score_cap.py --model <cap.pth> --data analysis-workspace/cap-dataset-holdout/<試合>.npz
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
-import torch
 import train_cap
 
 from cap_game_analysis.cap_path import fit_path
@@ -23,12 +22,9 @@ def main() -> int:
     p.add_argument("--data", type=Path, nargs="+", required=True)
     p.add_argument("--out", type=Path)
     args = p.parse_args()
-    saved = torch.load(args.model, map_location="cpu", weights_only=True)
+    model, saved = train_cap.load_trained(args.model)
     if overlap := {q.stem for q in args.data} & set(saved["games"]):
         p.error(f"学習に使った試合では採点しません: {sorted(overlap)}")
-    size = saved.get("size", "s")
-    model = train_cap.build_model(train_cap.ROOT / "models" / f"yolox_{size}.pth", size)
-    model.load_state_dict(saved["model"])
     model.cuda().eval()
     report = {"model": str(args.model), "trained_on": saved["games"], "games": {}}
     for path in args.data:

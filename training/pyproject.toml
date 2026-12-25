@@ -1,0 +1,37 @@
+# キャップ検出モデルを学習する環境。解析の環境（ルートの .venv）とは分ける。
+#   uv run --project training python training/train_cap.py ...
+[project]
+name = "cap-training"
+version = "0.1.0"
+description = "キャップ検出モデル（YOLOX）の学習と書き出し"
+requires-python = "==3.12.*"
+dependencies = [
+  "loguru>=0.7",
+  "numpy>=2",
+  "onnx>=1.17",
+  "onnxruntime>=1.20",
+  "opencv-python-headless>=4.9",
+  "psutil>=6",
+  "pytest>=8",
+  "tabulate>=0.9",
+  "torch==2.14.1",
+  "torchvision==0.29.1",
+  "tqdm>=4.66",
+]
+
+[tool.uv]
+package = false
+
+# 学習は NVIDIA GPU で行う。macOS では書き出しとテストだけができる
+[tool.uv.sources]
+torch = { index = "pytorch-cu126", marker = "sys_platform != 'darwin'" }
+torchvision = { index = "pytorch-cu126", marker = "sys_platform != 'darwin'" }
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.pytest.ini_options]
+testpaths = ["."]
+pythonpath = [".", "../src"]

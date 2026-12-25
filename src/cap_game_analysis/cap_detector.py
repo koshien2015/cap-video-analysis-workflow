@@ -24,7 +24,7 @@ Detector = Callable[[Sequence[np.ndarray]], list[Detection]]
 
 
 def prepare(frames: Mapping[int, np.ndarray], offset: int, step: int, region: Region) -> np.ndarray:
-    """学習のとき（scripts/train_cap.py）と同じ入力を作る。"""
+    """学習のとき（training/train_cap.py）と同じ入力を作る。"""
     views = []
     for k in (offset - step, offset, offset + step):
         gray = np.rint(crop(frames[k], *region) @ GRAY).astype(np.float32)

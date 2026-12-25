@@ -44,7 +44,7 @@ flowchart TD
 
 Windows、macOS、Linux で動くように作っている。準備の手順は OS ごとに違うので、[環境の準備](docs/setup.md)を参照。解析は NVIDIA GPU があると速く、無ければ CPU で動く。動作を確かめたのは Windows と Linux で、macOS の実機ではまだ確かめていない。
 
-キャップの軌道をモデルで求めるには、`models/cap.onnx` も要る。重みはリポジトリに入れていないので、持っている PC からコピーするか、[学習して作る](docs/cap-detector.md)。
+キャップの軌道をモデルで求めるには、`models/cap.onnx` も要る。準備のスクリプトが取得する（[配布先の URL は未設定](docs/setup.md#キャップ検出モデル)で、今は持っている PC からコピーする）。素材を足して学習し直す手順は[キャップ検出モデル](docs/cap-detector.md)を参照。
 
 ## アプリを開く
 
@@ -149,6 +149,7 @@ analysis-workspace/            動画から作ったもの。リポジトリに�
 └─ cap.sqlite                  集計用。毎回作り直す
 app/                           ブラウザの画面と、その API
 models/                        キャップ検出モデル。リポジトリには入らない
+training/                      キャップ検出モデルの学習、書き出し、配布情報の更新
 ```
 
 **消すと戻せないのは、`inputs.sqlite`、各試合の `config.json`、`reports/` の `*-truth.csv` と `truth.csv`。** ほかは動画があれば作り直せる。入力の控えは `uv run --no-sync inputs --export 控えのフォルダ` で CSV に書き出せる。

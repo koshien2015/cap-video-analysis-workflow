@@ -1,6 +1,5 @@
-"""学習用の環境（.venv-train）でだけ動く。"""
+"""YOLOX のソースがあるときだけ動く。"""
 
-import sys
 from pathlib import Path
 
 import cv2
@@ -14,7 +13,6 @@ torch = pytest.importorskip("torch")
 ROOT = Path(__file__).resolve().parents[1]
 if not (ROOT / "models" / "yolox-src").is_dir():
     pytest.skip("YOLOX のソースが無い", allow_module_level=True)
-sys.path.insert(0, str(ROOT / "scripts"))
 import train_cap  # noqa: E402
 
 
@@ -71,3 +69,19 @@ def test_差の入力では止まった物が灰色になり動いた物だけ�
     out = train_cap.differences(images)
     assert (out[0, 1:, 1, 1] == 128).all()
     assert (out[0, 1:, 5, 5] > 200).all()
+
+
+def test_学習したモデルは公式の重みが無くても同じ中身で読み戻せる(tmp_path):
+    model = train_cap.build_model()
+    torch.save({"model": model.state_dict(), "input": "diff", "size": "s", "games": ["g1"]}, tmp_path / "cap.pth")
+    again, saved = train_cap.load_trained(tmp_path / "cap.pth")
+    assert saved == {"input": "diff", "size": "s", "games": ["g1"]}
+    assert all(torch.equal(a, b) for a, b in zip(model.state_dict().values(), again.state_dict().values(), strict=True))
+
+
+@pytest.mark.parametrize("kind, held, message", [("diff", ["g1", "g3"], "g1"), ("rgb", [], "入力の作り方")])
+def test_続きから学習するとき元のモデルが見た試合では採点しない(kind, held, message):
+    base = {"input": "diff", "games": ["g1", "g2"]}
+    train_cap.check_base(base, "diff", ["g3"])
+    with pytest.raises(ValueError, match=message):
+        train_cap.check_base(base, kind, held)
