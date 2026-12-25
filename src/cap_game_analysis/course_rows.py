@@ -55,7 +55,7 @@ def frame_size(ws: Workspace) -> tuple[int, int]:
         video = cv2.VideoCapture(str(clip_path(directory)))
         size = int(video.get(cv2.CAP_PROP_FRAME_WIDTH)), int(video.get(cv2.CAP_PROP_FRAME_HEIGHT))
         video.release()
-        if all(size):
+        if min(size) > 0:  # 開けない動画は、OpenCV の版によって 0 か -1 になる
             return size
     raise TruthError("動画の大きさが分かりません。先に cap-sheet を実行してください")
 

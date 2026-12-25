@@ -10,6 +10,7 @@ from cap_game_analysis.camera import PLATE_M, RUBBER_M, Camera, solve_camera
 from cap_game_analysis.course import (CapPosition, Zone, _at_sweep, correlation, in_zone, needed_pitches, position_at, read_bounces,
                                       read_points, relate)
 from cap_game_analysis.course_cli import main, sheet_main
+from cap_game_analysis.course_rows import frame_size
 from cap_game_analysis.evaluate import TruthError
 from cap_game_analysis.workspace import Workspace, read_json, write_json
 from test_captrack import ws  # noqa: F401
@@ -253,3 +254,13 @@ def test_設定や軌道が無ければ終了コード2(ws, tmp_path):  # noqa: 
     _with_marks(w)
     assert main(["--out", str(w.root)]) == 2
     assert main(["--out", str(tmp_path / "none")]) == 2
+
+
+def test_動画の無い球は飛ばして次の球から画面の大きさを読む(tmp_path, video_factory):
+    w = Workspace(tmp_path / "game")
+    for name in ("pitch-0001", "pitch-0002"):
+        (w.pitches / name).mkdir(parents=True)
+    with pytest.raises(TruthError, match="大きさが分かりません"):
+        frame_size(w)
+    shutil.copy(video_factory([np.zeros((120, 160, 3), np.uint8)] * 3), w.pitches / "pitch-0002" / "clip.mp4")
+    assert frame_size(w) == (160, 120)
