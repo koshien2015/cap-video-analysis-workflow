@@ -23,7 +23,8 @@ import cv2
 
 from .config import ConfigError, parse_config
 from .console import tolerate_unprintable
-from .evaluate import NOT_VISIBLE, TruthError, read_events, read_release_frames, true_pitch_ids
+from .evaluate import NOT_VISIBLE, TruthError, read_events, read_release_frames
+from .inputs import true_pitch_ids
 from .keyframes import KEYFRAMES_VERSION, Release, find_release, home_direction
 from .pitches import read_fixes
 from .posetrack import PoseTrack, from_pose_json

@@ -69,15 +69,6 @@ def read_events(ws: Workspace) -> dict:
     return data
 
 
-def true_pitch_ids(ws: Workspace, events: list[dict]) -> list[str]:
-    """人が投球とした区間。正解がまだ無ければ、判定が投球の区間。"""
-    path = ws.reports / "truth.csv"
-    if path.is_file():
-        labels = read_truth(path).labels
-        return [e["pitch_id"] for e in events if labels.get(e["pitch_id"])]
-    return [e["pitch_id"] for e in events if e["is_pitch"]]
-
-
 def _ratio(a: int, b: int) -> float | None:
     return round(a / b, 4) if b else None
 

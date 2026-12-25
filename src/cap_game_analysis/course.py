@@ -90,11 +90,6 @@ def read_points(path: Path) -> dict[str, dict[int, Point]]:
     return result
 
 
-def read_all_points(reports: Path) -> dict[str, dict[int, Point]]:
-    """人か AI が読んだ球はその位置を、読んでいない球は track-cap がモデルで求めた位置を使う。球の中では混ぜない。"""
-    return {k: v for name in (AUTO_POINTS, READ_POINTS) if (reports / name).is_file() for k, v in read_points(reports / name).items()}
-
-
 def read_bounces(path: Path) -> dict[str, int]:
     """投球 → 床に着いた後の最初のコマ。床に着く前の球だけがコースを表すので、ここから先の位置は使わない。"""
     result: dict[str, int] = {}

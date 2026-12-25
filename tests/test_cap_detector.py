@@ -4,10 +4,11 @@ import pytest
 from cap_game_analysis.cap_cli import main, run
 from cap_game_analysis.cap_dataset import INPUT
 from cap_game_analysis.cap_detector import FIRST, LAST, locate, prepare
-from cap_game_analysis.course import read_all_points, read_points
+from cap_game_analysis.course import read_points
 from cap_game_analysis.course_cli import sheet_main
 from cap_game_analysis.course_rows import build_rows
-from cap_game_analysis.workspace import read_json
+from cap_game_analysis.inputs import all_points
+from cap_game_analysis.workspace import Workspace, read_json
 from test_captrack import ws  # noqa: F401
 from test_course import _with_marks
 from test_keyframes import RELEASE
@@ -109,10 +110,12 @@ def test_軌道が決まらない球は位置を書かずに知らせ読み取�
 
 def test_読み取った球はモデルの位置より優先する(tmp_path):
     head = "pitch_id,frame_index,x,y\n"
-    (tmp_path / "cap-auto.csv").write_text(head + "pitch-0001,10,1,1\npitch-0001,11,2,2\npitch-0002,20,3,3\n", encoding="utf-8")
-    assert set(read_all_points(tmp_path)) == {"pitch-0001", "pitch-0002"}
-    (tmp_path / "cap-points.csv").write_text(head + "pitch-0001,10,9,9\n", encoding="utf-8")
-    assert read_all_points(tmp_path) == {"pitch-0001": {10: (9, 9)}, "pitch-0002": {20: (3, 3)}}
+    w = Workspace(tmp_path)
+    w.reports.mkdir()
+    (w.reports / "cap-auto.csv").write_text(head + "pitch-0001,10,1,1\npitch-0001,11,2,2\npitch-0002,20,3,3\n", encoding="utf-8")
+    assert set(all_points(w)) == {"pitch-0001", "pitch-0002"}
+    (w.reports / "cap-points.csv").write_text(head + "pitch-0001,10,9,9\n", encoding="utf-8")
+    assert all_points(w) == {"pitch-0001": {10: (9, 9)}, "pitch-0002": {20: (3, 3)}}
 
 
 def test_モデルが無ければ終了コード2(game, capsys):

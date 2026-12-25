@@ -16,8 +16,9 @@ from cap_game_analysis.cap_dataset import crop, region_of
 from cap_game_analysis.cap_detector import FIRST, LAST, YoloxCapDetector, candidates
 from cap_game_analysis.cap_path import fit_path
 from cap_game_analysis.config import RuntimeConfig
-from cap_game_analysis.course import position_at, read_points
+from cap_game_analysis.course import position_at
 from cap_game_analysis.course_rows import marks_of
+from cap_game_analysis.inputs import load_inputs
 from cap_game_analysis.pitches import iter_pitches
 from cap_game_analysis.video import iter_picked, probe
 from cap_game_analysis.workspace import Workspace, write_json
@@ -60,7 +61,7 @@ def main() -> int:
     args = p.parse_args()
     ws, info = Workspace(args.out), probe(args.video)
     left, top, side = region_of(marks_of(ws), (info.width, info.height))
-    truth, pace = read_points(ws.reports / "cap-points.csv"), info.fps / 30
+    truth, pace = load_inputs(ws).points, info.fps / 30
     step = max(1, round(pace))
     releases = {q.pitch_id: q.release.frame for q in iter_pitches(ws) if q.release.frame is not None}
     window = range(round(FIRST * pace) - step, round(LAST * pace) + step + 1)

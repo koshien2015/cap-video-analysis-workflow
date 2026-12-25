@@ -8,12 +8,14 @@ import cv2
 
 from .camera import Camera, solve_camera
 from .config import ConfigError, MarksConfig
-from .course import (AUTO_POINTS, READ_POINTS, SWEEP_FRACTION, Point, batter_side, in_zone, measure_delivery, position_at, read_all_points, read_bounces,
+from .course import (READ_POINTS, SWEEP_FRACTION, Point, batter_side, in_zone, measure_delivery, position_at,
                      strike_zone)
 from .evaluate import TruthError
+from .inputs import all_points, load_inputs
 from .form import measure_form
 from .keyframes import home_direction
-from .pitches import OUTCOME_LABELS, Pitch, game_config, iter_pitches
+from .labels import OUTCOME_LABELS
+from .pitches import Pitch, game_config, iter_pitches
 from .posetrack import PoseTrack, from_pose_json
 from .workspace import Workspace, read_json
 
@@ -59,10 +61,9 @@ def _frame_size(ws: Workspace) -> tuple[int, int]:
 
 def load_setup(ws: Workspace) -> Setup:
     """キャップの位置をまだ読んでいなければ、points は空になる。"""
-    marks, size, config, path = marks_of(ws), _frame_size(ws), game_config(ws), ws.reports / READ_POINTS
-    found = path.is_file()
+    marks, size, config = marks_of(ws), _frame_size(ws), game_config(ws)
     return Setup(ws, marks, size, solve_camera(marks, size), home_direction(config.roles), {s.name: s.person for s in config.pitchers},
-                 read_all_points(ws.reports), read_bounces(path) if found else {})
+                 all_points(ws), load_inputs(ws).bounces)
 
 
 def measure_row(setup: Setup, p: Pitch) -> dict:
@@ -97,7 +98,7 @@ def build_rows(ws: Workspace) -> list[dict]:
     marks_of(ws)
     if read_json(ws.reports / "cap-sheets" / "index.json") is None:
         raise TruthError("先に cap-sheet を実行してください")
-    if not any((ws.reports / name).is_file() for name in (READ_POINTS, AUTO_POINTS)):
+    if not all_points(ws):
         raise TruthError(f"キャップの位置がありません: {ws.reports / READ_POINTS}")
     setup = load_setup(ws)
     rows = [measure_row(setup, p) for p in iter_pitches(ws)

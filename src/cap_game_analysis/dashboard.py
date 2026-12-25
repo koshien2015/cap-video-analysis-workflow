@@ -20,7 +20,9 @@ from .console import tolerate_unprintable
 from .course import METRICS
 from .course_rows import PRACTICE
 from .evaluate import TruthError
-from .pitches import OUTCOMES, game_config, iter_pitches
+from .inputs import load_inputs
+from .labels import OUTCOMES
+from .pitches import game_config, iter_pitches
 from .insights import MIN_PER_TYPE
 from .relations import relate_ball, spread
 from .store import build_database
@@ -117,7 +119,7 @@ def build_data(database: Path, games: Path) -> dict:
                 releases += 1
                 skeletons[key] = _skeleton(pitch, spots.get(key, []))
         played.append({"id": g["game_id"], "playedOn": g["played_on"] or "", "venue": g["venue"] or "", "status": {
-            "pitches": len(own), "confirmed": (ws.reports / "truth.csv").is_file(), "marks": game_config(ws).marks is not None,
+            "pitches": len(own), "confirmed": load_inputs(ws).truth is not None, "marks": game_config(ws).marks is not None,
             "released": releases, "results": sum(bool(p["outcome"]) for p in own), "typed": sum(bool(p["type"]) for p in own),
             "course": sum(p["course"] is not None or p["bounced"] for p in own)}})
     return {"version": VERSION, "games": played, "metrics": [{"key": k, "label": label, "help": text} for k, label, text in METRICS],

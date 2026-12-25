@@ -19,9 +19,10 @@ import numpy as np
 
 from .config import ConfigError, MarksConfig
 from .console import tolerate_unprintable
-from .course import read_points
+from .course import READ_POINTS
 from .course_rows import marks_of
 from .evaluate import TruthError, read_events
+from .inputs import load_inputs
 from .pitches import game_config, iter_pitches
 from .video import VideoError, fingerprint, iter_picked, probe
 from .workspace import Workspace, write_json
@@ -113,7 +114,9 @@ def score_detections(truth: Sequence[tuple[float, float] | None], found: Sequenc
 
 
 def build(ws: Workspace, video: Path, dataset: Path, log: Callable[[str], None]) -> Path:
-    marks, points = marks_of(ws), read_points(ws.reports / "cap-points.csv")
+    marks, points = marks_of(ws), load_inputs(ws).points
+    if not points:
+        raise TruthError(f"キャップの位置がありません: {ws.reports / READ_POINTS}")
     video_id = fingerprint(video)
     if video_id != read_events(ws)["video_id"]:
         raise VideoError(f"解析したときと違う動画です: {video}")

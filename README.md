@@ -128,11 +128,12 @@ analysis-workspace/            動画から作ったもの。リポジトリに�
 │  ├─ pitches/pitch-NNNN/      1球ごとの骨格、動画、軌道
 │  └─ reports/                 確認や入力のページと、人が入力した CSV
 ├─ dashboard/index.html        全試合の分析画面
+├─ inputs.sqlite               人が入力したものの原本
 └─ cap.sqlite                  集計用。毎回作り直す
 models/                        キャップ検出モデル。リポジトリには入らない
 ```
 
-**消すと戻せないのは、`config.json` と `reports/` の CSV のうち人が入力したもの**（`truth.csv`、`pitch-results.csv`、`cap-points.csv`、`release-fixes.csv` など）。ほかは動画があれば作り直せる。
+**消すと戻せないのは、`inputs.sqlite`、各試合の `config.json`、`reports/` の `*-truth.csv` と `truth.csv`。** ほかは動画があれば作り直せる。入力の控えは `.\.venv\Scripts\inputs.exe --export 控えのフォルダ` で CSV に書き出せる。
 
 分析画面の HTML には選手の名前、骨格、結果が入る。ファイルを渡す相手に注意する。
 
