@@ -13,18 +13,17 @@ from itertools import groupby
 from pathlib import Path
 
 from .at_bats import CHECK, FIXED, KINDS, MATCHED, AtBat, BookAtBat, BookPitch, Count, doubt_gaps, long_gaps, match, split
-from .config import ConfigError, MarksConfig
+from .config import ConfigError
 from .console import tolerate_unprintable
-from .course import batter_side
 from .course_rows import frame_size
 from .evaluate import TruthError, read_events
 from .inputs import Link, load_inputs, load_links, true_pitch_ids
 from .labels import GROUPS, OUTCOME_LABELS, PITCH_TYPES
 from .matches import match_of
-from .pitches import Pitch, game_config
-from .posetrack import from_pose_json
+from .measures import Measures
+from .pitches import Throw, game_config
 from .scorebook import SIDES, at_bats
-from .workspace import Workspace, read_json
+from .workspace import Workspace
 
 HALF_LABELS = {"top": "表", "bottom": "裏"}
 
@@ -70,8 +69,8 @@ class _Video:
     """投球練習を除いた投球"""
     unfinished: bool
     """最後の投球より後に、投球かどうかをまだ決めていない区間があるか"""
-    marks: MarksConfig | None
-    width: int
+    measured: Measures | None
+    """投手板とベースの位置が無ければ None。打者の左右は分からない"""
 
 
 @dataclass(frozen=True)
@@ -82,11 +81,7 @@ class _Ball:
 
 def _side(own: list[_Ball]) -> str | None:
     """映像から見た打者の左右。1球ごとの推定の多数決。"""
-    votes = Counter()
-    for video, pid in ((b.video, b.pitch_id) for b in own if b.video.marks):
-        pose = read_json(video.ws.pitch_dir(pid) / "batter.pose.json")
-        if pose and (side := batter_side(from_pose_json(pose), video.marks, video.width)):
-            votes[side] += 1
+    votes = Counter(side for b in own if b.video.measured and (side := b.video.measured.side(b.pitch_id)))
     best = votes.most_common(2)
     return best[0][0] if best and (len(best) == 1 or best[0][1] > best[1][1]) else None
 
@@ -118,14 +113,14 @@ def _load(ws: Workspace) -> _Video:
     events, inputs, config = read_events(ws)["events"], load_inputs(ws), game_config(ws)
     outcomes = {pid: r.outcome for pid, r in inputs.results.items()}
     try:
-        marks, width = config.marks, frame_size(ws)[0] if config.marks else 0
+        measured = Measures(ws) if config.marks and frame_size(ws) else None
     except TruthError:
-        marks, width = None, 0
+        measured = None  # 動画の大きさが分からない
     ids = [pid for pid in true_pitch_ids(ws, events) if outcomes.get(pid) != "no_batter"]
     truth = inputs.truth
     unfinished = truth is not None and any(truth.get(e["pitch_id"]) is None for e in events if not ids or e["pitch_id"] > ids[-1])
     return _Video(ws, load_links(ws), outcomes, inputs.at_bats, {e["pitch_id"]: e["start_sec"] for e in events},
-                  ids, unfinished, marks, width)
+                  ids, unfinished, measured)
 
 
 def _videos_of(ws: Workspace) -> list[_Video]:
@@ -193,6 +188,9 @@ def at_bats_of(ws: Workspace, fixes: dict[str, int | None] | None = None) -> lis
             found = split(kinds, pins)
         for a in doubt_gaps(found, _gaps(balls)):
             rows.append(_row(len(rows) + 1, a, balls, link))
+    for video in videos:
+        if video.measured:
+            video.measured.save()
     return rows
 
 
@@ -203,7 +201,7 @@ def own_rows(ws: Workspace, rows: list[AtBatRow]) -> list[AtBatRow]:
     return [r for r in cut if r.pitches or alone]
 
 
-def labelled(pitch: Pitch, place: Place | None) -> tuple[Pitch, str | None]:
+def labelled(pitch: Throw, place: Place | None) -> tuple[Throw, str | None]:
     """人が結果も球種も入力していない球は、スコアブックの記録で埋める。(投球, 出どころ) を返す。"""
     if pitch.outcome or pitch.pitch_type:
         return pitch, "human"

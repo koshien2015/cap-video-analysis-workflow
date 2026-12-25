@@ -62,8 +62,13 @@ def frame_size(ws: Workspace) -> tuple[int, int]:
 
 def load_setup(ws: Workspace) -> Setup:
     """キャップの位置をまだ読んでいなければ、points は空になる。"""
-    marks, size, config = marks_of(ws), frame_size(ws), game_config(ws)
-    return Setup(ws, marks, size, solve_camera(marks, size), home_direction(config.roles), {s.name: s.person for s in config.pitchers},
+    return setup_of(ws, marks_of(ws), frame_size(ws))
+
+
+def setup_of(ws: Workspace, marks: MarksConfig, size: tuple[int, int], camera: Camera | None = None) -> Setup:
+    """camera は、もう求めてあれば渡す。"""
+    config = game_config(ws)
+    return Setup(ws, marks, size, camera or solve_camera(marks, size), home_direction(config.roles), {s.name: s.person for s in config.pitchers},
                  all_points(ws), load_inputs(ws).bounces)
 
 

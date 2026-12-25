@@ -43,15 +43,16 @@ def pitcher_of(pid: str, spans: tuple[PitcherSpan, ...]) -> str:
     return names[-1] if names else "投手"
 
 
-@dataclass(frozen=True)
-class Pitch:
+@dataclass(frozen=True, kw_only=True)
+class Throw:
+    """骨格を読まなくても分かること。"""
+
     pitch_id: str
     pitcher: str
     start_sec: float
     start_frame: int
-    fps: float
-    track: PoseTrack
-    release: Release
+    fix: int | None
+    """人が直したリリースのコマ"""
     pitch_type: str
     outcome: str
     group: str
@@ -59,25 +60,39 @@ class Pitch:
     speed_kmh: float | None = None
 
 
-def iter_pitches(ws: Workspace) -> Iterator[Pitch]:
+@dataclass(frozen=True, kw_only=True)
+class Pitch(Throw):
+    fps: float
+    track: PoseTrack
+    release: Release
+
+
+def iter_throws(ws: Workspace) -> Iterator[Throw]:
     config, own = game_config(ws), load_inputs(ws)
     results = own.results
-    direction = home_direction(config.roles)
-    data = read_events(ws)
-    events = data["events"]
+    events = read_events(ws)["events"]
     selected, fixes = set(true_pitch_ids(ws, events)), read_fixes(ws, events)
     for event in events:
         pid = event["pitch_id"]
         if pid not in selected:
             continue
-        pose = read_json(ws.pitch_dir(pid) / "pitcher.pose.json")
-        track = from_pose_json(pose)
         result = results.get(pid, Result("", None, ""))
-        yield Pitch(
+        yield Throw(
             pitch_id=pid, pitcher=pitcher_of(pid, config.pitchers),
-            start_sec=event["start_sec"], start_frame=event["start_frame"],
-            fps=pose["meta"].get("fps", data["fps"]),
-            track=track, release=release_of(track, direction, fixes.get(pid)),
+            start_sec=event["start_sec"], start_frame=event["start_frame"], fix=fixes.get(pid),
             pitch_type="" if result.pitch_type is None else PITCH_TYPES[result.pitch_type], outcome=OUTCOME_LABELS.get(result.outcome, ""),
             group=GROUPS.get(result.outcome, "strike"), memo=result.memo, speed_kmh=own.speeds.get(pid),
         )
+
+
+def read_pitch(ws: Workspace, throw: Throw, fps: float, direction: int | None) -> Pitch:
+    """fps は、骨格に書いていないときに使う。"""
+    pose = read_json(ws.pitch_dir(throw.pitch_id) / "pitcher.pose.json")
+    track = from_pose_json(pose)
+    return Pitch(**vars(throw), fps=pose["meta"].get("fps", fps), track=track, release=release_of(track, direction, throw.fix))
+
+
+def iter_pitches(ws: Workspace) -> Iterator[Pitch]:
+    fps, direction = read_events(ws)["fps"], home_direction(game_config(ws).roles)
+    for throw in iter_throws(ws):
+        yield read_pitch(ws, throw, fps, direction)

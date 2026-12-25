@@ -1,6 +1,7 @@
 """試合ごとの作業フォルダを、集計用の SQLite 1つにまとめる。
 
-元のデータは作業フォルダの骨格と入力 CSV で、SQLite はそこから毎回作り直す。表を直しても移行は要らない。
+元のデータは作業フォルダの骨格と入力で、SQLite はそこから毎回作り直す。表を直しても移行は要らない。
+1球ずつの時間のかかる計算だけは、measures.py が残した値を使う。
 """
 
 from __future__ import annotations
@@ -14,13 +15,12 @@ from pathlib import Path
 
 from .at_bat_rows import AtBatRow, Place, at_bats_of, labelled
 from .config import GameConfig
-from .course import COURSE_VERSION, SWEEP_FRACTION
-from .course_rows import NO_BATTER, PRACTICE, Setup, load_setup, measure_row
+from .course import COURSE_VERSION
+from .course_rows import PRACTICE
 from .evaluate import TruthError, read_events
-from .features import measure_features
 from .matches import match_of
-from .pitches import Pitch, game_config, iter_pitches
-from .trajectory import estimate
+from .measures import Flight, measures
+from .pitches import game_config, iter_throws
 from .workspace import Workspace
 
 SCHEMA = """
@@ -72,24 +72,13 @@ def _teams(config: GameConfig, game: str, db: sqlite3.Connection) -> None:
                    "WHERE pitchers.team = ''", (person, span.name, span.team))
 
 
-def _add_course(db: sqlite3.Connection, key: str, setup: Setup, pitch: Pitch) -> None:
-    release = pitch.release.frame
-    if release is None or pitch.outcome == PRACTICE:
-        return
-    points, bounce = setup.points.get(pitch.pitch_id, {}), setup.bounces.get(pitch.pitch_id)
-    row = measure_row(setup, pitch)
-    course, zone, own = row["courses"][0] or (None, None), row["zone"], row["values"][SWEEP_FRACTION]
-    side = None if row["side"] == NO_BATTER else row["side"]
+def _add_course(db: sqlite3.Connection, key: str, f: Flight) -> None:
     db.execute("INSERT INTO courses VALUES (?,?,?,?,?,?,?,?,?)", (
-        key, *course, row["extended"], row["bounced"], zone and zone.bottom, zone and zone.top, row["in_zone"], side))
+        key, *(f.course or (None, None)), f.extended, f.bounced, *(f.zone or (None, None)), f.in_zone, f.side))
     db.executemany("INSERT INTO trajectory VALUES (?,?,?,?,?,?,?)", (
-        (key, s.at_sec, s.px, s.py, s.x, s.z, s.bounced)
-        for s in estimate(points, release, pitch.fps, setup.camera, setup.marks, bounce)))
-    for name, value in own.items():
-        if value is not None:
-            moved = [abs(m[name] - value) for m in row["moved"] if m[name] is not None]
-            db.execute("INSERT INTO metrics VALUES (?,?,?,?,?,?)",
-                       (key, f"delivery_{name}", None, value, max(moved, default=None), COURSE_VERSION))
+        (key, s.at_sec, s.px, s.py, s.x, s.z, s.bounced) for s in f.spots))
+    db.executemany("INSERT INTO metrics VALUES (?,?,?,?,?,?)", (
+        (key, f"delivery_{name}", None, value, moved, COURSE_VERSION) for name, value, moved in f.delivery))
 
 
 @contextmanager
@@ -133,30 +122,27 @@ def _add_game(db: sqlite3.Connection, ws: Workspace) -> None:
 
 
 def _add_pitches(db: sqlite3.Connection, ws: Workspace, places: dict[tuple[str, str], tuple[str, AtBatRow, Place]]) -> None:
-    game, config, data = ws.root.name, game_config(ws), read_events(ws)
+    game, config, fps = ws.root.name, game_config(ws), read_events(ws)["fps"]
     people = {s.name: s.person or f"{game}_{s.name}" for s in config.pitchers}
-    setup = load_setup(ws) if config.marks else None
     order: dict[str, int] = {}
-    for original in iter_pitches(ws):
-        at_bat, _, place = places.get((game, original.pitch_id), (None, None, None))
-        pitch, source = labelled(original, place)
-        pid, name = pitch.pitch_id, pitch.pitcher
-        pitcher = people.get(name, f"{game}_{name}")
-        order[pitcher] = order.get(pitcher, 0) + 1
-        key = f"{game}/{pid}"
-        release, hand = pitch.release.frame, pitch.release.throwing_hand
-        features = measure_features(pitch.track, release, hand, data["fps"])
-        db.execute("INSERT OR IGNORE INTO pitchers VALUES (?,?,?)", (pitcher, name, ""))
-        db.execute("INSERT INTO pitches VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
-            key, game, pitcher, pid, order[pitcher], pitch.pitch_type or None, pitch.outcome or None, pitch.group,
-            None if release is None else release / data["fps"], hand,
-            "・".join(v for v in (features.form.reason, pitch.memo) if v) or None,
-            source, at_bat, place and place.number, *(place.count if place and place.count else (None, None)), pitch.speed_kmh))
-        db.executemany("INSERT INTO metrics VALUES (?,?,?,?,?,?)", (
-            (key, m.name, m.at_sec, m.value, m.release_error, m.version) for m in features.metrics
-        ))
-        if setup:
-            _add_course(db, key, setup, pitch)
+    with measures(ws) as measured:
+        for original in iter_throws(ws):
+            at_bat, _, place = places.get((game, original.pitch_id), (None, None, None))
+            pitch, source = labelled(original, place)
+            pid, name = pitch.pitch_id, pitch.pitcher
+            pitcher = people.get(name, f"{game}_{name}")
+            order[pitcher] = order.get(pitcher, 0) + 1
+            key, body = f"{game}/{pid}", measured.body(original)
+            db.execute("INSERT OR IGNORE INTO pitchers VALUES (?,?,?)", (pitcher, name, ""))
+            db.execute("INSERT INTO pitches VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+                key, game, pitcher, pid, order[pitcher], pitch.pitch_type or None, pitch.outcome or None, pitch.group,
+                None if body.release is None else body.release / fps, body.hand,
+                "・".join(v for v in (body.reason, pitch.memo) if v) or None,
+                source, at_bat, place and place.number, *(place.count if place and place.count else (None, None)), pitch.speed_kmh))
+            db.executemany("INSERT INTO metrics VALUES (?,?,?,?,?,?)", (
+                (key, m.name, m.at_sec, m.value, m.release_error, m.version) for m in body.metrics))
+            if config.marks and body.release is not None and pitch.outcome != PRACTICE:
+                _add_course(db, key, measured.flight(original))
 
 
 def build_database(games: Path, path: Path) -> tuple[list[str], list[str]]:
