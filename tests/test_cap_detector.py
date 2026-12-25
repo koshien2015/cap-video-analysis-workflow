@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from cap_game_analysis.cap_cli import main, run
-from cap_game_analysis.cap_dataset import REGION
+from cap_game_analysis.cap_dataset import INPUT
 from cap_game_analysis.cap_detector import FIRST, LAST, locate, prepare
 from cap_game_analysis.course import read_all_points, read_points
 from cap_game_analysis.course_cli import sheet_main
@@ -12,7 +12,7 @@ from test_captrack import ws  # noqa: F401
 from test_course import _with_marks
 from test_keyframes import RELEASE
 
-ORIGIN = (100, 50)
+REGION = (100, 50, 448)
 
 
 def _frames(step, last=45, cap=True):
@@ -38,22 +38,25 @@ class Bright:
         for image in images:
             moved = np.minimum(image[1], image[2])
             y, x = np.argwhere(moved >= moved.max() - 2).mean(axis=0)
-            result.append(((x + 0.5) / 2 - 0.5, (y + 0.5) / 2 - 0.5, 0.3 if moved.max() > 140 else 0.0))
+            result.append((x + 0.5, y + 0.5, 0.3 if moved.max() > 140 else 0.0))
         return result
 
 
-def test_入力は範囲を2倍に拡大した今のコマと前後との差():
+@pytest.mark.parametrize("region", [REGION, (120, 60, 293), (80, 40, 502)])
+def test_入力は範囲を拡大した今のコマと前後との差(region):
     frames = _frames(1)
-    image = prepare(frames, 5, 1, ORIGIN)
-    assert image.shape == (3, 2 * REGION, 2 * REGION) and image.dtype == np.float32
+    image = prepare(frames, 5, 1, region)
+    zoom = INPUT / region[2]
+    assert image.shape == (3, INPUT, INPUT) and image.dtype == np.float32
     assert image[1, -1, -1] == 128 and image[2, -1, -1] == 128
     x, y = _at(5)
-    assert image[1, round((y - ORIGIN[1]) * 2), round((x - ORIGIN[0]) * 2)] > 180
+    assert image[1, round((y - region[1]) * zoom), round((x - region[0]) * zoom)] > 180
 
 
+@pytest.mark.parametrize("region", [REGION, (150, 100, 330)])
 @pytest.mark.parametrize("fps, step", [(30, 1), (60, 2)])
-def test_fpsが違っても同じ時刻のコマから元の動画の位置を返す(fps, step):
-    points = locate(_frames(step), ORIGIN, fps, Bright())
+def test_fpsや倍率が違っても同じ時刻のコマから元の動画の位置を返す(fps, step, region):
+    points = locate(_frames(step), region, fps, Bright())
     assert min(points) >= FIRST * step and max(points) <= LAST * step
     assert len(points) >= 12
     for offset, (x, y) in points.items():
@@ -61,8 +64,8 @@ def test_fpsが違っても同じ時刻のコマから元の動画の位置を�
 
 
 def test_キャップが写っていなければ何も返さない():
-    assert locate(_frames(1, cap=False), ORIGIN, 30, Bright()) == {}
-    assert locate({}, ORIGIN, 30, Bright()) == {}
+    assert locate(_frames(1, cap=False), REGION, 30, Bright()) == {}
+    assert locate({}, REGION, 30, Bright()) == {}
 
 
 @pytest.fixture
@@ -76,7 +79,7 @@ def game(ws):  # noqa: F811
 def _moving(images):
     """1回の呼び出しごとに、右へ進む点を返す。"""
     _moving.count += len(images)
-    return [(100 + 8.0 * (_moving.count - len(images) + i), 200.0, 0.6) for i in range(len(images))]
+    return [(100 + 40.0 * (_moving.count - len(images) + i), 400.0, 0.6) for i in range(len(images))]
 
 
 def test_モデルの位置をCSVに書きコースの集計に使う(game):

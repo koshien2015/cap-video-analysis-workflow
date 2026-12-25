@@ -2,7 +2,8 @@
 
     cap-dataset --video C1516.MP4 --out analysis-workspace/games/c1516 --dataset analysis-workspace/cap-dataset
 
-キャップは 1920x1080 の映像でも 5〜10px しかない。画面全体を縮めると消えるので、ホームベースの周りを原寸で切り出す。
+キャップは 1920x1080 の映像でも 5〜10px しかない。画面全体を縮めると消えるので、ホームベースの周りだけを原寸で切り出す。
+撮る距離で写る大きさが変わるので、検出する範囲は、拡大した後のベースの幅がどの試合でも同じになるように決める。
 1件に前・今・次の3コマを入れる。止まった白い物（靴や服の文字）と区別する手がかりになるため。
 """
 
@@ -25,13 +26,15 @@ from .pitches import game_config, iter_pitches
 from .video import VideoError, fingerprint, iter_picked, probe
 from .workspace import Workspace, write_json
 
-DATASET_VERSION = "cap-dataset/0.1"
-REGION = 448
-"""検出する範囲の一辺（元の動画の px）。読み取った1,356点がすべて入る大きさ"""
+DATASET_VERSION = "cap-dataset/0.2"
+INPUT = 896
+"""モデルの入力の一辺（px）。検出する範囲をこの大きさに拡大する"""
+PLATE = 150
+"""入力の中での、ベースの幅（px）"""
+CUT = 544
+"""学習データに残す範囲の一辺（元の動画の px）。学習で範囲をずらせるよう、検出する範囲より広く取る"""
 ABOVE = 0.75
 """範囲のうち、ベースより上に取る割合"""
-MARGIN = 48
-"""学習のときに範囲をずらすための余白"""
 BEFORE_RELEASE, NEGATIVE_STEP, NEGATIVES = 12, 6, 3
 """キャップが無いコマは、リリースのこれだけ前から、この間隔で選ぶ（30fps のコマ数）"""
 PATCH = 48
@@ -40,12 +43,19 @@ MIN_CHANGE = 20
 
 Detection = tuple[float, float, float]
 """x, y, 信頼度"""
+Region = tuple[int, int, int]
+"""検出する範囲の左、上、一辺（元の動画の px）"""
 
 
-def region_origin(marks: MarksConfig, size: tuple[int, int]) -> tuple[int, int]:
-    width, height = size
+def _placed(marks: MarksConfig, size: tuple[int, int], side: int, above: float) -> tuple[int, int]:
     (x0, y0), (x1, y1) = marks.plate
-    return round((x0 + x1) / 2 * width - REGION / 2), round((y0 + y1) / 2 * height - REGION * ABOVE)
+    return round((x0 + x1) / 2 * size[0] - side / 2), round((y0 + y1) / 2 * size[1] - above)
+
+
+def region_of(marks: MarksConfig, size: tuple[int, int]) -> Region:
+    (x0, y0), (x1, y1) = marks.plate
+    side = max(1, round(INPUT * float(np.hypot((x1 - x0) * size[0], (y1 - y0) * size[1])) / PLATE))
+    return (*_placed(marks, size, side, side * ABOVE), side)
 
 
 def crop(frame: np.ndarray, x: int, y: int, side: int) -> np.ndarray:
@@ -118,14 +128,16 @@ def build(ws: Workspace, video: Path, dataset: Path, log: Callable[[str], None])
                 targets.setdefault(f, (p.pitch_id, None))
     targets = {f: t for f, t in targets.items() if step <= f < info.frame_count - step}
 
-    left, top = region_origin(marks, (info.width, info.height))
-    origin, side = (left - MARGIN, top - MARGIN), REGION + 2 * MARGIN
+    region = region_of(marks, (info.width, info.height))
+    if region[2] > CUT:
+        raise ConfigError(f"ベースが大きく写りすぎていて、学習データの範囲（{CUT}px）に収まりません: 必要な範囲 {region[2]}px")
+    origin = _placed(marks, (info.width, info.height), CUT, 384)
     wanted = {f + d for f in targets for d in (-step, 0, step)}
     frames: dict[int, np.ndarray] = {}
     sizes: dict[int, tuple[int, int] | None] = {}
     patches: dict[int, dict[int, np.ndarray]] = {}
     for index, frame in iter_picked(info, wanted, game_config(ws).runtime.ffmpeg_threads):
-        frames[index] = crop(frame, *origin, side)
+        frames[index] = crop(frame, *origin, CUT)
         for f in (index - step, index, index + step):
             if f in targets and (xy := targets[f][1]) is not None:
                 patches.setdefault(f, {})[index] = crop(frame, round(xy[0]) - PATCH, round(xy[1]) - PATCH, 2 * PATCH + 1)
@@ -138,11 +150,11 @@ def build(ws: Workspace, video: Path, dataset: Path, log: Callable[[str], None])
     dataset.mkdir(parents=True, exist_ok=True)
     path = dataset / f"{ws.root.name}.npz"
     np.savez(path, images=np.stack([[frames[f + d] for d in (-step, 0, step)] for f in order]), frames=np.array(order),
-             pitches=np.array([targets[f][0] for f in order]), has_cap=caps, centers=centers, origin=np.array(origin),
+             pitches=np.array([targets[f][0] for f in order]), has_cap=caps, centers=centers, origin=np.array(origin), region=np.array(region),
              sizes=np.array([sizes.get(f) or (0, 0) for f in order], dtype=np.float32))
     unknown = sum(sizes.get(f) is None for f, c in zip(order, caps) if c)
     write_json(dataset / f"{ws.root.name}.json", {
-        "dataset_version": DATASET_VERSION, "video_id": video_id, "fps": info.fps, "step": step, "region": REGION, "margin": MARGIN,
+        "dataset_version": DATASET_VERSION, "video_id": video_id, "fps": info.fps, "step": step, "region": region,
         "caps": int(caps.sum()), "empty": int((~caps).sum()), "size_unknown": unknown})
     log(f"{ws.root.name}: キャップ {int(caps.sum())}枚（大きさ不明 {unknown}枚）、キャップなし {int((~caps).sum())}枚")
     return path

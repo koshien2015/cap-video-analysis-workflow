@@ -33,8 +33,8 @@ def main() -> int:
     report = {"model": str(args.model), "trained_on": saved["games"], "games": {}}
     for path in args.data:
         g = train_cap.load(path, saved["input"])
-        found = train_cap.detect(model, {k: g[k].cuda() for k in ("images", "caps", "centers", "sizes")} | {"kind": saved["input"]})
-        truth = (g["centers"] - train_cap.MARGIN).numpy()
+        found = train_cap.detect(model, {k: g[k].cuda() for k in train_cap.TENSORS} | {"kind": saved["input"]})
+        truth = g["centers"].numpy()
         caps, pitches = g["caps"].numpy(), defaultdict(list)
         for i in np.flatnonzero(caps):
             pitches[str(g["pitches"][i])].append(i)

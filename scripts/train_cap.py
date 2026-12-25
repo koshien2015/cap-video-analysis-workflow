@@ -24,15 +24,17 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "models" / "yolox-src")]
 
 from yolox.models import YOLOPAFPN, YOLOX, YOLOXHead  # noqa: E402
 
-from cap_game_analysis.cap_dataset import MARGIN, REGION, score_detections  # noqa: E402
+from cap_game_analysis.cap_dataset import CUT, INPUT, score_detections  # noqa: E402
 
 ZOOM = 2
-SIDE = REGION * ZOOM
-FULL = REGION + 2 * MARGIN
+"""拡大率の基準。試合ごとの拡大率は、これに scales を掛けたもの"""
+SIDE = INPUT
+FULL = CUT
+TENSORS = ("images", "caps", "centers", "sizes", "scales", "shifts")
 TRAIN_SIDE = 576
-"""学習では、範囲の一部（原寸で288px 四方）だけを見せて計算を減らす。拡大率は採点のときと同じ"""
+"""学習では、範囲の一部だけを見せて計算を減らす。拡大率は採点のときと同じ"""
 MIN_BOX, MAX_BOX = 8.0, 40.0
-"""枠の大きさの下限と上限（元の動画の px）。上限を超えるものは、腕などと塊がつながった測り損ね"""
+"""枠の大きさの下限と上限（2倍に拡大する試合での元の動画の px）。上限を超えるものは、腕などと塊がつながった測り損ね"""
 RADIUS = 6.0
 SCALES = {"s": (0.33, 0.50), "m": (0.67, 0.75)}
 """YOLOX の深さと幅の倍率"""
@@ -48,11 +50,16 @@ def load(path: Path, kind: str) -> dict:
     else:
         chosen = images[:, 1].permute(0, 3, 1, 2).contiguous()
     caps, sizes = data["has_cap"], data["sizes"].copy()
-    good = caps & (sizes.min(1) > 0) & (sizes.max(1) <= MAX_BOX)
+    left, top, side = data["region"]
+    scale = SIDE / side / ZOOM
+    shift = np.array([left, top]) + side / 2 - data["origin"] - FULL / 2
+    good = caps & (sizes.min(1) > 0) & (sizes.max(1) <= MAX_BOX / scale)
     sizes[~good] = np.median(sizes[good], axis=0)
     centers = np.where(caps[:, None], data["centers"], 0).astype(np.float32)
     return {"game": path.stem, "images": chosen, "caps": torch.from_numpy(caps), "centers": torch.from_numpy(centers),
-            "sizes": torch.from_numpy(np.maximum(sizes, MIN_BOX)), "frames": data["frames"], "pitches": data["pitches"]}
+            "sizes": torch.from_numpy(np.maximum(sizes, MIN_BOX / scale).astype(np.float32)),
+            "scales": torch.full((len(caps),), float(scale)), "shifts": torch.tensor(shift, dtype=torch.float32).repeat(len(caps), 1),
+            "frames": data["frames"], "pitches": data["pitches"]}
 
 
 def warp(images, centers, sizes, scale, shift, flip, side=SIDE):
@@ -81,8 +88,9 @@ def batch_of(data, index, train):
     device = data["images"].device
     n = len(index)
     side = TRAIN_SIDE if train else SIDE
+    base = data["scales"][index][:, None]
     if train:
-        scale = torch.exp((torch.rand(n, 1, device=device) - 0.5) * 0.6).expand(n, 2)
+        scale = torch.exp((torch.rand(n, 1, device=device) - 0.5) * 0.6).expand(n, 2) * base
         if data.get("stretch"):
             # ぶれて細長く写ったキャップに慣れさせる
             ratio = torch.exp((torch.rand(n, 1, device=device) - 0.5) * 0.8)
@@ -97,7 +105,7 @@ def batch_of(data, index, train):
         shift = torch.where(data["caps"][index][:, None], near, place * limit).clamp(-limit, limit)
         flip = torch.rand(n, device=device) < 0.5
     else:
-        scale, shift, flip = torch.ones(n, 2, device=device), torch.zeros(n, 2, device=device), torch.zeros(n, device=device, dtype=torch.bool)
+        scale, shift, flip = base.expand(n, 2), data["shifts"][index], torch.zeros(n, device=device, dtype=torch.bool)
     images, centers, sizes = warp(data["images"][index], data["centers"][index], data["sizes"][index], scale, shift, flip, side)
     if train:
         gain = 1 + (torch.rand(n, 1, 1, 1, device=device) - 0.5) * 0.6
@@ -125,9 +133,14 @@ def build_model(weights: Path, size: str = "s"):
     return model
 
 
+def restored(xy, data, index):
+    """採点の入力の位置を、学習データの画像（FULL 四方）の中の位置に戻す。"""
+    return (xy - SIDE / 2) / (ZOOM * data["scales"][index][:, None]) + data["shifts"][index] + FULL / 2 - 0.5
+
+
 @torch.no_grad()
 def detect(model, data, size=16):
-    """コマごとに、最も確かな検出を (x, y, 信頼度) で返す。位置は範囲の左上からの元の動画の px。"""
+    """コマごとに、最も確かな検出を (x, y, 信頼度) で返す。位置は学習データの画像の中の px。"""
     model.eval()
     result = []
     for start in range(0, len(data["images"]), size):
@@ -139,14 +152,14 @@ def detect(model, data, size=16):
         score = out[..., 4] * out[..., 5]
         best = score.argmax(1)
         rows = torch.arange(len(index), device=best.device)
-        xy = out[rows, best, :2] / ZOOM - 0.5
+        xy = restored(out[rows, best, :2], data, index)
         result += [(float(x), float(y), float(s)) for (x, y), s in zip(xy, score[rows, best])]
     return result
 
 
 def evaluate(model, data) -> tuple[dict, list]:
     found = detect(model, data)
-    truth = [tuple((c - MARGIN).tolist()) if has else None for c, has in zip(data["centers"].cpu(), data["caps"].cpu())]
+    truth = [tuple(c.tolist()) if has else None for c, has in zip(data["centers"].cpu(), data["caps"].cpu())]
     return {str(t): score_detections(truth, [[d] for d in found], t, RADIUS) for t in THRESHOLDS}, found
 
 
@@ -173,7 +186,7 @@ def main() -> int:
     if args.hold and not held:
         p.error(f"採点に使う試合がありません: {args.hold}")
     games = [load(q, args.input) for q in paths if q not in held]
-    data = {k: torch.cat([g[k] for g in games]).cuda() for k in ("images", "caps", "centers", "sizes")}
+    data = {k: torch.cat([g[k] for g in games]).cuda() for k in TENSORS}
     data["kind"], data["stretch"] = args.input, args.stretch
     model = build_model(args.weights or ROOT / "models" / f"yolox_{args.size}.pth", args.size).cuda()
     groups = [[], [], []]
@@ -222,7 +235,7 @@ def main() -> int:
     report = {"input": args.input, "size": args.size, "stretch": args.stretch, "epochs": args.epochs, "seed": args.seed, "trained_on": [g["game"] for g in games], "held": {}}
     for q in held:
         g = load(q, args.input)
-        cuda = {k: g[k].cuda() for k in ("images", "caps", "centers", "sizes")} | {"kind": args.input}
+        cuda = {k: g[k].cuda() for k in TENSORS} | {"kind": args.input}
         scores, found = evaluate(average, cuda)
         report["held"][q.stem] = {"scores": scores, "found": [
             {"frame": int(f), "pitch": str(pid), "cap": bool(c), "x": round(x + 0.0, 1), "y": round(y, 1), "score": round(s, 3)}
