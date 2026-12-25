@@ -12,7 +12,7 @@ open analysis-workspace/games/c1516/reports/form.html
 ```
 
 - 表計算ソフト用の `reports/form.csv` も同時に作る。
-- 球種と結果は、`label-pitches` で入力した `reports/pitch-results.csv` から取る。
+- 球種と結果は、アプリか `label-pitches` で入力したものを使う。
 - 投手が複数いる試合では、作業フォルダの `config.json` に、投げ始めの区間を書く。表と裏で入れ替わる場合は、そのたびに1行書く。
 
 ```json
@@ -70,13 +70,14 @@ open analysis-workspace/games/c1516/reports/form-view.html
 
 ## 入力の保存（inputs.sqlite）
 
-人が入力したものは `analysis-workspace/inputs.sqlite` に置く。**原本なので消さない。** 入力のページが書き出した CSV を `reports/` に置けば、次にどれかのコマンドを実行したときに取り込む。
+人が入力したものは `analysis-workspace/inputs.sqlite` に置く。**原本なので消さない。** アプリの「投球の確認と入力」は、ここへ直接保存する。前からある入力のページが書き出した CSV も、`reports/` に置けば、次にどれかのコマンドを実行したときに取り込む。
 
 | CSV | 中身 |
 |---|---|
 | `truth.csv` | 投球かどうか |
 | `pitch-results.csv` | 結果、球種、メモ |
 | `release-fixes.csv` | リリースの直し |
+| `pitch-speeds.csv` | スピードガンの球速（`pitch_id,kmh`。20〜200）。分かる球だけ |
 | `cap-points.csv` | 読み取ったキャップの位置 |
 
 ```bash
@@ -89,11 +90,13 @@ open analysis-workspace/games/c1516/reports/form-view.html
 - CSV と SQLite の両方が直されているときは、どちらも変えずに止まる。CSV を使うなら `inputs --take-csv 試合` を実行する。
 - 試合は作業フォルダの名前で見分ける。フォルダの名前を変えるときは、先に `--export` で書き出し、新しい名前の `reports/` に置く。
 - `games` の外に置いた試合は、その作業フォルダの中の `inputs.sqlite` に入る。
-- 精度の評価（`--evaluate`）は、今まで通り CSV を読む。候補に入らなかった投球の数（`missed`）と、`truth.csv` のリリースの正解も CSV だけにある。
+- 球速は結果と別の表に置くので、`pitch-results.csv` を取り込み直しても消えない。コースと軌道の計算には使わない。
+- `analyze-game` と `label-pitches` の `--evaluate` は、ここの入力と比べる。候補に入らなかった投球の数（`missed`）と、`truth.csv` のリリースの正解は CSV だけにあり、CSV が無ければ、検出の再現率は空になる。
+- 版が上がったときは、上げる前の控えを `inputs.v2.sqlite` のように残す。上げた後は、前の版のプログラムでは開けない。
 
 ## 打席とカウント（at-bats）
 
-投球を打席に分け、打者とカウントを付ける。投球の結果（`label-pitches`）を先に入力する。
+投球を打席に分け、打者とカウントを付ける。投球の結果を先に入力する。
 
 ```bash
 .venv/bin/scorebook-link --out analysis-workspace/games/tiny-setagaya-b-1bottom \
@@ -173,6 +176,8 @@ mv ~/Downloads/release-truth.csv analysis-workspace/games/c1516/reports/ # 3. CS
 
 ## リリースのコマを直す
 
+アプリの「投球の確認と入力」で、コマ送りしながら直せる。次は、全部のコマを並べて選ぶ前からの方法。
+
 自動の候補が大きく外れた球だけ、集計に使うコマを手で直す。元の試合動画は要らない。
 
 ```bash
@@ -189,6 +194,8 @@ mv ~/Downloads/release-fixes.csv analysis-workspace/games/c1516/reports/        
 - 直した球のコースを読むには、`cap-sheet` で画像を作り直す。
 
 ## 1球ごとの結果の入力と、スイングの判定の評価
+
+入力はアプリの「投球の確認と入力」が早い。下の1〜3は、アプリを使わないときの方法。4の評価は、どちらで入力しても使える。
 
 `render` まで済んだ作業フォルダがあればよく、元の試合動画は要らない。
 

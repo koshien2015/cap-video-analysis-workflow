@@ -1,11 +1,11 @@
-"""人が入力したもの（投球かどうか、結果、球種、リリースの直し、キャップの位置）を inputs.sqlite に置く。
+"""人が入力したもの（投球かどうか、結果、球種、球速、リリースの直し、キャップの位置）を inputs.sqlite に置く。
 
     inputs --workspace analysis-workspace                    # 入力の件数を見る
     inputs --workspace analysis-workspace --export 控え       # 試合ごとの CSV に書き出す
     inputs --workspace analysis-workspace --take-csv c1516   # SQLite の直しを捨てて、CSV を取り込む
 
 inputs.sqlite は原本で、作り直せない。集計用の cap.sqlite とは分ける。
-入力のページが CSV を書き出す間は、前に取り込んだときから変わった CSV を、読むたびに取り込む。
+アプリの入力の画面は、ここへ直接書く。入力のページが書き出す CSV は、前に取り込んだときから変わっていれば、読むたびに取り込む。
 """
 
 from __future__ import annotations
@@ -24,12 +24,13 @@ from pathlib import Path
 
 from .console import tolerate_unprintable
 from .course import AUTO_POINTS, BOUNCED, FIELDS, READ_POINTS, Point, read_bounces, read_points
-from .evaluate import TruthError, read_release_frames
-from .labels import OUTCOME_LABELS, PITCH_TYPES
+from .evaluate import Truth, TruthError, read_release_frames, read_truth
+from .labels import OUTCOME_LABELS, PITCH_TYPES, SPEED_KMH
 from .workspace import Workspace
 
 FILE = "inputs.sqlite"
-VERSION = 2
+VERSION = 3
+"""上げたら、app/shared/inputs.ts の INPUTS_VERSION も合わせる"""
 SCHEMAS = {1: """
 CREATE TABLE pitch_truth (
   game_id TEXT NOT NULL, pitch_id TEXT NOT NULL, is_pitch INTEGER, memo TEXT NOT NULL, PRIMARY KEY (game_id, pitch_id)
@@ -55,9 +56,14 @@ CREATE TABLE scorebook_links (
   game_id TEXT NOT NULL, from_pitch TEXT NOT NULL, scorebook_id TEXT NOT NULL REFERENCES scorebook_games, half TEXT NOT NULL,
   inning INTEGER NOT NULL, PRIMARY KEY (game_id, from_pitch)
 );
+""", 3: """
+CREATE TABLE pitch_speeds (
+  game_id TEXT NOT NULL, pitch_id TEXT NOT NULL, kmh REAL NOT NULL, PRIMARY KEY (game_id, pitch_id)
+);
 """}
 """版ごとに足す表。前の版の SQLite には、足りない版の分だけを順に足す。"""
 """is_pitch と pitch_type の NULL、outcome の空文字は「まだ選んでいない」。
+pitch_speeds は、球速が分かる球だけ。pitch_results の列にすると、球速の無い CSV を取り込んだときに消える。
 imports の rows_hash は、取り込んだ直後の表の中身。今の中身と違えば、CSV 以外から直されている。"""
 
 Row = tuple
@@ -79,6 +85,8 @@ class Inputs:
     points: dict[str, dict[int, Point]]
     bounces: dict[str, int]
     """投球 → 床に着いた後の最初のコマ"""
+    speeds: dict[str, float]
+    """スピードガンの表示（km/h）。分かる球だけ"""
 
 
 def _truth_rows(path: Path) -> list[Row]:
@@ -102,6 +110,23 @@ def _result_rows(path: Path) -> list[Row]:
     return result
 
 
+def _speed_rows(path: Path) -> list[Row]:
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        rows = {r["pitch_id"]: (r["kmh"] or "").strip() for r in csv.DictReader(f)}
+    result, (low, high) = [], SPEED_KMH
+    for pid, text in rows.items():
+        if not text:
+            continue
+        try:
+            kmh = float(text)
+        except ValueError as exc:
+            raise TruthError(f"{pid} の球速が数ではありません: {text}") from exc
+        if not low <= kmh <= high:
+            raise TruthError(f"{pid} の球速 {text} km/h が {low}〜{high} の外にあります")
+        result.append((pid, kmh))
+    return result
+
+
 def _point_rows(path: Path) -> list[Row]:
     bounces = read_bounces(path)
     return [(pid, frame, x, y, int(pid in bounces and frame >= bounces[pid]))
@@ -121,6 +146,7 @@ SOURCES = {
     "pitch-results.csv": _Source("pitch_results", ("pitch_id", "outcome", "pitch_type", "memo"), _result_rows),
     "release-fixes.csv": _Source("release_fixes", ("pitch_id", "release_frame"), lambda p: list(read_release_frames(p).items())),
     READ_POINTS: _Source("cap_points", (*FIELDS, BOUNCED), _point_rows),
+    "pitch-speeds.csv": _Source("pitch_speeds", ("pitch_id", "kmh"), _speed_rows),
 }
 
 
@@ -188,13 +214,19 @@ def _import_changed(db: sqlite3.Connection, ws: Workspace, force: bool) -> None:
             game, name, file_hash, _digest(_rows(db, source.table, game)), _now()))
 
 
+def prepare_inputs(ws: Workspace) -> None:
+    """アプリが直接読み書きできるように、表を今の版にし、CSV を取り込んでおく。"""
+    with _open(inputs_path(ws)) as db:
+        _import_changed(db, ws, force=False)
+
+
 def load_inputs(ws: Workspace, force: bool = False) -> Inputs:
     path = inputs_path(ws)
     if not path.is_file() and not any((ws.reports / name).is_file() for name in SOURCES):
-        return Inputs(None, {}, {}, {}, {})
+        return Inputs(None, {}, {}, {}, {}, {})
     with _open(path) as db:
         _import_changed(db, ws, force)
-        truth, results, fixes, caps = (_rows(db, s.table, ws.root.name) for s in SOURCES.values())
+        truth, results, fixes, caps, speeds = (_rows(db, s.table, ws.root.name) for s in SOURCES.values())
     points: dict[str, dict[int, Point]] = {}
     bounces: dict[str, int] = {}
     for pid, frame, x, y, bounced in caps:
@@ -202,7 +234,7 @@ def load_inputs(ws: Workspace, force: bool = False) -> Inputs:
         if bounced:
             bounces.setdefault(pid, frame)
     return Inputs({pid: None if v is None else bool(v) for pid, v, _ in truth} or None,
-                  {pid: Result(*r) for pid, *r in results}, dict(fixes), points, bounces)
+                  {pid: Result(*r) for pid, *r in results}, dict(fixes), points, bounces, dict(speeds))
 
 
 @dataclass(frozen=True)
@@ -238,6 +270,16 @@ def load_links(ws: Workspace) -> list[Link]:
         rows = db.execute("SELECT from_pitch, half, inning, payload FROM scorebook_links JOIN scorebook_games USING (scorebook_id) "
                           "WHERE game_id = ? ORDER BY from_pitch", (ws.root.name,)).fetchall()
     return [Link(first, half, inning, json.loads(text)) for first, half, inning, text in rows]
+
+
+def truth_of(ws: Workspace) -> Truth:
+    """投球の検出と判定の評価に使う正解。候補に無かった投球の数とリリースは、CSV にしか無い。"""
+    path, labels = ws.reports / "truth.csv", load_inputs(ws).truth
+    if labels is None:
+        return read_truth(path)
+    known = {pid: v for pid, v in labels.items() if v is not None}
+    written = read_truth(path) if path.is_file() else None
+    return Truth(known, written.release if written else {}, written.missed if written else None, len(labels) - len(known))
 
 
 def true_pitch_ids(ws: Workspace, events: list[dict]) -> list[str]:
@@ -290,7 +332,7 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             own = load_inputs(ws)
             print(f"{ws.root.name}: 投球 {sum(v is True for v in (own.truth or {}).values())}、結果 {sum(bool(r.outcome) for r in own.results.values())}、"
-                  f"球種 {sum(r.pitch_type is not None for r in own.results.values())}、リリースの直し {len(own.release_fixes)}、キャップの位置 {len(own.points)}球")
+                  f"球種 {sum(r.pitch_type is not None for r in own.results.values())}、球速 {len(own.speeds)}、リリースの直し {len(own.release_fixes)}、キャップの位置 {len(own.points)}球")
         return 0
     except TruthError as exc:
         print(f"エラー: {exc}", file=sys.stderr)

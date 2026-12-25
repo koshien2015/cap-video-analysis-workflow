@@ -2,6 +2,7 @@ import { useRef } from "react";
 
 import type { Dashboard, Pitch } from "../../../../../shared/analysis";
 import { METRIC_UNITS, metricDigits } from "../../../lib/pitches";
+import { inputHref } from "../../../useRoute";
 import { Mark } from "../../ui/Mark";
 import { PlayerControls } from "../../ui/PlayerControls";
 import { PoseStage } from "../../ui/PoseStage";
@@ -72,7 +73,9 @@ export function PitchView({ data, pitch, types }: { data: Dashboard; pitch: Pitc
           )}
         </section>
         <section className={ui.card}>
-          <h2>この球</h2>
+          <h2>
+            この球 <a href={inputHref(pitch.game, pitch.id)}>入力を直す</a>
+          </h2>
           <dl className={styles.facts}>
             {view.facts.map((f) => (
               <div key={f.label} style={{ display: "contents" }}>

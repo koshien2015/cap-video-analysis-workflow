@@ -22,6 +22,13 @@ export const Stats = (() => {
     hit: ratio(pitches, p => p.inPlay, p => p.hit),
   });
 
+  // 測った球だけの平均と最高。何球のうち何球で測れたかを、必ず一緒に出す
+  const speeds = pitches => {
+    const known = pitches.map(p => p.speed ?? null).filter(v => v !== null);
+    return { of: [known.length, pitches.length],
+      mean: known.length ? known.reduce((a, b) => a + b, 0) / known.length : null, max: known.length ? Math.max(...known) : null };
+  };
+
   // 割合の95%の範囲（ウィルソンの方法）
   const wilson = (a, n) => {
     if (!n) return null;
@@ -43,5 +50,5 @@ export const Stats = (() => {
       .map(([t, v]) => [t, median(v.map(p => p[0])), median(v.map(p => p[1]))]);
   };
 
-  return { UNTYPED, typeOf, filterPitches, summarize, wilson, median, medianCurve };
+  return { UNTYPED, typeOf, filterPitches, summarize, speeds, wilson, median, medianCurve };
 })();

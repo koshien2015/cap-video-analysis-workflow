@@ -31,7 +31,7 @@ CREATE TABLE pitches (
   pitch_key TEXT PRIMARY KEY, game_id TEXT NOT NULL REFERENCES games, pitcher_id TEXT NOT NULL REFERENCES pitchers,
   pitch_id TEXT NOT NULL, seq INTEGER NOT NULL, pitch_type TEXT, outcome TEXT, outcome_group TEXT NOT NULL,
   release_sec REAL, throwing_hand TEXT, note TEXT, label_source TEXT, at_bat_key TEXT REFERENCES at_bats, at_bat_pitch INTEGER,
-  balls INTEGER, strikes INTEGER, UNIQUE (game_id, pitch_id)
+  balls INTEGER, strikes INTEGER, speed_kmh REAL, UNIQUE (game_id, pitch_id)
 );
 CREATE TABLE at_bats (
   at_bat_key TEXT PRIMARY KEY, game_id TEXT NOT NULL REFERENCES games, seq INTEGER NOT NULL, inning INTEGER, half TEXT,
@@ -52,6 +52,7 @@ CREATE TABLE trajectory (
 );
 """
 """balls と strikes は、投げる前のカウント。確かに言えない球は NULL。label_source は結果と球種の出どころ。
+speed_kmh はスピードガンの表示を手で入れた値。測っていない球は NULL。
 metrics の at_sec はリリースからの秒。1球に1つの値は NULL。
 release_error は、リリースを1フレームずらしたときに値が変わる大きさ。
 courses と trajectory の位置は m。カメラが1台なので、奥行きを仮定した推定。"""
@@ -110,11 +111,11 @@ def _add_game(db: sqlite3.Connection, ws: Workspace) -> None:
         release, hand = pitch.release.frame, pitch.release.throwing_hand
         features = measure_features(pitch.track, release, hand, data["fps"])
         db.execute("INSERT OR IGNORE INTO pitchers VALUES (?,?,?)", (pitcher, name, ""))
-        db.execute("INSERT INTO pitches VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+        db.execute("INSERT INTO pitches VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
             key, game, pitcher, pid, order[pitcher], pitch.pitch_type or None, pitch.outcome or None, pitch.group,
             None if release is None else release / data["fps"], hand,
             "・".join(v for v in (features.form.reason, pitch.memo) if v) or None,
-            source, at_bat and f"{game}/{at_bat.seq}", place and place.number, *(place.count if place and place.count else (None, None))))
+            source, at_bat and f"{game}/{at_bat.seq}", place and place.number, *(place.count if place and place.count else (None, None)), pitch.speed_kmh))
         db.executemany("INSERT INTO metrics VALUES (?,?,?,?,?,?)", (
             (key, m.name, m.at_sec, m.value, m.release_error, m.version) for m in features.metrics
         ))

@@ -2,13 +2,18 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
+import type { z } from "zod";
+
 import { gamesSchema, type Games } from "../shared/contract";
+import { sheetSchema, type Sheet } from "../shared/inputs";
 
 /** 画面にそのまま見せてよい理由。 */
 export class EngineError extends Error {}
 
 export interface Engine {
   games(): Promise<Games>;
+  /** 入力の画面の材料。inputs.sqlite の準備も済ませる */
+  pitches(game: string): Promise<Sheet>;
   buildDashboard(): Promise<void>;
 }
 
@@ -38,14 +43,14 @@ export function findPython(root: string): string {
   return found;
 }
 
-export function parseGames(text: string): Games {
+function parse<T>(text: string, schema: z.ZodType<T>): T {
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch (cause) {
     throw new EngineError("解析エンジンの返事を読めません", { cause });
   }
-  const parsed = gamesSchema.safeParse(value);
+  const parsed = schema.safeParse(value);
   if (!parsed.success) {
     throw new EngineError(
       "解析エンジンとアプリの版が合いません。アプリを閉じて、start-app.cmd から開き直してください",
@@ -57,12 +62,16 @@ export function parseGames(text: string): Games {
   return parsed.data;
 }
 
+export const parseGames = (text: string) => parse(text, gamesSchema);
+export const parseSheet = (text: string) => parse(text, sheetSchema);
+
 export function pythonEngine(root: string, workspace: string, signal?: AbortSignal): Engine {
   const python = findPython(root);
   const call = (module: string, ...args: string[]) =>
     run(python, ["-m", `cap_game_analysis.${module}`, ...args, "--workspace", workspace], root, signal);
   return {
     games: async () => parseGames(await call("engine", "games")),
+    pitches: async (game) => parseSheet(await call("engine", "pitches", `--game=${game}`)),
     buildDashboard: async () => void (await call("dashboard")),
   };
 }

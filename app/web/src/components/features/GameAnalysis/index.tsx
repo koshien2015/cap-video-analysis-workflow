@@ -1,5 +1,5 @@
 import type { Dashboard } from "../../../../../shared/analysis";
-import { atBatHref, gameHref } from "../../../useRoute";
+import { atBatHref, gameHref, inputHref } from "../../../useRoute";
 import ui from "../../ui/ui.module.css";
 import { AtBatView } from "./AtBatView";
 import { GameView } from "./GameView";
@@ -21,7 +21,8 @@ export function GameAnalysis({ data, gameId, pitchId, atBatSeq }: Props) {
     return (
       <div className={ui.page}>
         <p>
-          {gameId} の分析はまだありません。投手の名前（config.json の pitchers）と、投球の結果を入力すると出ます。
+          {gameId} の分析はまだありません。投手の名前（config.json の pitchers）を書き、
+          <a href={inputHref(gameId)}>投球の結果を入力する</a>と出ます。
           <a href="#/">試合の一覧へ</a>
         </p>
       </div>
@@ -54,6 +55,7 @@ export function GameAnalysis({ data, gameId, pitchId, atBatSeq }: Props) {
             )}
           </ol>
         </nav>
+        {!inside && <a href={inputHref(gameId)}>投球の確認と入力</a>}
         {inside && (
           <div className={styles.steps}>
             {steps.previous && <a href={steps.previous}>← 前の{steps.unit}</a>}

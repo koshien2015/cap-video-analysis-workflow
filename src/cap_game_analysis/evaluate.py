@@ -1,4 +1,4 @@
-"""人が付けた正解（reports/truth.csv）と比べて、投球の検出と判定の精度を出す。"""
+"""人が付けた正解と比べて、投球の検出と判定の精度を出す。"""
 
 from __future__ import annotations
 
@@ -36,8 +36,8 @@ class Truth:
     labels: dict[str, bool]
     """区間ごとの正解。分からない区間は含めない"""
     release: dict[str, int]
-    missed: int
-    """候補に入らなかった投球の数"""
+    missed: int | None
+    """候補に入らなかった投球の数。数えていなければ None"""
     unsure: int
 
 
@@ -69,7 +69,7 @@ def read_events(ws: Workspace) -> dict:
     return data
 
 
-def _ratio(a: int, b: int) -> float | None:
+def _ratio(a: int, b: int | None) -> float | None:
     return round(a / b, 4) if b else None
 
 
@@ -81,7 +81,7 @@ class Evaluation:
     false_positive: int
     false_negative: int
     true_negative: int
-    missed_by_detection: int
+    missed_by_detection: int | None
     precision: float | None
     recall_of_verify: float | None
     """候補のうち本当の投球を、判定がどれだけ拾ったか"""
@@ -117,19 +117,20 @@ def evaluate(ws: Workspace, truth: Truth) -> Evaluation:
         "within_5": _ratio(sum(e <= 5 for e in errors), len(errors)),
     }
     pitches = tp + fn
+    total = None if truth.missed is None else pitches + truth.missed
     return Evaluation(
         labelled=len(truth.labels), unsure=truth.unsure,
         true_positive=tp, false_positive=fp, false_negative=fn, true_negative=tn,
         missed_by_detection=truth.missed,
         precision=precision, recall_of_verify=recall,
-        recall_of_detection=_ratio(pitches, pitches + truth.missed),
-        recall_end_to_end=_ratio(tp, pitches + truth.missed),
+        recall_of_detection=_ratio(pitches, total),
+        recall_end_to_end=_ratio(tp, total),
         f1=f1, release_error_frames=release,
     )
 
 
-def write_evaluation(ws: Workspace) -> Path:
-    result = evaluate(ws, read_truth(ws.reports / "truth.csv"))
+def write_evaluation(ws: Workspace, truth: Truth) -> Path:
+    result = evaluate(ws, truth)
     config = read_json(ws.root / "config.used.json") or {}
     path = ws.reports / "evaluation.json"
     write_json(path, {

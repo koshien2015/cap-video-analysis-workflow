@@ -1,7 +1,7 @@
 """label-pitches: 1球ごとの結果と球種を人が入力し、スイングの判定と比べる。
 
     label-pitches --out analysis-workspace/games/c1516              # reports/pitches.html を作る
-    label-pitches --out analysis-workspace/games/c1516 --evaluate   # reports/pitch-results.csv と比べる
+    label-pitches --out analysis-workspace/games/c1516 --evaluate   # 入力した結果と比べる
 
 答えが引きずられないよう、ページには自動の判定を表示しない。元の試合動画は要らない。
 """
@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import html
 import json
 import sys
@@ -20,7 +19,7 @@ import numpy as np
 from .config import ConfigError, parse_config
 from .console import tolerate_unprintable
 from .evaluate import TruthError, read_events
-from .inputs import true_pitch_ids
+from .inputs import load_inputs, true_pitch_ids
 from .keyframes import home_direction
 from .pitches import read_fixes, release_of
 from .labels import OUTCOMES, PITCH_TYPES
@@ -140,9 +139,9 @@ def _release(ws: Workspace, pid: str, roles, fixes: dict[str, int]) -> int | Non
     return release_of(_track(ws, pid, "pitcher"), home_direction(roles), fixes.get(pid)).frame
 
 
-def _zoom_center(track: PoseTrack, roles, size: list[int]) -> tuple[float, float]:
+def zoom_center(track: PoseTrack | None, roles, size: list[int]) -> tuple[float, float]:
     """拡大の中心（画面に対する %）。打者の枠が無ければ、打者の範囲の中央にする。"""
-    boxes = [s.person.box for s in track.samples if s.person is not None]
+    boxes = [s.person.box for s in (track.samples if track else ()) if s.person is not None]
     if boxes and size:
         x1, y1, x2, y2 = np.median(np.array(boxes), axis=0)
         return round(float((x1 + x2) / 2 / size[0] * 100), 1), round(float((y1 + y2) / 2 / size[1] * 100), 1)
@@ -159,7 +158,7 @@ def write_page(ws: Workspace) -> Path:
     for pid in true_pitch_ids(ws, data["events"]):
         event, release = events[pid], _release(ws, pid, roles, fixes)
         start = 0.0 if release is None else max(0.0, (release - event["start_frame"]) / fps - 0.7)
-        x, y = _zoom_center(_track(ws, pid, "batter"), roles, size)
+        x, y = zoom_center(_track(ws, pid, "batter"), roles, size)
         pitches.append({"id": pid, "start": round(start, 3), "x": x, "y": y})
     if not pitches:
         raise TruthError("投球の区間がありません")
@@ -175,19 +174,17 @@ def write_page(ws: Workspace) -> Path:
     return path
 
 
-def read_results(path: Path) -> dict[str, str]:
-    if not path.is_file():
-        raise TruthError(f"1球ごとの結果がありません: {path}")
-    with path.open(encoding="utf-8-sig", newline="") as f:
-        rows = {r["pitch_id"]: (r["outcome"] or "").strip() for r in csv.DictReader(f)}
-    bad = {v for v in rows.values() if v and v not in SWUNG}
-    if bad:
-        raise TruthError(f"知らない結果があります: {', '.join(sorted(bad))}")
-    return {pid: v for pid, v in rows.items() if v}
+def read_results(ws: Workspace) -> dict[str, str]:
+    """人が入力した結果。後から「投球ではない」とした区間に残っている結果は使わない。"""
+    own = load_inputs(ws)
+    found = {pid: r.outcome for pid, r in own.results.items() if r.outcome and (own.truth or {}).get(pid) is not False}
+    if not found:
+        raise TruthError(f"1球ごとの結果がありません: {ws.root.name}")
+    return found
 
 
 def evaluate_swings(ws: Workspace) -> Path:
-    results, roles = read_results(ws.reports / "pitch-results.csv"), _roles(ws)
+    results, roles = read_results(ws), _roles(ws)
     unknown = set(results) - {e["pitch_id"] for e in read_events(ws)["events"]}
     if unknown:
         raise TruthError(f"候補に無い区間の結果があります: {', '.join(sorted(unknown)[:5])}")
@@ -214,7 +211,7 @@ def main(argv: list[str] | None = None) -> int:
     tolerate_unprintable()
     p = argparse.ArgumentParser(prog="label-pitches", description="1球ごとの結果の入力と、スイングの判定の評価")
     p.add_argument("--out", required=True, type=Path, help="analyze-game の作業フォルダ")
-    p.add_argument("--evaluate", action="store_true", help="reports/pitch-results.csv と比べる")
+    p.add_argument("--evaluate", action="store_true", help="入力した結果と比べる")
     args = p.parse_args(argv)
     ws = Workspace(args.out)
     try:

@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -40,8 +41,10 @@ def test_適合率と再現率と検出の取りこぼしとリリースのず�
     assert result.recall_of_detection == 0.5 and result.recall_end_to_end == 0.25
     assert result.unsure == 1
     assert result.release_error_frames == {"count": 1, "median": 2, "max": 2, "within_2": 1.0, "within_5": 1.0}
-    path = write_evaluation(ws)
+    path = write_evaluation(ws, read_truth(ws.reports / "truth.csv"))
     assert json.loads(path.read_text(encoding="utf-8"))["labelled"] == 4
+    unknown = evaluate(ws, replace(read_truth(ws.reports / "truth.csv"), missed=None))
+    assert unknown.recall_of_detection is None and unknown.recall_end_to_end is None and unknown.precision == 0.5
 
 
 def test_正解が無いときと別の実行の正解はわかるエラー(ws):

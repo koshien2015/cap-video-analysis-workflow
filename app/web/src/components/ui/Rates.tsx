@@ -47,6 +47,18 @@ function Share({ ratio: [a, n] }: { ratio: Ratio }) {
   );
 }
 
+function Speed({ pitches }: { pitches: Pitch[] }) {
+  const { of, mean, max } = Stats.speeds(pitches);
+  if (mean === null || max === null) return <span className={ui.sub}>未入力</span>;
+  return (
+    <>
+      <b>平均 {mean.toFixed(1)}</b> 最高 {max}
+      <br />
+      <span className={ui.sub}>{of.join("/")}球で測定</span>
+    </>
+  );
+}
+
 export const RateHeads = () =>
   RATES.map((r) => (
     <th key={r.key} scope="col" title={r.help}>
@@ -65,6 +77,7 @@ export function RateCells({ pitches }: { pitches: Pitch[] }) {
 
 export function TypeRates({ pitches, types }: { pitches: Pitch[]; types: Map<string, MarkStyle> }) {
   const typed = pitches.filter((p) => p.type).length;
+  const hasSpeed = pitches.some((p) => p.speed !== null);
   return (
     <section className={ui.card}>
       <h2>球種ごとの結果</h2>
@@ -75,6 +88,7 @@ export function TypeRates({ pitches, types }: { pitches: Pitch[]; types: Map<str
               <th scope="col">球種</th>
               <th scope="col">投げた割合</th>
               <RateHeads />
+              {hasSpeed && <th scope="col">球速（km/h）</th>}
             </tr>
           </thead>
           <tbody>
@@ -96,6 +110,11 @@ export function TypeRates({ pitches, types }: { pitches: Pitch[]; types: Map<str
                   )}
                 </td>
                 <RateCells pitches={own} />
+                {hasSpeed && (
+                  <td>
+                    <Speed pitches={own} />
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

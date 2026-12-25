@@ -1,4 +1,4 @@
-import { gameHref } from "../../../useRoute";
+import { gameHref, inputHref } from "../../../useRoute";
 import styles from "./index.module.css";
 import { useGameList, type GameRow, type Progress } from "./useGameList";
 
@@ -12,6 +12,11 @@ function Count({ value }: { value: Progress | null }) {
   );
 }
 
+function Next({ row }: { row: GameRow }) {
+  if (row.error) return <span className={styles.error}>読めません: {row.error}</span>;
+  return row.toInput ? <a href={inputHref(row.id)}>{row.next}</a> : <>{row.next}</>;
+}
+
 function Row({ row }: { row: GameRow }) {
   return (
     <tr>
@@ -20,7 +25,13 @@ function Row({ row }: { row: GameRow }) {
         {row.about && <span className={styles.about}>{row.about}</span>}
       </th>
       <td>
-        <Count value={row.confirmed} />
+        {row.opens ? (
+          <a href={inputHref(row.id)} aria-label={`${row.id} の投球の確認と入力 ${row.confirmed?.text}`}>
+            <Count value={row.confirmed} />
+          </a>
+        ) : (
+          "—"
+        )}
       </td>
       <td>
         <Count value={row.results} />
@@ -30,7 +41,7 @@ function Row({ row }: { row: GameRow }) {
         <Count value={row.caps} />
       </td>
       <td className={styles.next}>
-        {row.error ? <span className={styles.error}>読めません: {row.error}</span> : row.next}
+        <Next row={row} />
       </td>
     </tr>
   );

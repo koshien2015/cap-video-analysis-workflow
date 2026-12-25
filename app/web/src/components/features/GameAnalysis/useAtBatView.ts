@@ -60,6 +60,7 @@ export function useAtBatView(data: Dashboard, atBat: AtBatRow, types: Types) {
           ]
         : [],
     ),
+    hasSpeed: pitches.some((p) => p.speed !== null),
     rows: pitches.map((p, i) => ({
       key: p.key,
       id: p.id,
@@ -68,6 +69,7 @@ export function useAtBatView(data: Dashboard, atBat: AtBatRow, types: Types) {
       count: p.count ? p.count.join("-") : "不明",
       style: styleOf(types, p.type),
       outcome: p.outcome || "未入力",
+      speed: p.speed === null ? "未入力" : `${p.speed} km/h`,
       course: courseText(p),
     })),
   };

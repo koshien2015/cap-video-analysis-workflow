@@ -32,6 +32,7 @@ afterAll(() => rmSync(workspace, { recursive: true, force: true }));
 function start(engine: Partial<Engine> = {}) {
   const full: Engine = {
     games: async () => gamesSchema.parse(sample),
+    pitches: () => Promise.reject(new EngineError("使わない")),
     buildDashboard: async () => undefined,
     ...engine,
   };

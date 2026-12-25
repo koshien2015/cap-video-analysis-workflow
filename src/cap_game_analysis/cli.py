@@ -21,6 +21,7 @@ from .pipeline import run_detect, run_pose, run_render, run_verify
 from .console import tolerate_unprintable
 from .evaluate import TruthError, write_evaluation
 from .form_report import write_report
+from .inputs import truth_of
 from .labeling import write_labeling_page
 from .preview import write_preview
 from .report import write_review, write_summary
@@ -89,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
                  "width": info.width, "height": info.height, "game_id": args.game_id}
         summary = write_summary(ws, stages, backend, video)
         if args.evaluate:
-            path = write_evaluation(ws)
+            path = write_evaluation(ws, truth_of(ws))
             result = json.loads(path.read_text(encoding="utf-8"))
             log("評価: " + "、".join(f"{k}={result[k]}" for k in (
                 "labelled", "precision", "recall_of_verify", "recall_of_detection", "recall_end_to_end", "f1")))

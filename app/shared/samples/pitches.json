@@ -1,0 +1,95 @@
+{
+  "version": "engine/0.2",
+  "inputsVersion": 3,
+  "game": "g1",
+  "fps": 30,
+  "outcomes": [
+    {
+      "key": "called_strike",
+      "label": "見送りストライク"
+    },
+    {
+      "key": "ball",
+      "label": "ボール"
+    },
+    {
+      "key": "swinging_strike",
+      "label": "空振り"
+    },
+    {
+      "key": "foul",
+      "label": "ファウル"
+    },
+    {
+      "key": "in_play_out",
+      "label": "打球（アウト）"
+    },
+    {
+      "key": "in_play_hit",
+      "label": "打球（安打）"
+    },
+    {
+      "key": "hit_by_pitch",
+      "label": "死球"
+    },
+    {
+      "key": "no_batter",
+      "label": "打者なし"
+    },
+    {
+      "key": "unknown",
+      "label": "分からない"
+    }
+  ],
+  "pitchTypes": [
+    "ストレート",
+    "カーブ",
+    "スライダー",
+    "シンカー",
+    "シュート",
+    "フォーク",
+    "チェンジアップ",
+    "不明",
+    "ライズ",
+    "カットボール",
+    "縦スライダー",
+    "ナックル",
+    "ツーシーム"
+  ],
+  "speedKmh": [
+    20,
+    200
+  ],
+  "pitches": [
+    {
+      "id": "pitch-0001",
+      "startFrame": 0,
+      "endFrame": 70,
+      "release": 40,
+      "zoom": [
+        75.0,
+        50.0
+      ]
+    },
+    {
+      "id": "pitch-0002",
+      "startFrame": 0,
+      "endFrame": 70,
+      "release": 40,
+      "zoom": [
+        75.0,
+        50.0
+      ]
+    },
+    {
+      "id": "pitch-0003",
+      "startFrame": 0,
+      "endFrame": 70,
+      "release": null,
+      "zoom": [
+        75.0,
+        50.0
+      ]
+    }
+  ]
+}

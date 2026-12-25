@@ -19,5 +19,7 @@ PITCH_TYPES = ("ストレート", "カーブ", "スライダー", "シンカー"
                "カットボール", "縦スライダー", "ナックル", "ツーシーム")
 
 OUTCOME_LABELS = {key: label for key, label, _ in OUTCOMES}
+SPEED_KMH = (20, 200)
+"""手で入れる球速の範囲。外れた値は打ち間違いとみなす"""
 GROUPS = {"ball": "ball", "hit_by_pitch": "ball", "no_batter": "other", "unknown": "other", "": "other"}
 """図の色分け。ここに無い結果（見送り・空振り・ファウル・打球）はストライク"""

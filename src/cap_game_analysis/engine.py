@@ -1,8 +1,9 @@
-"""アプリ（app/）が、試合の状態を JSON で受け取るためのコマンド。計算はここで済ませ、アプリでは数え直さない。
+"""アプリ（app/）が、試合の状態と入力の材料を JSON で受け取るためのコマンド。計算はここで済ませ、アプリでは数え直さない。
 
     cap-engine games --workspace analysis-workspace
+    cap-engine pitches --game c1516 --workspace analysis-workspace
 
-出力の形を変えたら VERSION を上げ、app/shared/contract.ts と app/shared/samples/games.json も合わせて直す。
+出力の形を変えたら VERSION を上げ、app/shared/contract.ts と app/shared/samples の見本も合わせて直す。
 """
 
 from __future__ import annotations
@@ -19,11 +20,16 @@ from .config import ConfigError
 from .console import tolerate_unprintable
 from .dashboard import is_stale, page_path
 from .evaluate import TruthError, read_events
-from .inputs import all_points, load_inputs, load_links, true_pitch_ids
+from .inputs import VERSION as INPUTS_VERSION
+from .inputs import all_points, load_inputs, load_links, prepare_inputs, true_pitch_ids
+from .keyframes import find_release, home_direction
+from .labels import OUTCOMES, PITCH_TYPES, SPEED_KMH
+from .pitch_label import zoom_center
 from .pitches import game_config
-from .workspace import Workspace
+from .posetrack import from_pose_json
+from .workspace import Workspace, read_json
 
-VERSION = "engine/0.1"
+VERSION = "engine/0.2"
 
 
 @dataclass(frozen=True)
@@ -89,17 +95,49 @@ def games(workspace: Path) -> dict:
             "dashboard": {"exists": exists, "stale": exists and is_stale(workspace)}}
 
 
+def pitches(workspace: Path, game: str) -> dict:
+    """入力の画面に要るもの。入力そのものは、アプリが inputs.sqlite から読む。
+
+    答えが引きずられないよう、投球かどうかとスイングの自動の判定は渡さない。
+    """
+    if game not in {d.name for d in (workspace / "games").glob("*") if d.is_dir()}:
+        raise TruthError(f"試合がありません: {game}")
+    ws = Workspace(workspace / "games" / game)
+    prepare_inputs(ws)
+    data, roles = read_events(ws), game_config(ws).roles
+    video, direction = (read_json(ws.reports / "summary.json") or {}).get("video") or {}, home_direction(roles)
+    size = [video["width"], video["height"]] if video.get("width") and video.get("height") else []
+
+    def track(pid: str, role: str):
+        pose = read_json(ws.pitch_dir(pid) / f"{role}.pose.json")
+        return pose and from_pose_json(pose)
+
+    found = []
+    for e in data["events"]:
+        pid, pitcher = e["pitch_id"], track(e["pitch_id"], "pitcher")
+        found.append({"id": pid, "startFrame": e["start_frame"], "endFrame": e["end_frame"],
+                      "release": find_release(pitcher, direction).frame if pitcher else None,
+                      "zoom": zoom_center(track(pid, "batter"), roles, size)})
+    return {"version": VERSION, "inputsVersion": INPUTS_VERSION, "game": game, "fps": data["fps"],
+            "outcomes": [{"key": key, "label": label} for key, label, _ in OUTCOMES], "pitchTypes": list(PITCH_TYPES),
+            "speedKmh": list(SPEED_KMH), "pitches": found}
+
+
 def main(argv: list[str] | None = None) -> int:
     tolerate_unprintable()
     p = argparse.ArgumentParser(prog="cap-engine", description="アプリのために、試合の状態を JSON で出す")
     commands = p.add_subparsers(dest="command", required=True)
     listing = commands.add_parser("games", help="全試合の進み具合")
-    listing.add_argument("--workspace", type=Path, default=Path("analysis-workspace"), help="games フォルダがある場所")
+    sheet = commands.add_parser("pitches", help="1試合の、入力の画面に要るもの")
+    sheet.add_argument("--game", required=True, help="games の下のフォルダの名前")
+    for command in (listing, sheet):
+        command.add_argument("--workspace", type=Path, default=Path("analysis-workspace"), help="games フォルダがある場所")
     args = p.parse_args(argv)
     try:
-        print(json.dumps(games(args.workspace), ensure_ascii=False))
+        found = games(args.workspace) if args.command == "games" else pitches(args.workspace, args.game)
+        print(json.dumps(found, ensure_ascii=False))
         return 0
-    except (TruthError, OSError) as exc:
+    except (TruthError, ConfigError, OSError) as exc:
         print(f"エラー: {exc}", file=sys.stderr)
         return 2
 

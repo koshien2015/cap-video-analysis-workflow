@@ -1,6 +1,7 @@
 import { useMemo, useState, type RefObject } from "react";
 
 import type { Dashboard, Pitch } from "../../../../../shared/analysis";
+import { videoSrc } from "../../../lib/api";
 import { batterLabel, pitcherLabel, pitchTitle, signed, styleOf } from "../../../lib/pitches";
 import type { PoseLayer } from "../../ui/PoseStage";
 import { usePlayer } from "../../ui/usePlayer";
@@ -52,13 +53,14 @@ export function usePitchView(data: Dashboard, pitch: Pitch, types: Types, video:
     to,
     hasVideo,
     dropVideo: () => setHasVideo(false),
-    videoSrc: `/workspace/games/${encodeURIComponent(pitch.game)}/pitches/${encodeURIComponent(pitch.id)}/overlay.mp4`,
+    videoSrc: videoSrc(pitch.game, pitch.id),
     course,
     curves: curveOf(pitch),
     points: pitch.course ? [{ key: pitch.key, course: pitch.course, style, label: pitchTitle(pitch) }] : [],
     hint: pitch.course || pitch.curve ? "投手側から見た推定。曲がりや落ちの大きさは測れない" : `コース: ${course}`,
     headline: [
       { label: "結果", value: pitch.outcome || "未入力" },
+      { label: "球速", value: pitch.speed === null ? "未入力" : `${pitch.speed} km/h` },
       { label: "カウント（B-S）", value: pitch.count ? pitch.count.join("-") : "不明" },
       { label: "打者", value: atBat ? batterLabel(atBat) : "不明" },
       { label: "投手", value: pitcher ? pitcherLabel(pitcher, data.pitchers) : "不明" },

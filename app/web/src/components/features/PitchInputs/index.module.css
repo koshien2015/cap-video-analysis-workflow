@@ -1,0 +1,138 @@
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 20px;
+}
+.head h1 {
+  font-size: 20px;
+  margin: 0;
+}
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-variant-numeric: tabular-nums;
+}
+.saving {
+  margin-left: auto;
+  color: var(--sub);
+}
+.alert {
+  border: 1px solid var(--alert);
+}
+.alert p {
+  margin: 0 0 8px;
+  white-space: pre-wrap;
+}
+.columns {
+  display: grid;
+  gap: 14px;
+  align-items: start;
+  grid-template-columns: minmax(0, 7fr) minmax(300px, 4fr);
+}
+.frame {
+  overflow: hidden;
+  background: #000;
+  border-radius: 6px;
+}
+.frame video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+.tools,
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+.columns h2 {
+  margin-top: 14px;
+}
+.columns h2:first-child {
+  margin-top: 0;
+}
+.choices button {
+  min-height: 40px;
+}
+.choices button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--soft);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.columns button:disabled,
+.bar button:disabled,
+.list button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.columns kbd,
+.bar kbd {
+  font: inherit;
+  font-size: 12px;
+  color: var(--sub);
+}
+.release {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.fields {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+.field {
+  display: grid;
+  gap: 3px;
+}
+.field label {
+  font-size: 13px;
+  color: var(--sub);
+}
+.columns select,
+.field input {
+  font: inherit;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px 9px;
+}
+.field .short {
+  width: 8em;
+}
+.field input[aria-invalid] {
+  border-color: var(--alert);
+}
+.error {
+  margin: 0;
+  color: var(--alert);
+}
+.list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.list button {
+  padding: 3px 8px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.list button:not([data-state="未入力"]) {
+  color: var(--sub);
+  background: transparent;
+}
+.list button[aria-current] {
+  outline: 2px solid var(--accent);
+  color: var(--ink);
+}
+@media (max-width: 900px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
