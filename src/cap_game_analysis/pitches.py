@@ -56,10 +56,12 @@ class Pitch:
     outcome: str
     group: str
     memo: str
+    speed_kmh: float | None = None
 
 
 def iter_pitches(ws: Workspace) -> Iterator[Pitch]:
-    config, results = game_config(ws), load_inputs(ws).results
+    config, own = game_config(ws), load_inputs(ws)
+    results = own.results
     direction = home_direction(config.roles)
     data = read_events(ws)
     events = data["events"]
@@ -77,5 +79,5 @@ def iter_pitches(ws: Workspace) -> Iterator[Pitch]:
             fps=pose["meta"].get("fps", data["fps"]),
             track=track, release=release_of(track, direction, fixes.get(pid)),
             pitch_type="" if result.pitch_type is None else PITCH_TYPES[result.pitch_type], outcome=OUTCOME_LABELS.get(result.outcome, ""),
-            group=GROUPS.get(result.outcome, "strike"), memo=result.memo,
+            group=GROUPS.get(result.outcome, "strike"), memo=result.memo, speed_kmh=own.speeds.get(pid),
         )

@@ -10,6 +10,8 @@ export interface StatPitch {
   ball: boolean | null;
   inPlay: boolean;
   hit: boolean;
+  /** スピードガンの km/h。測っていない球は null */
+  speed: number | null;
 }
 export interface Filter {
   pitcher?: string;
@@ -26,11 +28,18 @@ export interface Summary {
   ball: Ratio;
   hit: Ratio;
 }
+export interface Speeds {
+  /** [測った球, 全部の球] */
+  of: Ratio;
+  mean: number | null;
+  max: number | null;
+}
 export const Stats: {
   UNTYPED: string;
   typeOf(pitch: { type: string }): string;
   filterPitches<T extends StatPitch>(pitches: T[], filter: Filter): T[];
   summarize(pitches: StatPitch[]): Summary;
+  speeds(pitches: StatPitch[]): Speeds;
   wilson(a: number, n: number): [number, number] | null;
   median(values: number[]): number;
 };

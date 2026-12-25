@@ -4,7 +4,7 @@ from contextlib import closing
 import pytest
 
 from cap_game_analysis.evaluate import TruthError
-from cap_game_analysis.inputs import Result, all_points, export_inputs, inputs_path, load_inputs, main, true_pitch_ids
+from cap_game_analysis.inputs import Result, all_points, export_inputs, inputs_path, load_inputs, main, prepare_inputs, true_pitch_ids, truth_of
 from cap_game_analysis.workspace import Workspace
 
 TRUTH = "pitch_id,truth_is_pitch,truth_release_frame,memo\npitch-0001,1,,\npitch-0002,0,,素振り\npitch-0003,,,\nmissed,2,,\n"
@@ -27,7 +27,7 @@ def _edit(ws, sql):
 def game(tmp_path):
     ws = Workspace(tmp_path / "games" / "g1")
     for name, text in (("truth.csv", TRUTH), ("pitch-results.csv", RESULTS), ("cap-points.csv", POINTS),
-                       ("release-fixes.csv", "pitch_id,release_frame\npitch-0001,7\n")):
+                       ("release-fixes.csv", "pitch_id,release_frame\npitch-0001,7\n"), ("pitch-speeds.csv", "pitch_id,kmh\npitch-0001,78.5\npitch-0003,\n")):
         _put(ws, name, text)
     return ws
 
@@ -40,6 +40,7 @@ def test_入力のCSVをSQLiteに取り込んで読む(game, tmp_path):
     assert found.release_fixes == {"pitch-0001": 7}
     assert found.points == {"pitch-0001": {10: (1.5, 2), 11: (3, 4), 12: (5, 6)}}
     assert found.bounces == {"pitch-0001": 11}
+    assert found.speeds == {"pitch-0001": 78.5}
     assert true_pitch_ids(game, EVENTS) == ["pitch-0001"]
 
 
@@ -90,6 +91,8 @@ def test_両方が直されていたら何も変えずに止め選んだほう�
     ("pitch-results.csv", "pitch_id,outcome,pitch_type,memo\npitch-0001,home_run,,\n"),
     ("pitch-results.csv", "pitch_id,outcome,pitch_type,memo\npitch-0001,ball,99,\n"),
     ("cap-points.csv", "pitch_id,frame_index,x,y\npitch-0001,10,a,1\n"),
+    ("pitch-speeds.csv", "pitch_id,kmh\npitch-0001,800\n"),
+    ("pitch-speeds.csv", "pitch_id,kmh\npitch-0001,速い\n"),
 ])
 def test_読めないCSVなら前の入力を残して止める(game, name, text):
     before = load_inputs(game)
@@ -129,3 +132,37 @@ def test_読み取った位置が無い球はモデルの位置を使う(game):
     (game.reports / "cap-auto.csv").write_text("pitch_id,frame_index,x,y\npitch-0001,10,0,0\npitch-0002,20,1,1\n", encoding="utf-8")
     found = all_points(game)
     assert found["pitch-0001"][10] == (1.5, 2) and found["pitch-0002"] == {20: (1, 1)}
+
+
+def test_結果のCSVを取り込み直しても球速は消えない(game):
+    load_inputs(game)
+    (game.reports / "pitch-speeds.csv").unlink()
+    _edit(game, "INSERT INTO pitch_speeds VALUES ('g1', 'pitch-0003', 80)")
+    _put(game, "pitch-results.csv", "pitch_id,outcome,pitch_type,memo\npitch-0001,foul,,\n")
+    assert load_inputs(game).results == {"pitch-0001": Result("foul", None, "")}
+    assert load_inputs(game).speeds == {"pitch-0001": 78.5, "pitch-0003": 80}
+
+
+def test_前の版のSQLiteは控えを残して球速の表を足す(game):
+    load_inputs(game)
+    _edit(game, "DROP TABLE pitch_speeds")
+    _edit(game, "PRAGMA user_version = 2")
+    (game.reports / "pitch-speeds.csv").unlink()
+    found = load_inputs(game)
+    assert found.speeds == {} and found.results["pitch-0001"].outcome == "ball"
+    assert inputs_path(game).with_name("inputs.v2.sqlite").is_file()
+
+
+def test_アプリが書けるように入力の無い試合でも表を作る(tmp_path):
+    ws = Workspace(tmp_path / "games" / "g1")
+    prepare_inputs(ws)
+    assert inputs_path(ws).is_file() and load_inputs(ws).truth is None
+
+
+def test_アプリで直した投球かどうかで評価する(game):
+    load_inputs(game)
+    _edit(game, "UPDATE pitch_truth SET is_pitch = 0 WHERE pitch_id = 'pitch-0001'")
+    truth = truth_of(game)
+    assert (truth.labels, truth.unsure, truth.missed) == ({"pitch-0001": False, "pitch-0002": False}, 1, 2)
+    (game.reports / "truth.csv").unlink()
+    assert truth_of(game).missed is None  # 数えていないものを0とみなすと、取りこぼしが無いことになる

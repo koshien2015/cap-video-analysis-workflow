@@ -62,6 +62,7 @@ export function AtBatView({ data, atBat, types }: { data: Dashboard; atBat: AtBa
                   <th scope="col">カウント</th>
                   <th scope="col">球種</th>
                   <th scope="col">結果</th>
+                  {view.hasSpeed && <th scope="col">球速</th>}
                   <th scope="col">コース</th>
                   <th scope="col">
                     <span className={ui.hidden}>詳しく</span>
@@ -85,6 +86,7 @@ export function AtBatView({ data, atBat, types }: { data: Dashboard; atBat: AtBa
                       <Mark style={row.style} /> {row.style.label}
                     </td>
                     <td>{row.outcome}</td>
+                    {view.hasSpeed && <td>{row.speed}</td>}
                     <td className={ui.wrap}>{row.course}</td>
                     <td>
                       <a href={gameHref(row.game, row.id)} aria-label={`${row.number}球目を詳しく見る`}>

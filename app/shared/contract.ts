@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** Python の cap-engine が出す JSON の形。engine.py の VERSION と一緒に上げる。 */
-export const ENGINE_VERSION = "engine/0.1";
+export const ENGINE_VERSION = "engine/0.2";
 export const DEFAULT_PORT = 4310;
 
 const count = z.number().int().nonnegative();

@@ -21,7 +21,7 @@ analyze-game --video C1517.MP4 --game-id c1517 \
 | `--config` | 試合ごとの設定（config.json） |
 | `--stage detect\|pose\|verify\|render` | その工程まで実行する。既定は `render`（全部） |
 | `--preview` | 解析せず、範囲を重ねた画像だけを作る |
-| `--evaluate` | `reports/truth.csv` と比べて精度を出す |
+| `--evaluate` | 人が確かめた投球かどうかと比べて精度を出す |
 | `--device cpu\|cuda\|cuda:0` | 推論の実行先。設定ファイルより優先する |
 | `--inference-threads N`・`--ffmpeg-threads N` | 推論と FFmpeg のスレッド数 |
 | `--camera-view` | 撮影の向き。設定ファイルより優先する |

@@ -1,15 +1,28 @@
 import json
 import os
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
+import pytest
+
 from cap_game_analysis import dashboard
-from cap_game_analysis.engine import games, main
+from cap_game_analysis.engine import games, main, pitches
+from cap_game_analysis.evaluate import TruthError
+from cap_game_analysis.inputs import VERSION
 from cap_game_analysis.workspace import read_json, write_json
 from test_course import MARKS
 from test_pitcher_report import _game
 
-SAMPLE = Path(__file__).parent.parent / "app" / "shared" / "samples" / "games.json"
+SAMPLES = Path(__file__).parent.parent / "app" / "shared" / "samples"
 PITCHERS = [{"name": "投手", "from_pitch": "pitch-0001"}]
+
+
+def _sample(name, found):
+    """UPDATE_SAMPLES=1 なら、今の結果を見本にする。"""
+    if os.environ.get("UPDATE_SAMPLES"):
+        (SAMPLES / name).write_text(json.dumps(found, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return read_json(SAMPLES / name)
 
 
 def _csv(ws, name, lines):
@@ -58,7 +71,40 @@ def test_アプリと取り決めたJSONの見本と同じ形で出す(tmp_path,
     broken = _analyzed(tmp_path, "g3")
     write_json(broken.root / "config.json", {"知らない項目": 1})
     assert main(["games", "--workspace", str(tmp_path)]) == 0
-    assert json.loads(capsys.readouterr().out) == json.loads(SAMPLE.read_text(encoding="utf-8"))
+    out = json.loads(capsys.readouterr().out)
+    assert out == _sample("games.json", out)
+
+
+def test_入力の画面に要るものを見本と同じ形で出す(tmp_path, capsys):
+    ws = _analyzed(tmp_path, "g1", pitchers=[])
+    (ws.pitch_dir("pitch-0003") / "pitcher.pose.json").unlink()
+    assert main(["pitches", "--game", "g1", "--workspace", str(tmp_path)]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out == _sample("pitches.json", out)
+    assert [p["release"] is None for p in out["pitches"]] == [False, False, True]
+    assert not any("is_pitch" in p or "swung" in p for p in out["pitches"])
+    assert (tmp_path / "inputs.sqlite").is_file()
+
+
+def test_アプリが直接読み書きする表を見本と同じ形で作る(tmp_path):
+    """アプリの試験は、この見本の表に書く。"""
+    _analyzed(tmp_path, "g1")
+    pitches(tmp_path, "g1")
+    with closing(sqlite3.connect(tmp_path / "inputs.sqlite")) as db:
+        tables = [sql for (sql,) in db.execute("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name")]
+    text = ";\n".join([*tables, f"PRAGMA user_version = {VERSION}"]) + ";\n"
+    if os.environ.get("UPDATE_SAMPLES"):
+        (SAMPLES / "inputs.sql").write_text(text, encoding="utf-8", newline="\n")
+    assert text == (SAMPLES / "inputs.sql").read_text(encoding="utf-8")
+
+
+def test_無い試合の入力は断る(tmp_path, capsys):
+    _analyzed(tmp_path, "g1")
+    for name in ("g9", "..", "../games/g1", ""):
+        with pytest.raises(TruthError, match="試合がありません"):
+            pitches(tmp_path, name)
+    assert main(["pitches", "--game", "g9", "--workspace", str(tmp_path)]) == 2
+    assert "g9" in capsys.readouterr().err
 
 
 def test_試合が無ければ空の一覧を返す(tmp_path):

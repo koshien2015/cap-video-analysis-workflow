@@ -25,6 +25,7 @@ test("進み具合と次にすることを出し、読めない試合は理由�
   expect(first.getByText("投手板とベースの位置を設定する")).toBeTruthy();
   expect(first.getByText("0 / 2")).toBeTruthy();
   expect(first.getByText("1（仮）")).toBeTruthy();
+  expect(first.getByRole("link", { name: /投球の確認と入力/ }).getAttribute("href")).toBe("#/inputs/g1");
   expect(within(screen.getByRole("row", { name: /g3/ })).getByText(/知らない項目/)).toBeTruthy();
   expect(within(screen.getByRole("row", { name: /g2/ })).getByText("動画を解析する")).toBeTruthy();
 });

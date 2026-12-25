@@ -28,6 +28,8 @@ export interface GameRow {
   atBats: string;
   caps: Progress | null;
   next: string;
+  /** 次にすることが、入力の画面でできるか */
+  toInput: boolean;
   error: string | null;
 }
 
@@ -50,6 +52,7 @@ export function toRow(game: Game): GameRow {
     atBats: shown ? atBatsOf(game) : "—",
     caps: shown ? progress(game.caps, game.targets) : null,
     next: game.next ? STEPS[game.next] : "",
+    toInput: game.next === "confirm" || game.next === "results",
     error: game.error,
   };
 }

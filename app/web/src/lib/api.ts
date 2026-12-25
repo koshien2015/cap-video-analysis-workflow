@@ -1,6 +1,7 @@
 import type { z } from "zod";
 
 import { dashboardSchema } from "../../../shared/analysis";
+import { pitchInputSchema, pitchInputsSchema, type Change } from "../../../shared/inputs";
 import { buildSchema, errorSchema, gamesSchema } from "../../../shared/contract";
 
 /** 返事の形が、この画面の版と合わない。 */
@@ -28,5 +29,17 @@ export const fetchGames = () => call("/api/games", gamesSchema);
 export const fetchDashboard = () => call("/workspace/dashboard/dashboard.json", dashboardSchema);
 export const fetchBuild = () => call("/api/dashboard/build", buildSchema);
 export const startBuild = () => call("/api/dashboard/build", buildSchema, { method: "POST" });
+
+const pitchesPath = (game: string) => `/api/games/${encodeURIComponent(game)}/pitches`;
+export const fetchPitchInputs = (game: string) => call(pitchesPath(game), pitchInputsSchema);
+export const savePitchInput = (game: string, pitch: string, change: Change) =>
+  call(`${pitchesPath(game)}/${encodeURIComponent(pitch)}`, pitchInputSchema, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(change),
+  });
+
+export const videoSrc = (game: string, pitch: string) =>
+  `/workspace/games/${encodeURIComponent(game)}/pitches/${encodeURIComponent(pitch)}/overlay.mp4`;
 
 export const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));

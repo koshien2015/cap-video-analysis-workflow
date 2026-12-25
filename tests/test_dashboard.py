@@ -185,7 +185,9 @@ def _near(a, b):
 
 
 def test_アプリと取り決めた見本と同じ形で出す(tmp_path):
-    _points(_marked(tmp_path, "g1", count=3))
+    ws = _marked(tmp_path, "g1", count=3)
+    _points(ws)
+    (ws.reports / "pitch-speeds.csv").write_text("pitch_id,kmh\npitch-0002,78\n", encoding="utf-8")
     _game(tmp_path, "g2", [{"name": "相手", "from_pitch": "pitch-0001", "team": "opponent"}], 3)
     data = json.loads(json.dumps(_short(_build(tmp_path)), ensure_ascii=False))
     if os.environ.get("UPDATE_SAMPLES"):
@@ -263,6 +265,11 @@ def test_画面の集計は分からない球を分母に入れない():
                _pitch(swung=True, ball=False, inPlay=True, hit=True), _pitch()]
     assert _node("S.summarize(v)", pitches) == {"count": 4, "zone": [1, 2], "whiff": [1, 2], "ball": [1, 3], "hit": [1, 1]}
     assert _node("S.summarize(v)", []) == {"count": 0, "zone": [0, 0], "whiff": [0, 0], "ball": [0, 0], "hit": [0, 0]}
+
+
+def test_球速は測った球だけで平均し何球で測ったかを出す():
+    assert _node("S.speeds(v)", [_pitch(speed=70), _pitch(speed=80), _pitch(speed=None)]) == {"of": [2, 3], "mean": 75, "max": 80}
+    assert _node("S.speeds(v)", [_pitch(speed=None)]) == {"of": [0, 1], "mean": None, "max": None}
 
 
 def test_画面の絞り込みと範囲と中央の軌道():

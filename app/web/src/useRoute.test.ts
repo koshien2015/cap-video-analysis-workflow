@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { atBatHref, gameHref, parseRoute } from "./useRoute";
+import { atBatHref, gameHref, inputHref, parseRoute } from "./useRoute";
 
 test("試合の名前に記号や日本語があっても、行って戻れる", () => {
   expect(parseRoute(gameHref("東大A/戦 1#", "pitch-0001"))).toEqual({
@@ -14,6 +14,15 @@ test("試合の名前に記号や日本語があっても、行って戻れる",
 
 test.each(["", "#/", "#/games", "#/unknown"])("知らない場所 %s は試合の一覧にする", (hash) => {
   expect(parseRoute(hash)).toEqual({ page: "games" });
+});
+
+test("入力の画面の場所も行って戻れる", () => {
+  expect(parseRoute(inputHref("試合 1/2", "pitch-0003"))).toEqual({
+    page: "inputs",
+    game: "試合 1/2",
+    pitch: "pitch-0003",
+  });
+  expect(parseRoute(inputHref("g1"))).toEqual({ page: "inputs", game: "g1", pitch: null });
 });
 
 test("打席の場所も行って戻れる", () => {

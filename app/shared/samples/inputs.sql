@@ -1,0 +1,27 @@
+CREATE TABLE cap_points (
+  game_id TEXT NOT NULL, pitch_id TEXT NOT NULL, frame_index INTEGER NOT NULL, x REAL NOT NULL, y REAL NOT NULL,
+  bounced INTEGER NOT NULL, PRIMARY KEY (game_id, pitch_id, frame_index)
+);
+CREATE TABLE imports (
+  game_id TEXT NOT NULL, name TEXT NOT NULL, file_hash TEXT NOT NULL, rows_hash TEXT NOT NULL, imported_at TEXT NOT NULL,
+  PRIMARY KEY (game_id, name)
+);
+CREATE TABLE pitch_results (
+  game_id TEXT NOT NULL, pitch_id TEXT NOT NULL, outcome TEXT NOT NULL, pitch_type INTEGER, memo TEXT NOT NULL,
+  PRIMARY KEY (game_id, pitch_id)
+);
+CREATE TABLE pitch_speeds (
+  game_id TEXT NOT NULL, pitch_id TEXT NOT NULL, kmh REAL NOT NULL, PRIMARY KEY (game_id, pitch_id)
+);
+CREATE TABLE pitch_truth (
+  game_id TEXT NOT NULL, pitch_id TEXT NOT NULL, is_pitch INTEGER, memo TEXT NOT NULL, PRIMARY KEY (game_id, pitch_id)
+);
+CREATE TABLE release_fixes (
+  game_id TEXT NOT NULL, pitch_id TEXT NOT NULL, release_frame INTEGER NOT NULL, PRIMARY KEY (game_id, pitch_id)
+);
+CREATE TABLE scorebook_games (scorebook_id TEXT PRIMARY KEY, payload TEXT NOT NULL, fetched_at TEXT NOT NULL);
+CREATE TABLE scorebook_links (
+  game_id TEXT NOT NULL, from_pitch TEXT NOT NULL, scorebook_id TEXT NOT NULL REFERENCES scorebook_games, half TEXT NOT NULL,
+  inning INTEGER NOT NULL, PRIMARY KEY (game_id, from_pitch)
+);
+PRAGMA user_version = 3;

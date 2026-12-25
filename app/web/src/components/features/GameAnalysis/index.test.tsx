@@ -149,6 +149,27 @@ test("間にコースの分からない球があれば、続けて投げたよ�
   expect(linksOf([at("a", [0, 1]), at("b", [0, 1]), at("c", null), at("d", [0, 1])])).toEqual([["a", "b"]]);
 });
 
+test("球速は測った球だけを平均し、測っていない球は未入力と出す", () => {
+  const pitches = [first, { ...second, type: first.type }].map((p) => ({ ...p, atBat: "g1/1" }));
+  expect([first.speed, second.speed]).toEqual([78, null]);
+  const show = (data: typeof dashboard, pitchId: string | null, atBatSeq: number | null) => {
+    cleanup();
+    render(<GameAnalysis data={data} gameId="g1" pitchId={pitchId} atBatSeq={atBatSeq} />);
+  };
+  show({ ...dashboard, pitches }, null, null);
+  expect(screen.getByText("平均 78.0").closest("td")?.textContent).toBe("平均 78.0 最高 781/2球で測定");
+  expect(screen.getByRole("link", { name: "投球の確認と入力" }).getAttribute("href")).toBe("#/inputs/g1");
+  show({ ...dashboard, pitches }, first.id, null);
+  expect(screen.getByText("78 km/h")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "入力を直す" }).getAttribute("href")).toBe(`#/inputs/g1/${first.id}`);
+  show({ ...dashboard, pitches }, null, 1);
+  const cells = screen.getAllByRole("row").map((r) => r.textContent);
+  expect(cells[1]).toContain("78 km/h");
+  expect(cells[2]).toContain("未入力");
+  show({ ...dashboard, pitches: pitches.map((p) => ({ ...p, speed: null })) }, null, null);
+  expect(screen.queryByText(/球速/)).toBeNull();
+});
+
 test("カウント別の数は、合計が球数と合う", () => {
   const counts: ([number, number] | null)[] = [[0, 0], [1, 0], [0, 1], [3, 1], [0, 2], [3, 2], null];
   const rows = countRows(counts.map((count) => pitchLike({ count })));

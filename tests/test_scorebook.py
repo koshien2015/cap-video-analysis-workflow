@@ -7,7 +7,7 @@ from cap_game_analysis import scorebook
 from cap_game_analysis.at_bat_rows import at_bats_of
 from cap_game_analysis.at_bat_rows import main as at_bats_main
 from cap_game_analysis.evaluate import TruthError
-from cap_game_analysis.inputs import SCHEMAS, inputs_path, load_links
+from cap_game_analysis.inputs import SCHEMAS, VERSION, inputs_path, load_links
 from cap_game_analysis.store import build_database
 from cap_game_analysis.workspace import Workspace, write_json
 from test_pitcher_report import _game
@@ -130,4 +130,4 @@ def test_前の版のSQLiteは控えを取ってから表を足す(tmp_path):
         with closing(sqlite3.connect(p)) as db:
             assert db.execute("SELECT * FROM release_fixes").fetchall() == [("other", "pitch-0001", 5)]
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (2,)
+        assert db.execute("PRAGMA user_version").fetchone() == (VERSION,)
