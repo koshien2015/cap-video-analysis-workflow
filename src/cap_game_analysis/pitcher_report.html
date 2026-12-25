@@ -39,7 +39,7 @@ const byKey = Object.fromEntries(D.pitches.map(p => [p.key, p])), games = [...ne
 const median = a => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 function node(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
 function el(tag, attrs, text) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text !== undefined) e.textContent = text; return e; }
-const video = p => `../games/${encodeURIComponent(p.game)}/pitches/${p.id}/overlay.mp4`;
+const video = p => `../games/${encodeURIComponent(p.game)}/pitches/${p.id}/${p.clip}`;
 const title = p => `${games.length > 1 ? p.game + " " : ""}${p.id}・${typeOf(p)}・${p.outcome || "結果未入力"}`;
 function table(target, head, rows) { const tr = cells => { const r = node("tr"); r.append(...cells); return r; }; $(target).replaceChildren(tr(head.map((h, i) => node("th", h[0], h[1]))), ...rows.map(r => tr(r.map((c, i) => node("td", c, head[i][1]))))); $(target).parentElement.hidden = !rows.length; }
 function dot(svg, p, x, y, value, ring) {

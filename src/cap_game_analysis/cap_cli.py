@@ -6,7 +6,7 @@
 --detector に学習したモデル（ONNX）を渡すと、ホームベース付近はモデルで求め、位置を reports/cap-auto.csv に書く。
 軌道が決まらない球は書かずに知らせる。その球だけ、cap-sheet --missing で画像にして人か AI が読む。
 
-元の試合動画が要る（重ね描きの線が軌道に重なるので、overlay.mp4 は使わない）。
+元の試合動画が要る（1球ごとの動画は圧縮し直していて、小さなキャップがつぶれるため）。
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ import csv
 import html
 import json
 import sys
+import time
 from dataclasses import asdict
 from pathlib import Path
 
@@ -26,7 +27,7 @@ from .cap_dataset import region_of
 from .cap_detector import DETECTOR_VERSION, Detector, YoloxCapDetector, locate
 from .cap_review import view_of, write_frames, write_index
 from .captrack import AFTER, BEFORE, CAPTRACK_VERSION, CapPoint, CapTrack, composite, foreground, track_cap
-from .config import ConfigError, RuntimeConfig, parse_config
+from .config import ConfigError, RuntimeConfig, digest, parse_config
 from .console import tolerate_unprintable
 from .course import AUTO_POINTS, FIELDS
 from .course_rows import marks_of
@@ -39,6 +40,7 @@ from .posetrack import from_pose_json, joint
 from .video import VideoError, fingerprint, iter_picked, probe, write_jpeg
 from .workspace import Workspace, read_json, write_json
 
+STAGE = "cap"
 ANSWERS = (("ok", "正しい"), ("partial", "途中まで正しい"), ("wrong", "違う"), ("invisible", "キャップが見えない"))
 
 _PAGE = """<!DOCTYPE html>
@@ -198,13 +200,27 @@ def run(ws: Workspace, video: Path, log, detector: Detector | None = None, tick:
     return _write_page(ws, data, [pid for pid in done if (ws.reports / "cap-tracks" / f"{pid}.jpg").is_file()])
 
 
+def _tracked_key(ws: Workspace, model: Path) -> str:
+    found = model.stat() if model.is_file() else None
+    return digest([CAPTRACK_VERSION, DETECTOR_VERSION, ws.stage_digest("verify"), game_config(ws).marks,
+                   found and [found.st_size, found.st_mtime_ns]])
+
+
+def needs_tracking(ws: Workspace, model: Path) -> bool:
+    """今の判定、位置、モデルでは、まだ軌道を求めていないか。投手板とベースの位置が無ければ、求められないので False。"""
+    return game_config(ws).marks is not None and ws.stage_digest(STAGE) != _tracked_key(ws, model)
+
+
 def track_game(ws: Workspace, model: Path, log, tick: Tick) -> Path:
     """アプリから、登録した動画で軌道を求める。モデルが無ければ、読み取る画像だけを用意する。"""
     video = load_video(ws)
     if video is None or not Path(video.path).is_file():
         raise VideoError(f"{ws.root.name} の動画が見つかりません。設定の画面で選び直してください")
     marks_of(ws)
-    return run(ws, Path(video.path), log, YoloxCapDetector(model, game_config(ws).runtime) if model.is_file() else None, tick)
+    key, started = _tracked_key(ws, model), time.perf_counter()
+    page = run(ws, Path(video.path), log, YoloxCapDetector(model, game_config(ws).runtime) if model.is_file() else None, tick)
+    ws.mark_stage(STAGE, key, {"seconds": round(time.perf_counter() - started, 2)})
+    return page
 
 
 def _write_page(ws: Workspace, data: dict, pids: list[str]) -> Path:

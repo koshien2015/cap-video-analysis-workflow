@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
 import type { PitchInput, SheetPitch } from "../../../../../shared/inputs";
-import { videoSrc } from "../../../lib/api";
+import { Film } from "../../ui/Film";
 import ui from "../../ui/ui.module.css";
 import styles from "./index.module.css";
 import { useClip } from "./useClip";
@@ -44,24 +44,17 @@ export function Clip({ game, pitch, fps, input, onRelease }: Props) {
 
   return (
     <section className={ui.card} aria-label="映像">
-      <div className={styles.frame}>
-        <video
-          ref={video}
-          src={videoSrc(game, pitch.id)}
-          muted
-          playsInline
-          preload="auto"
-          aria-label={`${pitch.id} の映像`}
-          style={{
-            transformOrigin: `${pitch.zoom[0]}% ${pitch.zoom[1]}%`,
-            transform: clip.zoomed ? "scale(3)" : undefined,
-          }}
-          onLoadedMetadata={clip.load}
-          onTimeUpdate={clip.read}
-          onSeeked={clip.read}
-          onError={clip.lose}
-        />
-      </div>
+      <Film
+        game={game}
+        pitch={pitch.id}
+        video={video}
+        zoom={clip.zoomed ? pitch.zoom : null}
+        preload="auto"
+        onLoadedMetadata={clip.load}
+        onTimeUpdate={clip.read}
+        onSeeked={clip.read}
+        onError={clip.lose}
+      />
       {clip.missing && <p role="alert">この球の映像がありません。</p>}
       <div className={styles.tools}>
         <button type="button" onClick={clip.replay}>

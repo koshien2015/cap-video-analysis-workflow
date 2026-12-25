@@ -1,10 +1,10 @@
 import { z } from "zod";
 
-export const stageSchema = z.enum(["detect", "pose", "verify", "render"]);
+export const stageSchema = z.enum(["detect", "pose", "verify", "render", "cap"]);
 
 /** cap-engine の analyze と track-caps が標準出力に書く1行。 */
 export const progressSchema = z.object({
-  stage: z.enum([...stageSchema.options, "cap"]),
+  stage: stageSchema,
   done: z.number().int().nonnegative(),
   total: z.number().int().nonnegative(),
 });

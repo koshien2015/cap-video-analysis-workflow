@@ -73,7 +73,7 @@ def ws(tmp_path):
 def test_ページはリリースの少し前から再生し打者を中心に拡大する(ws):
     assert main(["--out", str(ws.root)]) == 0
     page = (ws.reports / "pitches.html").read_text(encoding="utf-8")
-    assert json.dumps({"id": "pitch-0001", "start": round(RELEASE / 30 - 0.7, 3), "x": 50.0, "y": 29.4}) in page
+    assert json.dumps({"id": "pitch-0001", "clip": "clip.mp4", "start": round(RELEASE / 30 - 0.7, 3), "x": 50.0, "y": 29.4}) in page
     assert '<option value="8">ライズ</option>' in page
 
 

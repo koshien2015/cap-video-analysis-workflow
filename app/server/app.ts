@@ -11,6 +11,7 @@ import { registerSchema, relocateSchema, saveSettingsSchema } from "../shared/se
 import { readCaps, saveCaps } from "./caps";
 import { EngineError, type Engine } from "./engine";
 import { createJobs } from "./jobs";
+import { clipName, readMotion } from "./motion";
 import { checkInput, InputError, readInputs, saveInput } from "./inputs";
 
 interface Options {
@@ -187,6 +188,11 @@ export function createApp({ engine, workspace, web, port, log = () => undefined 
     jobs.start(named(req.params.game), "caps");
     res.status(202).json({ jobs: jobs.list() });
   });
+  app.get("/api/games/:game/pitches/:pitch/motion", async (req, res) => {
+    const { game, pitch } = req.params;
+    if (!isPitch(pitch)) throw new InputError(404, "その球はありません");
+    res.json(await readMotion(workspace, named(game), pitch));
+  });
   app.get("/api/games/:game/frame", async (req, res) => {
     const sec = req.query.sec ? Number(req.query.sec) : Number.NaN;
     if (!Number.isFinite(sec) || sec < 0) throw new InputError(400, "時刻が正しくありません");
@@ -202,10 +208,13 @@ export function createApp({ engine, workspace, web, port, log = () => undefined 
     res.set("Cache-Control", "no-cache");
     res.sendFile("dashboard/dashboard.json", { root: workspace });
   });
-  app.get("/workspace/games/:game/pitches/:pitch/overlay.mp4", (req, res, next) => {
+  app.get("/workspace/games/:game/pitches/:pitch/clip.mp4", (req, res, next) => {
     const { game, pitch } = req.params;
     if (!isPitch(pitch) || !isGame(game)) return next();
-    res.sendFile(path.posix.join("games", game, "pitches", pitch, "overlay.mp4"), { root: workspace });
+    const folder = path.posix.join("games", game, "pitches", pitch);
+    // 切り出し直したら、すぐ新しい動画に変わるように、毎回確かめさせる
+    res.set("Cache-Control", "no-cache");
+    res.sendFile(path.posix.join(folder, clipName(path.join(workspace, folder))), { root: workspace });
   });
   app.get("/workspace/games/:game/cap-frames/:pitch/:frame.jpg", (req, res, next) => {
     const { game, pitch, frame } = req.params;

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { atBatSheetSchema, type AtBatSheet } from "../../../../../shared/at-bats";
 import sample from "../../../../../shared/samples/at-bats.json";
+import { motion } from "../../../test-data";
 import { AtBats } from ".";
 import { guess } from "./useAtBats";
 
@@ -18,6 +19,7 @@ beforeEach(() => {
   sent = [];
   refuse = null;
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/motion")) return Response.json(motion);
     if (!init) return Response.json(sheet);
     if (refuse) return Response.json({ error: refuse }, { status: 400 });
     const body = JSON.parse(String(init.body));

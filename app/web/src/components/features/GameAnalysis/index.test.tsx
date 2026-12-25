@@ -1,16 +1,20 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { dashboard, pitchLike } from "../../../test-data";
+import { dashboard, motion, pitchLike } from "../../../test-data";
 import { GameAnalysis } from ".";
 import { linksOf } from "./useAtBatView";
 import { atBatRow, countRows } from "./useGameAnalysis";
 import { upToPlate } from "./usePitchView";
 
+beforeEach(() => {
+  vi.stubGlobal("fetch", async () => Response.json(motion));
+});
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   window.location.hash = "";
 });
 
@@ -55,8 +59,8 @@ test("1球: 骨格と映像を同じ時刻で出し、前後の球へ進める",
   expect(screen.getByRole("link", { name: /次の球/ }).getAttribute("href")).toBe(`#/games/g1/${second.id}`);
   expect(screen.queryByRole("link", { name: /前の球/ })).toBeNull();
 
-  const film = screen.getByLabelText<HTMLVideoElement>("投球の映像");
-  expect(film.getAttribute("src")).toBe(`/workspace/games/g1/pitches/${first.id}/overlay.mp4`);
+  const film = screen.getByLabelText<HTMLVideoElement>(`${first.id} の映像`);
+  expect(film.getAttribute("src")).toBe(`/workspace/games/g1/pitches/${first.id}/clip.mp4`);
   Object.defineProperty(film, "readyState", { value: 4 });
   const clip = dashboard.skeletons[first.key]?.clipSec ?? 0;
   fireEvent.loadedMetadata(film);
@@ -68,7 +72,7 @@ test("1球: 骨格と映像を同じ時刻で出し、前後の球へ進める",
 
 test("1球: 映像が無ければ、そう知らせて骨格は残す", () => {
   render(<GameAnalysis data={dashboard} gameId="g1" pitchId={first.id} atBatSeq={null} />);
-  fireEvent.error(screen.getByLabelText("投球の映像"));
+  fireEvent.error(screen.getByLabelText(`${first.id} の映像`));
   expect(screen.getByText("この球の映像はありません。")).toBeTruthy();
   expect(screen.getByRole("img", { name: /投手の骨格/ })).toBeTruthy();
 });

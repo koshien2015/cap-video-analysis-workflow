@@ -19,7 +19,7 @@ from . import at_bat_review, cap_review, cli, game_setup
 from .at_bat_rows import at_bats_of
 from .at_bats import CHECK
 from .backends import BackendError
-from .cap_cli import track_game
+from .cap_cli import needs_tracking, track_game
 from .config import ConfigError
 from .console import tolerate_unprintable
 from .dashboard import is_stale, page_path
@@ -141,17 +141,17 @@ def _commands(p: argparse.ArgumentParser) -> None:
     new = add("register", "動画を、新しい試合として登録する", "--game", "--video")
     for option in ("--played-on", "--venue", "--copy-from"):
         new.add_argument(option, default="")
-    add("relocate", "動画の新しい場所を覚える", "--game", "--video")
-    add("settings", "1試合の設定", "--game")
+    moved = add("relocate", "動画の新しい場所を覚える", "--game", "--video")
+    shown = add("settings", "1試合の設定", "--game")
     save = add("save-settings", "標準入力の JSON を、試合の設定として書く", "--game", "--revision")
     save.add_argument("--check", action="store_true", help="書かずに、影響だけを返す")
-    add("analyze", "登録した動画を解析する。進み具合を、1行に1つの JSON で標準出力に書く", "--game")
+    whole = add("analyze", "登録した動画を解析し、位置が決まっていればキャップの軌道も求める。進み具合を、1行に1つの JSON で標準出力に書く", "--game")
     add("at-bats", "1試合の打席の画面に要るもの", "--game")
     add("fix-at-bats", "標準入力の JSON で、打席の直しを置き換える", "--game", "--revision")
     link = add("link", "スコアブックを読んで結び付ける", "--game", "--revision", "--scorebook", "--half", "--inning")
     link.add_argument("--from-pitch", default="")
     add("unlink", "その球から始まる結び付けを外す", "--game", "--revision", "--from-pitch")
-    for command in (add("caps", "1試合のキャップの画面に要るもの", "--game"),
+    for command in (new, moved, shown, save, whole, add("caps", "1試合のキャップの画面に要るもの", "--game"),
                     add("track-caps", "登録した動画で、キャップの軌道を求める。進み具合の出し方は analyze と同じ", "--game")):
         command.add_argument("--model", type=Path, default=Path("models/cap.onnx"), help="キャップ検出モデル")
     add("frame", "その時刻の画像（JPEG）を標準出力に書く", "--game", "--sec")
@@ -183,7 +183,28 @@ def _answer(args: argparse.Namespace) -> dict:
     elif args.command == "save-settings":
         values = game_setup.read_values(sys.stdin.buffer.read().decode("utf-8"))
         notes = game_setup.save_settings(root, args.game, values, args.revision, args.check)
-    return {"version": VERSION, **game_setup.settings(root, args.game), "notes": notes}
+    return {"version": VERSION, **_settings(root, args.game, args.model), "notes": notes}
+
+
+def _track(ws: Workspace, model: Path) -> None:
+    track_game(ws, model, lambda m: print(m, file=sys.stderr, flush=True), cli.print_progress)
+
+
+def _analyze(root: Path, game: str, model: Path) -> int:
+    """姿勢の推定と動画の切り出しに続けて、位置が決まっていれば、キャップの軌道も求める。"""
+    code, ws = cli.main(game_setup.analyze_args(root, game)), game_setup.game_of(root, game)
+    if code == 0 and needs_tracking(ws, model):
+        _track(ws, model)
+    return code
+
+
+def _settings(root: Path, game: str, model: Path) -> dict:
+    found, ws = game_setup.settings(root, game), game_setup.game_of(root, game)
+    # 投球の判定からやり直すなら、軌道も求め直しになる
+    placed, again = bool(found["values"]["rubber"]), "verify" in found["remaining"]
+    if placed and (again or needs_tracking(ws, model)):
+        found["remaining"].append("cap")
+    return found
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -193,9 +214,9 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     try:
         if args.command == "analyze":
-            return cli.main(game_setup.analyze_args(args.workspace, args.game))
+            return _analyze(args.workspace, args.game, args.model)
         if args.command == "track-caps":
-            track_game(game_setup.game_of(args.workspace, args.game), args.model, lambda m: print(m, file=sys.stderr, flush=True), cli.print_progress)
+            _track(game_setup.game_of(args.workspace, args.game), args.model)
         elif args.command == "frame":
             sys.stdout.buffer.write(game_setup.frame_jpeg(args.workspace, args.game, float(args.sec)))
         else:

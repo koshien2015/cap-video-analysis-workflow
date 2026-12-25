@@ -248,7 +248,7 @@ function one() {
     `<dt>コース</dt><dd>${p.course ? `左右 ${signed(p.course[0])}m、高さ ${p.course[1].toFixed(2)}m（${yes(p.inZone)}）${p.extended ? "。読めた位置から少し延ばした値" : ""}` : p.bounced ? "ベースの前で床に着いた" : "未読"}</dd>` +
     D.metrics.map(m => `<dt title="${esc(m.help)}">${esc(m.label)}</dt><dd>${p.form[m.key] === null ? "–" : p.form[m.key].toFixed(m.key === "lean" ? 1 : 2) + " " + UNIT[m.key]}</dd>`).join("") + `</dl></div>` +
     (k && k.frames.length ? `<div><h3>骨格と軌道</h3><svg id="stage" role="img" aria-label="投手の骨格"></svg><div id="play"><button type="button" id="go">再生</button><input type="range" id="seek" min="0" max="${k.frames.length - 1}" aria-label="コマ"><span id="now" class="sub"></span></div></div>` : `<p class="empty">リリースが分からないため、骨格を出せません</p>`) +
-    `<div id="film" hidden><h3>映像</h3><video controls muted playsinline preload="metadata" src="../games/${encodeURIComponent(p.game)}/pitches/${encodeURIComponent(p.id)}/overlay.mp4"></video></div>`;
+    `<div id="film" hidden><h3>映像</h3><video controls muted playsinline preload="metadata">${["clip", "overlay"].map(f => `<source src="../games/${encodeURIComponent(p.game)}/pitches/${encodeURIComponent(p.id)}/${f}.mp4">`).join("")}</video></div>`;
   const video = $("one").querySelector("video");
   video.onloadedmetadata = () => { $("film").hidden = false; if (k) video.currentTime = Math.max(0, k.clipSec - 1); };
   if (!k || !k.frames.length) return;

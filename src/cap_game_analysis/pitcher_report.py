@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .clips import clip_path
 from .config import ConfigError
 from .console import tolerate_unprintable
 from .evaluate import TruthError
@@ -161,7 +162,8 @@ def analyze(rows: list[dict], root: Path) -> dict:
     for r in rows:
         sheet = root / r["game_id"] / "reports" / "form-view" / f"{r['pitch_id']}.jpg"
         pitches.append({
-            "key": r["pitch_key"], "game": r["game_id"], "id": r["pitch_id"], "seq": r["seq"], "type": r["pitch_type"] or "",
+            "key": r["pitch_key"], "game": r["game_id"], "id": r["pitch_id"], "clip": clip_path(root / r["game_id"] / "pitches" / r["pitch_id"]).name,
+            "seq": r["seq"], "type": r["pitch_type"] or "",
             "outcome": r["outcome"] or "", "scalar": {k: r["scalar"].get(k) for k, _ in SCALARS}, "sheet": sheet.is_file(),
             "series": {k: [None if np.isnan(v) else round(float(v), 3) for v in r["series"][k]] for k, _, _ in SERIES}})
     return {"types": order, "counts": count, "untyped": sum(not r["pitch_type"] for r in rows), "pitches": pitches,

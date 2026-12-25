@@ -9,7 +9,8 @@ export const STAGES: Record<Stage, string> = {
   detect: "投球を探す",
   pose: "姿勢の推定",
   verify: "投球の判定",
-  render: "動画の書き出し",
+  render: "動画の切り出し",
+  cap: "キャップの軌道",
 };
 
 const NAMES: Record<JobKind, string> = { analyze: "解析", caps: "キャップの軌道" };
@@ -20,7 +21,7 @@ export function jobText({ kind, state, progress }: Job): string {
   const doing = kind === "caps" ? "キャップの軌道を求めています" : "解析中";
   if (!progress) return doing;
   const percent = progress.total ? Math.floor((progress.done / progress.total) * 100) : 0;
-  return progress.stage === "cap" ? `${doing} ${percent}%` : `${doing} ${STAGES[progress.stage]} ${percent}%`;
+  return kind === "caps" ? `${doing} ${percent}%` : `${doing} ${STAGES[progress.stage]} ${percent}%`;
 }
 
 const isActive = (job: Job) => job.state !== "failed";

@@ -16,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .clips import clip_path
 from .config import ConfigError, parse_config
 from .console import tolerate_unprintable
 from .evaluate import TruthError, read_events
@@ -83,7 +84,7 @@ function paint() {{
 function replay() {{ video.currentTime = PITCHES[at].start; video.playbackRate = Number($("speed").value); video.play().catch(() => {{}}); }}
 function open(i) {{
   at = Math.min(Math.max(i, 0), PITCHES.length - 1);
-  video.src = "../pitches/" + PITCHES[at].id + "/overlay.mp4";
+  video.src = "../pitches/" + PITCHES[at].id + "/" + PITCHES[at].clip;
   video.onloadedmetadata = replay;
   paint();
 }}
@@ -159,7 +160,7 @@ def write_page(ws: Workspace) -> Path:
         event, release = events[pid], _release(ws, pid, roles, fixes)
         start = 0.0 if release is None else max(0.0, (release - event["start_frame"]) / fps - 0.7)
         x, y = zoom_center(_track(ws, pid, "batter"), roles, size)
-        pitches.append({"id": pid, "start": round(start, 3), "x": x, "y": y})
+        pitches.append({"id": pid, "clip": clip_path(ws.pitch_dir(pid)).name, "start": round(start, 3), "x": x, "y": y})
     if not pitches:
         raise TruthError("投球の区間がありません")
     path = ws.reports / "pitches.html"

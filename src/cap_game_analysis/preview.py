@@ -14,7 +14,7 @@ import numpy as np
 from .config import GameConfig, Rect
 from .video import VideoError, VideoInfo, find_tool, write_jpeg
 
-# BGR。動きを見る範囲は緑、投手は橙、打者は水色（重ね描き動画の骨格と同じ色）
+# BGR。動きを見る範囲は緑、投手は橙、打者は水色（画面で重ねる骨格と同じ色）
 COLORS = {"activity_roi": (0, 200, 0), "pitcher_roi": (0, 140, 255), "batter_roi": (255, 200, 0)}
 
 

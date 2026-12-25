@@ -13,7 +13,7 @@ import { fakeEngine } from "./test-engine";
 
 const PORT = 4310;
 const HOST = `127.0.0.1:${PORT}`;
-const VIDEO = "/workspace/games/試合 1/pitches/pitch-0001/overlay.mp4";
+const VIDEO = "/workspace/games/試合 1/pitches/pitch-0001/clip.mp4";
 let workspace: string;
 
 beforeAll(() => {
@@ -26,7 +26,7 @@ beforeAll(() => {
   writeFileSync(path.join(caps, "..", "index.json"), "{}");
   mkdirSync(path.join(workspace, "dashboard"));
   mkdirSync(path.join(workspace, "web"));
-  writeFileSync(path.join(pitch, "overlay.mp4"), "0123456789");
+  writeFileSync(path.join(pitch, "clip.mp4"), "0123456789");
   writeFileSync(path.join(pitch, "pitcher.pose.json"), "{}");
   writeFileSync(path.join(workspace, "inputs.sqlite"), "secret");
   writeFileSync(path.join(workspace, "dashboard", "dashboard.json"), '{"version":"x"}');
@@ -110,10 +110,10 @@ test("分析の JSON と動画だけを渡し、動画は途中からも渡す",
 test.each([
   "/workspace/inputs.sqlite",
   "/workspace/games/試合 1/pitches/pitch-0001/pitcher.pose.json",
-  "/workspace/games/試合 1/pitches/pitch-0009/overlay.mp4",
-  "/workspace/games/..%2F..%2Fx/pitches/pitch-0001/overlay.mp4",
-  "/workspace/games/..%5Cgames/pitches/pitch-0001/overlay.mp4",
-  "/workspace/games/%2e%2e/pitches/pitch-0001/overlay.mp4",
+  "/workspace/games/試合 1/pitches/pitch-0009/clip.mp4",
+  "/workspace/games/..%2F..%2Fx/pitches/pitch-0001/clip.mp4",
+  "/workspace/games/..%5Cgames/pitches/pitch-0001/clip.mp4",
+  "/workspace/games/%2e%2e/pitches/pitch-0001/clip.mp4",
   "/workspace/games/試合 1/cap-frames/pitch-0001/x.jpg",
   "/workspace/games/試合 1/cap-frames/..%2Fpitch-0001/120.jpg",
   "/workspace/games/試合 1/cap-frames/index.json",

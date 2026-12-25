@@ -32,16 +32,6 @@
   align-items: start;
   grid-template-columns: minmax(0, 7fr) minmax(300px, 4fr);
 }
-.frame {
-  overflow: hidden;
-  background: #000;
-  border-radius: 6px;
-}
-.frame video {
-  display: block;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-}
 .tools,
 .choices {
   display: flex;

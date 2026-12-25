@@ -17,6 +17,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
+from .clips import clip_path
 from .config import ConfigError
 from .console import tolerate_unprintable
 from .evaluate import TruthError
@@ -33,6 +34,7 @@ def build_rows(ws: Workspace) -> list[dict]:
         rows.append({
             "pitcher": pitch.pitcher, "pitch_id": pitch.pitch_id, "start_sec": pitch.start_sec,
             "pitch_type": pitch.pitch_type, "outcome": pitch.outcome, "group": pitch.group,
+            "clip": clip_path(ws.pitch_dir(pitch.pitch_id)).name,
             "release_frame": release.frame, "throwing_hand_estimate": release.throwing_hand,
             **asdict(form), "reason": form.reason or "", "memo": pitch.memo,
         })
@@ -43,7 +45,7 @@ def write_csv(ws: Workspace, rows: list[dict]) -> Path:
     path = ws.reports / "form.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8-sig", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=[k for k in rows[0] if k != "group"], extrasaction="ignore")
+        writer = csv.DictWriter(f, fieldnames=[k for k in rows[0] if k not in ("group", "clip")], extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
     return path
@@ -124,7 +126,7 @@ function chart(list, types, metric) {{
     own.forEach((r, k) => {{
       const cy = mid + (k % 5 - 2) * 6;
       svg.append(el("circle", {{ cx: x(r[metric.key]), cy, r: 4.5, fill: `var(--${{r.group}})`, stroke: "var(--surface)", "stroke-width": 1.5 }}));
-      const link = el("a", {{ href: "../pitches/" + r.pitch_id + "/overlay.mp4", target: "_blank", "aria-label": r.pitch_id + " " + fmt(r[metric.key]) }});
+      const link = el("a", {{ href: "../pitches/" + r.pitch_id + "/" + r.clip, target: "_blank", "aria-label": r.pitch_id + " " + fmt(r[metric.key]) }});
       const hit = el("circle", {{ cx: x(r[metric.key]), cy, r: 9, fill: "transparent" }});
       for (const n of ["pointerenter", "focus"]) link.addEventListener(n, () => tip({{ target: hit }}, r, metric));
       for (const n of ["pointerleave", "blur"]) link.addEventListener(n, () => $("tip").style.display = "none");
@@ -153,7 +155,7 @@ function paint() {{
   top.append(cell("th", "球"), cell("th", "球種"), cell("th", "結果"), ...metrics.map(m => cell("th", m.label, true)), cell("th", "注意"));
   $("all").replaceChildren(top, ...list.map(r => {{
     const tr = document.createElement("tr"), id = document.createElement("td"), a = document.createElement("a");
-    a.href = "../pitches/" + r.pitch_id + "/overlay.mp4"; a.target = "_blank"; a.textContent = r.pitch_id; id.append(a);
+    a.href = "../pitches/" + r.pitch_id + "/" + r.clip; a.target = "_blank"; a.textContent = r.pitch_id; id.append(a);
     tr.append(id, cell("td", typeOf(r)), cell("td", r.outcome || "未入力"), ...metrics.map(m => cell("td", fmt(r[m.key]), true)), cell("td", r.reason));
     return tr;
   }}));

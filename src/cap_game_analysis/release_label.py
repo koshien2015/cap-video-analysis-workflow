@@ -4,7 +4,7 @@
     label-release --out analysis-workspace/games/c1516 --evaluate   # reports/release-truth.csv と比べる
     label-release --out analysis-workspace/games/c1516 --fix pitch-0010  # reports/release-fix.html を作る（コマを直す）
 
-作業フォルダの pose.json と overlay.mp4 だけを使うので、元の試合動画は要らない。
+作業フォルダの pose.json と1球ごとの動画だけを使うので、元の試合動画は要らない。
 答えが引きずられないよう、正解付けのページには自動の候補を表示しない。
 直すページで書き出す release-fixes.csv は、正解の release-truth.csv と違って集計に使う。自動の候補と基準を揃えるため、
 「手を離れた最初のコマ」ではなく「腕が前へ伸び切ったコマ」を選ぶ。
@@ -21,6 +21,7 @@ from statistics import median
 
 import cv2
 
+from .clips import drawn_frames
 from .config import ConfigError, parse_config
 from .console import tolerate_unprintable
 from .evaluate import NOT_VISIBLE, TruthError, read_events, read_release_frames
@@ -123,29 +124,18 @@ def _crop(track: PoseTrack, first: int, last: int, shape: tuple[int, ...]) -> tu
 
 
 def _write_tiles(ws: Workspace, pid: str, track: PoseTrack, event: dict, first: int, last: int) -> tuple[list[int], int]:
-    """書いたコマの番号と、表示するときの幅を返す。overlay.mp4 の k 番目は、元の動画の start_frame + k のフレーム。"""
-    video = cv2.VideoCapture(str(ws.pitch_dir(pid) / "overlay.mp4"))
+    """書いたコマの番号と、表示するときの幅を返す。"""
     directory = ws.reports / "release-tiles" / pid
     directory.mkdir(parents=True, exist_ok=True)
     written, width = [], 0
-    try:
-        for index in range(event["start_frame"], last):
-            ok, image = video.read()
-            if not ok:
-                break
-            if index < first:
-                continue
-            x1, y1, x2, y2 = _crop(track, first, last, image.shape)
-            tile = image[y1:y2, x1:x2]
-            scale = TILE_HEIGHT * 1.5 / tile.shape[0]
-            tile = cv2.resize(tile, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-            write_jpeg(directory / f"{index}.jpg", tile, 85)
-            written.append(index)
-            width = round(tile.shape[1] * TILE_HEIGHT / tile.shape[0])
-    finally:
-        video.release()
-    if not written:
-        raise TruthError(f"{pid} の overlay.mp4 が読めません（analyze-game を render まで実行してください）")
+    for index, image in drawn_frames(ws, pid, event["start_frame"], first, last, track):
+        x1, y1, x2, y2 = _crop(track, first, last, image.shape)
+        tile = image[y1:y2, x1:x2]
+        scale = TILE_HEIGHT * 1.5 / tile.shape[0]
+        tile = cv2.resize(tile, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        write_jpeg(directory / f"{index}.jpg", tile, 85)
+        written.append(index)
+        width = round(tile.shape[1] * TILE_HEIGHT / tile.shape[0])
     return written, width
 
 

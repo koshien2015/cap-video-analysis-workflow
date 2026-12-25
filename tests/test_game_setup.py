@@ -201,6 +201,28 @@ def test_登録した動画を解析し残りの工程が分かる(analyzed, cap
     assert settings(analyzed.root, "g1")["remaining"] == []
 
 
+def test_位置が決まっていれば解析に続けて軌道も求める(analyzed, capsys):
+    root = ["--game", "g1", "--workspace", str(analyzed.root), "--model", str(analyzed.root / "none.onnx")]
+
+    def remaining():
+        assert main(["settings", *root]) == 0
+        return json.loads(capsys.readouterr().out)["remaining"]
+
+    def stages():
+        assert main(["analyze", *root]) == 0
+        return [json.loads(line)["stage"] for line in capsys.readouterr().out.splitlines()]
+
+    assert (remaining(), stages()) == ([], [])
+    _save(analyzed.root, rubber=MARKS.rubber, plate=MARKS.plate)
+    assert remaining() == ["cap"]
+    assert set(stages()) == {"cap"}  # 姿勢はやり直さない
+    assert (analyzed.ws.reports / "cap-frames" / "index.json").is_file()
+    assert (remaining(), stages()) == ([], [])
+    _save(analyzed.root, pitcherRoi=[0.0, 0.4, 0.5, 0.6])
+    assert remaining() == ["pose", "verify", "render", "cap"]
+    assert list(dict.fromkeys(stages())) == ["pose", "render", "cap"]
+
+
 def test_解析できない試合は始める前に理由を返す(analyzed, capsys):
     def refused():
         assert main(["analyze", "--game", "g1", "--workspace", str(analyzed.root)]) == 2

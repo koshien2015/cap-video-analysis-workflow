@@ -232,7 +232,7 @@ uv run --no-sync track-cap --out analysis-workspace/games/c1516 --evaluate      
 
 ### ホームベース付近をモデルで求める
 
-アプリの「キャップ」の画面で、ここの手順をすべて行える。以下はコマンドで行う方法。
+アプリでは、解析に続けて軌道も求まり、決まらなかった球は「キャップ」の画面で読める。以下はコマンドで行う方法。
 
 位置の読み取りは、まずモデル（YOLOX）に任せ、決まらない球だけを人か AI が読む。`config.json` に `marks` が要る。モデルの作り方は [cap-detector.md](cap-detector.md)。
 
