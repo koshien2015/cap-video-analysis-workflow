@@ -2,21 +2,17 @@
 
 要るものは、FFmpeg（`ffmpeg` と `ffprobe`）、uv、Python 3.11 か 3.12、Node 22.12 以上、yarn 1。準備が済めば、コマンドはどの OS でも同じ（`uv run --no-sync <コマンド>`）。`--no-sync` は、uv に部品を入れ直させないために付ける。
 
-### macOS（CPU で動かす）
+### macOS と Linux（CPU で動かす）
+
+リポジトリのルートで実行する。
 
 ```bash
-brew install ffmpeg uv node yarn
-uv venv -p 3.12
-uv pip install -e ".[cpu,dev]"
-yarn --cwd app install --frozen-lockfile
-uv run --no-sync check-env
+bash scripts/setup.sh
 ```
 
-### Linux（CPU で動かす）
+Python の仮想環境とアプリの部品を入れ、最後に推論できるかを確かめる。足りないものだけを入れるので、更新を取り込んだ後も同じコマンドを実行する。FFmpeg、uv、Node が無ければ、macOS では [Homebrew](https://brew.sh/ja/) で入れる。Linux では先に入れておく。
 
-FFmpeg、uv、Node、yarn をディストリビューションの方法で入れてから、macOS の2行目以降を実行する。
-
-macOS と Linux では、アプリの動作をまだ確かめていない。
+Linux（Ubuntu 22.04）では、準備、テスト、アプリでの登録と解析まで確かめた。macOS の実機ではまだ確かめていない。
 
 ### Windows（NVIDIA GPU）
 

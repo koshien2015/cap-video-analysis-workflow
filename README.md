@@ -42,7 +42,7 @@ flowchart TD
 
 ## はじめに
 
-Windows、macOS、Linux で動くように作っている。準備の手順は OS ごとに違うので、[環境の準備](docs/setup.md)を参照。解析は NVIDIA GPU があると速く、無ければ CPU で動く。動作を確かめているのは Windows だけ。
+Windows、macOS、Linux で動くように作っている。準備の手順は OS ごとに違うので、[環境の準備](docs/setup.md)を参照。解析は NVIDIA GPU があると速く、無ければ CPU で動く。動作を確かめたのは Windows と Linux で、macOS の実機ではまだ確かめていない。
 
 キャップの軌道をモデルで求めるには、`models/cap.onnx` も要る。重みはリポジトリに入れていないので、持っている PC からコピーするか、[学習して作る](docs/cap-detector.md)。
 
