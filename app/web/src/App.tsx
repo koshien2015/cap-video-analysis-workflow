@@ -1,28 +1,41 @@
 import styles from "./App.module.css";
-import { Analysis } from "./components/features/Analysis";
+import { DashboardData } from "./components/features/DashboardData";
+import { GameAnalysis } from "./components/features/GameAnalysis";
 import { GameList } from "./components/features/GameList";
-import { useRoute, type Route } from "./useRoute";
-
-const PAGES: { route: Route; href: string; label: string }[] = [
-  { route: "games", href: "#/", label: "試合" },
-  { route: "analysis", href: "#/analysis", label: "全試合の分析" },
-];
+import { Trends } from "./components/features/Trends";
+import { useRoute } from "./useRoute";
 
 export function App() {
   const route = useRoute();
+  const trends = route.page === "trends";
   return (
     <div className={styles.shell}>
       <header className={styles.header}>
         <span className={styles.name}>キャップ野球 分析</span>
         <nav className={styles.nav} aria-label="画面">
-          {PAGES.map((p) => (
-            <a key={p.route} href={p.href} aria-current={p.route === route ? "page" : undefined}>
-              {p.label}
-            </a>
-          ))}
+          <a href="#/" aria-current={trends ? undefined : route.page === "games" ? "page" : "true"}>
+            試合
+          </a>
+          <a href="#/trends" aria-current={trends ? "page" : undefined}>
+            全試合の傾向
+          </a>
         </nav>
       </header>
-      <main className={styles.main}>{route === "analysis" ? <Analysis /> : <GameList />}</main>
+      <main className={styles.main}>
+        {route.page === "games" ? (
+          <GameList />
+        ) : (
+          <DashboardData>
+            {(data) =>
+              route.page === "game" ? (
+                <GameAnalysis key={route.game} data={data} gameId={route.game} pitchId={route.pitch} />
+              ) : (
+                <Trends data={data} />
+              )
+            }
+          </DashboardData>
+        )}
+      </main>
     </div>
   );
 }

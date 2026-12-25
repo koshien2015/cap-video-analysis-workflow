@@ -62,7 +62,9 @@ pitcher-report --workspace analysis-workspace     # 全試合のSQLiteと投手�
 
 - 投球の数え方や集計を TypeScript に書かない。要る数は `engine.py` が出す JSON に足す。
 - JSON の形を変えるときは、`engine.py` の `VERSION`、`app/shared/contract.ts`、`app/shared/samples/games.json` を一緒に直す。同じ見本を Python と TypeScript の両方のテストが読むので、片方だけ直すとテストが失敗する。
-- 分析画面が古いかは、`dashboard.py` の `_source` が、設定、解析の結果、入力、プログラムから決める。
+- 分析の JSON（`dashboard.json`）も同じ。`dashboard.py` の `VERSION`、`app/shared/analysis.ts`、`app/shared/samples/dashboard.json` を一緒に直す。見本は `UPDATE_SAMPLES=1` を付けて `tests/test_dashboard.py` を実行すると作り直せる。
+- 割合の式は `dashboard_stats.js` だけに書く。アプリと、ファイル1つの HTML の両方が読む。
+- 分析が古いかは、`dashboard.py` の `_source` が、設定、解析の結果、入力、プログラムから決める。
 
 ```bash
 yarn --cwd app dev:api      # API。変更すると再起動する

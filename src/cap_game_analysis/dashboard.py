@@ -31,7 +31,8 @@ from .store import build_database
 from .trajectory import Spot, fit
 from .workspace import Workspace, read_json, write_json
 
-VERSION = "dashboard/0.1"
+VERSION = "dashboard/0.2"
+"""形を変えたら上げ、app/shared/analysis.ts と app/shared/samples/dashboard.json も合わせて直す"""
 BEFORE_SEC, AFTER_SEC, SKELETON_HZ = 1.0, 0.6, 30
 MIN_SCORE = 0.3
 SWUNG = {label: swung for _, label, swung in OUTCOMES}
@@ -56,6 +57,31 @@ def _skeleton(pitch, spots: list[Spot]) -> dict:
             "clipSec": round((release - pitch.start_frame) / pitch.fps, 3)}
 
 
+def _typical_poses(pitches: list[dict], skeletons: dict[str, dict]) -> list[dict]:
+    """試合、投手、球種ごとの、骨格の中央値。カメラの位置が変わるので、試合をまたいでは重ねない。"""
+    groups: dict[tuple[str, str, str], list[dict]] = {}
+    for p in pitches:
+        if (own := skeletons.get(p["key"])) and own["frames"]:
+            groups.setdefault((p["game"], p["pitcher"], p["type"]), []).append(own)
+    result = []
+    for (game, pitcher, kind), members in groups.items():
+        at: dict[float, list[list]] = {}
+        for own in members:
+            for sec, joints in own["frames"]:
+                at.setdefault(sec, []).append(joints)
+        frames = []
+        for sec, seen in sorted(at.items()):
+            if len(seen) * 2 < len(members):
+                continue  # 端の時刻は写っている球が入れ替わり、骨格が跳ねる
+            joints = []
+            for points in zip(*seen):
+                found = [q for q in points if q is not None]
+                joints.append([round(float(v)) for v in np.median(found, axis=0)] if len(found) * 2 >= len(members) else None)
+            frames.append([sec, joints])
+        result.append({"game": game, "pitcher": pitcher, "type": kind, "count": len(members), "frames": frames})
+    return result
+
+
 def _pitch(row: sqlite3.Row, form: dict[str, float], spots: list[Spot]) -> dict:
     outcome, known = row["outcome"] or "", SWUNG.get(row["outcome"] or "") is not None
     return {
@@ -68,6 +94,7 @@ def _pitch(row: sqlite3.Row, form: dict[str, float], spots: list[Spot]) -> dict:
         "zone": None if row["zone_top"] is None else [round(row["zone_bottom"], 3), round(row["zone_top"], 3)],
         "inZone": None if row["in_zone"] is None else bool(row["in_zone"]),
         "form": {key: form.get(key) for key, _, _ in METRICS}, "curve": fit(spots),
+        "atBat": row["at_bat_key"], "atBatPitch": row["at_bat_pitch"], "count": None if row["balls"] is None else [row["balls"], row["strikes"]],
     }
 
 
@@ -107,6 +134,7 @@ def build_data(database: Path, games: Path) -> dict:
             "ORDER BY ifnull(g.played_on, ''), game_id, p.pitch_id", (PRACTICE,)).fetchall()
         pitches = [_pitch(r, form.get(r["pitch_key"], {}), spots.get(r["pitch_key"], [])) for r in rows]
         found = db.execute("SELECT * FROM games ORDER BY ifnull(played_on, ''), game_id").fetchall()
+        at_bats = db.execute("SELECT * FROM at_bats ORDER BY game_id, seq").fetchall()
         people = db.execute("SELECT * FROM pitchers ORDER BY team = 'opponent', name").fetchall()
     finally:
         db.close()
@@ -126,7 +154,10 @@ def build_data(database: Path, games: Path) -> dict:
             "course": sum(p["course"] is not None or p["bounced"] for p in own)}})
     return {"version": VERSION, "games": played, "metrics": [{"key": k, "label": label, "help": text} for k, label, text in METRICS],
             "pitchers": [_pitcher(r, own, errors) for r in people if (own := [p for p in pitches if p["pitcher"] == r["pitcher_id"]])],
-            "pitches": pitches, "skeletons": skeletons}
+            "atBats": [{"key": a["at_bat_key"], "game": a["game_id"], "seq": a["seq"], "inning": a["inning"], "half": a["half"],
+                        "batter": a["batter"], "side": a["batter_side"] or "", "result": a["result"], "status": a["status"], "note": a["note"]}
+                       for a in at_bats],
+            "pitches": pitches, "skeletons": skeletons, "poses": _typical_poses(pitches, skeletons)}
 
 
 def page_path(workspace: Path) -> Path:
@@ -159,6 +190,11 @@ def is_stale(workspace: Path) -> bool:
     return built is None or built.get("source") != _source(workspace)
 
 
+def stats_source() -> str:
+    """HTML に埋め込む形の dashboard_stats.js。"""
+    return Path(__file__).with_name("dashboard_stats.js").read_text(encoding="utf-8").replace("export const Stats", "const Stats", 1)
+
+
 def write_dashboard(workspace: Path) -> tuple[Path, list[str]]:
     """作ったページと、config.json に pitchers が無くて省いた試合を返す。"""
     database, out = workspace / "cap.sqlite", workspace / "dashboard"
@@ -168,11 +204,11 @@ def write_dashboard(workspace: Path) -> tuple[Path, list[str]]:
     if not data["pitches"]:
         raise TruthError("投球練習のほかに、集計できる球がありません")
     out.mkdir(parents=True, exist_ok=True)
-    write_json(out / "dashboard.json", data)
+    write_json(out / "dashboard.json", data, indent=None)
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
-    template, stats = (Path(__file__).with_name(n).read_text(encoding="utf-8") for n in ("dashboard.html", "dashboard_stats.js"))
+    template = Path(__file__).with_name("dashboard.html").read_text(encoding="utf-8")
     path, fresh = page_path(workspace), out / "index.html.tmp"
-    fresh.write_text(template.replace("__STATS__", stats).replace("__DATA__", text), encoding="utf-8")
+    fresh.write_text(template.replace("__STATS__", stats_source()).replace("__DATA__", text), encoding="utf-8")
     os.replace(fresh, path)  # アプリで開いている間に作り直しても、書きかけを見せない
     write_json(out / "built.json", {"source": source})
     return path, skipped

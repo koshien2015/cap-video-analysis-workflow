@@ -1,3 +1,4 @@
+import { gameHref } from "../../../useRoute";
 import styles from "./index.module.css";
 import { useGameList, type GameRow, type Progress } from "./useGameList";
 
@@ -15,7 +16,7 @@ function Row({ row }: { row: GameRow }) {
   return (
     <tr>
       <th scope="row">
-        {row.id}
+        {row.opens ? <a href={gameHref(row.id)}>{row.id}</a> : row.id}
         {row.about && <span className={styles.about}>{row.about}</span>}
       </th>
       <td>

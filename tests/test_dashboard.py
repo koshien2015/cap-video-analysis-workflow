@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import sqlite3
 import subprocess
@@ -7,9 +8,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import cap_game_analysis
 from cap_game_analysis.config import ConfigError, load_config, parse_config
-from cap_game_analysis.dashboard import build_data, main
+from cap_game_analysis.dashboard import _typical_poses, build_data, main, stats_source
 from cap_game_analysis.evaluate import TruthError
 from cap_game_analysis.posetrack import PoseSample, PoseTrack, to_pose_json
 from cap_game_analysis.relations import relate_ball, thirds
@@ -21,6 +21,7 @@ from test_course import CAMERA, MARKS, SIZE
 from test_keyframes import RELEASE
 from test_pitcher_report import _game
 
+SAMPLE = Path(__file__).parent.parent / "app" / "shared" / "samples" / "dashboard.json"
 SELF = [{"name": "山田", "from_pitch": "pitch-0001", "person": "yamada", "team": "own"}]
 
 
@@ -145,6 +146,53 @@ def test_コースと軌道とフォームを1球ずつまとめる(tmp_path):
     assert skeleton["frames"][0][0] >= -1.0 and skeleton["frames"][-1][0] <= 0.6 and len(skeleton["frames"][0][1]) == 17
 
 
+def test_打席とカウントを投球に付ける(tmp_path):
+    ws = _game(tmp_path, "g1", SELF, 5)
+    outcomes = ["no_batter", "ball", "in_play_hit", "called_strike", "ball"]
+    lines = [f"pitch-{i:04d},{o},0," for i, o in enumerate(outcomes, 1)]
+    (ws.reports / "pitch-results.csv").write_text("\n".join(["pitch_id,outcome,pitch_type,memo", *lines]), encoding="utf-8")
+    data = _build(tmp_path)
+    assert [(p["atBat"], p["atBatPitch"], p["count"]) for p in data["pitches"]] == [
+        ("g1/1", 1, [0, 0]), ("g1/1", 2, [1, 0]), ("g1/2", 1, [0, 0]), ("g1/2", 2, [0, 1])]
+    assert [(a["key"], a["status"], a["batter"]) for a in data["atBats"]] == [("g1/1", "仮", None), ("g1/2", "仮", None)]
+
+
+def test_姿勢の中央値は試合と投手と球種ごとに作る():
+    def shape(x):
+        return {"frames": [[0.0, [[x, 10], None]], [0.033, [[x, 20], [x, 1]]]]}
+    pitches = [{"key": str(i), "game": g, "pitcher": "a", "type": t} for i, (g, t) in enumerate([("g1", "カーブ")] * 3 + [("g2", "カーブ")])]
+    skeletons = {"0": shape(1), "1": shape(2), "2": {"frames": shape(9)["frames"][:1]}, "3": shape(50)}
+    first, second = _typical_poses(pitches, skeletons)
+    assert (first["game"], first["count"], second["game"], second["count"]) == ("g1", 3, "g2", 1)
+    assert first["frames"] == [[0.0, [[2, 10], None]], [0.033, [[2, 20], [2, 1]]]]  # 9 は後ろのコマが無い
+    assert _typical_poses(pitches, {}) == []
+
+
+def _short(data):
+    """見本は読める大きさにする。骨格は2コマだけ残す。"""
+    cut = {k: {**v, "frames": v["frames"][:2]} for k, v in data["skeletons"].items()}
+    return {**data, "skeletons": cut, "poses": [{**p, "frames": p["frames"][:2]} for p in data["poses"]]}
+
+
+def _near(a, b):
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_near(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(map(_near, a, b))
+    if isinstance(a, float) and isinstance(b, (int, float)) and not isinstance(b, bool):
+        return a == pytest.approx(b, abs=2e-3)
+    return a == b and isinstance(a, bool) == isinstance(b, bool)
+
+
+def test_アプリと取り決めた見本と同じ形で出す(tmp_path):
+    _points(_marked(tmp_path, "g1", count=3))
+    _game(tmp_path, "g2", [{"name": "相手", "from_pitch": "pitch-0001", "team": "opponent"}], 3)
+    data = json.loads(json.dumps(_short(_build(tmp_path)), ensure_ascii=False))
+    if os.environ.get("UPDATE_SAMPLES"):
+        write_json(SAMPLE, data, indent=None)
+    assert _near(data, read_json(SAMPLE))
+
+
 def test_床に着いてからベースに届いた球はコースを出さない(tmp_path):
     _points(_marked(tmp_path, "g1"), bounce=10)
     first = _build(tmp_path)["pitches"][0]
@@ -199,8 +247,7 @@ def _node(expression, value):
     node = shutil.which("node")
     if node is None:
         pytest.skip("node が無い")
-    path = Path(cap_game_analysis.__file__).with_name("dashboard_stats.js")
-    script = f"const S = new Function({json.dumps(path.read_text(encoding='utf-8'))} + '; return Stats;')(); const v = {json.dumps(value)};" \
+    script = f"const S = new Function({json.dumps(stats_source())} + '; return Stats;')(); const v = {json.dumps(value)};" \
              f"console.log(JSON.stringify({expression}))"
     return json.loads(subprocess.run([node, "-e", script], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
 

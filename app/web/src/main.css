@@ -9,6 +9,10 @@
   --soft: #eef3fb;
   --accent: #1a66bd;
   --alert: #b3261e;
+  --c1: #257de0;
+  --c2: #f47230;
+  --c3: #00b894;
+  --gray: #8b8f94;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -21,6 +25,10 @@
     --soft: #1c2a3b;
     --accent: #7ab4f5;
     --alert: #ffb4ab;
+    --c1: #338ced;
+    --c2: #e76624;
+    --c3: #00a888;
+    --gray: #85888c;
   }
 }
 * {
@@ -48,4 +56,7 @@ button {
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+a {
+  color: var(--accent);
 }

@@ -6,6 +6,9 @@ export default defineConfig({
   test: {
     include: ["**/*.test.{ts,tsx}"],
     exclude: ["node_modules", "web/dist"],
-    coverage: { include: ["server/**", "shared/**", "web/src/**"], exclude: ["**/main.{ts,tsx}", "**/samples/**"] },
+    coverage: {
+      include: ["server/**", "shared/**", "web/src/**"],
+      exclude: ["**/test-data.ts", "**/main.{ts,tsx}", "**/samples/**"],
+    },
   },
 });

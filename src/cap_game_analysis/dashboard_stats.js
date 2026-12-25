@@ -1,5 +1,6 @@
+// アプリ（app/web）と、1ファイルの HTML の両方が使う。HTML へは export を外して埋め込む。
 // 絞り込みと集計。画面の描画には触れず、同じ入力なら同じ答えを返す。
-const Stats = (() => {
+export const Stats = (() => {
   const UNTYPED = "球種未入力";
   const typeOf = p => p.type || UNTYPED;
 

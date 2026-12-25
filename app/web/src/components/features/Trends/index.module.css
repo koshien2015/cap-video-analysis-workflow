@@ -1,0 +1,26 @@
+.title {
+  font-size: 20px;
+  margin: 0;
+}
+.link {
+  border: 0;
+  background: none;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.bar {
+  display: grid;
+  grid-template-columns: 4em 70px auto;
+  align-items: center;
+  gap: 6px;
+}
+.track {
+  height: 10px;
+}
+.track span {
+  display: block;
+  height: 100%;
+  border-radius: 0 3px 3px 0;
+  background: var(--c2);
+}

@@ -24,7 +24,7 @@ beforeAll(() => {
   writeFileSync(path.join(pitch, "overlay.mp4"), "0123456789");
   writeFileSync(path.join(pitch, "pitcher.pose.json"), "{}");
   writeFileSync(path.join(workspace, "inputs.sqlite"), "secret");
-  writeFileSync(path.join(workspace, "dashboard", "index.html"), "<h1>分析</h1>");
+  writeFileSync(path.join(workspace, "dashboard", "dashboard.json"), '{"version":"x"}');
   writeFileSync(path.join(workspace, "web", "index.html"), "<h1>アプリ</h1>");
 });
 afterAll(() => rmSync(workspace, { recursive: true, force: true }));
@@ -94,9 +94,9 @@ test("作り直しは1つだけ動かし、失敗の理由を残し、次に成�
   expect(await state()).toEqual({ running: false, error: null });
 });
 
-test("分析画面と動画だけを渡し、動画は途中からも渡す", async () => {
+test("分析の JSON と動画だけを渡し、動画は途中からも渡す", async () => {
   const app = start();
-  expect((await get(app, "/workspace/dashboard/index.html")).text).toContain("分析");
+  expect((await get(app, "/workspace/dashboard/dashboard.json")).body).toEqual({ version: "x" });
   const part = await get(app, VIDEO).set("Range", "bytes=2-4");
   expect([part.status, part.headers["content-range"]]).toEqual([206, "bytes 2-4/10"]);
   expect(String(part.body)).toBe("234");

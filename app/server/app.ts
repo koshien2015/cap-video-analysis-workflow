@@ -75,10 +75,10 @@ export function createApp({ engine, workspace, web, port, log = () => undefined 
     res.status(404).json({ error: "その操作はありません" });
   });
 
-  // 作業フォルダの中で渡すのは、この2種類だけ。分析画面が ../games/ で動画を探すので、並びはフォルダと同じにする
-  app.get("/workspace/dashboard/index.html", (_req, res) => {
+  // 作業フォルダの中で渡すのは、この2種類だけ。並びはフォルダと同じにする
+  app.get("/workspace/dashboard/dashboard.json", (_req, res) => {
     res.set("Cache-Control", "no-cache");
-    res.sendFile("dashboard/index.html", { root: workspace });
+    res.sendFile("dashboard/dashboard.json", { root: workspace });
   });
   app.get("/workspace/games/:game/pitches/:pitch/overlay.mp4", (req, res, next) => {
     const { game, pitch } = req.params;
