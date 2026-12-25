@@ -4,6 +4,7 @@
 name = "cap-training"
 version = "0.1.0"
 description = "キャップ検出モデル（YOLOX）の学習と書き出し"
+license = "Apache-2.0"
 requires-python = "==3.12.*"
 dependencies = [
   "loguru>=0.7",
