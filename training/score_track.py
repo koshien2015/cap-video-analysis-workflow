@@ -1,6 +1,6 @@
 """本番と同じ条件で採点する。リリース後の全コマ（捕球後なども含む）で検出し、読み取った位置と比べる。
 
-    uv run --no-sync python scripts/score_track.py --out <試合の作業フォルダ> --video <動画> --model <cap.onnx> ... --save <結果を置くフォルダ>
+    uv run --no-sync python training/score_track.py --out <試合の作業フォルダ> --video <動画> --model <cap.onnx> ... --save <結果を置くフォルダ>
 
 --model には、その試合の体育館を学習に使っていないモデルを渡す。複数渡すと、動画を1回読むだけで比べる。
 """

@@ -94,4 +94,4 @@ yarn --cwd app type-check && yarn --cwd app lint && yarn --cwd app test
 uv run --no-sync pytest -q --cov=cap_game_analysis
 ```
 
-合成動画と偽の推論器で、全工程を通して確かめる。実際の重みを使うテストは、重みが手元にあるときだけ動く。
+合成動画と偽の推論器で、全工程を通して確かめる。キャップ検出モデルの学習（`training/`）は環境が別なので、`uv run --project training pytest training` で確かめる。実際の重みを使うテストは、重みが手元にあるときだけ動く。

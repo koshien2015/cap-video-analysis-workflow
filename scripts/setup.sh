@@ -25,4 +25,5 @@ command -v yarn >/dev/null || npm install --global yarn@1
 uv pip install --python .venv -e '.[cpu,dev]'
 yarn --cwd app install --frozen-lockfile
 uv run --no-sync check-env
+uv run --no-sync fetch-cap-model || echo "キャップ検出モデルは後で取得できます: uv run --no-sync fetch-cap-model" >&2
 echo "終わりました。yarn --cwd app start でアプリを開けます"
