@@ -1,0 +1,12 @@
+{
+  "version": "engine/0.3",
+  "videos": [
+    {
+      "path": "C:\\動画\\a.mkv",
+      "name": "a.mkv",
+      "bytes": 1000,
+      "modified": 1700000000.0,
+      "game": "g1"
+    }
+  ]
+}

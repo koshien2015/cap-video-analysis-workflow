@@ -1,4 +1,4 @@
-"""人が入力したもの（投球かどうか、結果、球種、球速、リリースの直し、キャップの位置）を inputs.sqlite に置く。
+"""人が入力したもの（投球かどうか、結果、球種、球速、リリースの直し、キャップの位置）と動画の場所を inputs.sqlite に置く。
 
     inputs --workspace analysis-workspace                    # 入力の件数を見る
     inputs --workspace analysis-workspace --export 控え       # 試合ごとの CSV に書き出す
@@ -18,7 +18,7 @@ import sqlite3
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -26,10 +26,10 @@ from .console import tolerate_unprintable
 from .course import AUTO_POINTS, BOUNCED, FIELDS, READ_POINTS, Point, read_bounces, read_points
 from .evaluate import Truth, TruthError, read_release_frames, read_truth
 from .labels import OUTCOME_LABELS, PITCH_TYPES, SPEED_KMH
-from .workspace import Workspace
+from .workspace import Workspace, read_json
 
 FILE = "inputs.sqlite"
-VERSION = 3
+VERSION = 4
 """上げたら、app/shared/inputs.ts の INPUTS_VERSION も合わせる"""
 SCHEMAS = {1: """
 CREATE TABLE pitch_truth (
@@ -59,6 +59,11 @@ CREATE TABLE scorebook_links (
 """, 3: """
 CREATE TABLE pitch_speeds (
   game_id TEXT NOT NULL, pitch_id TEXT NOT NULL, kmh REAL NOT NULL, PRIMARY KEY (game_id, pitch_id)
+);
+""", 4: """
+CREATE TABLE videos (
+  game_id TEXT PRIMARY KEY, path TEXT NOT NULL, video_id TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL,
+  duration_sec REAL NOT NULL
 );
 """}
 """版ごとに足す表。前の版の SQLite には、足りない版の分だけを順に足す。"""
@@ -280,6 +285,36 @@ def truth_of(ws: Workspace) -> Truth:
     known = {pid: v for pid, v in labels.items() if v is not None}
     written = read_truth(path) if path.is_file() else None
     return Truth(known, written.release if written else {}, written.missed if written else None, len(labels) - len(known))
+
+
+@dataclass(frozen=True)
+class Video:
+    path: str
+    video_id: str
+    """video.fingerprint の値。場所が変わっても、同じ動画だと分かる"""
+    width: int
+    height: int
+    duration_sec: float
+
+
+def save_video(ws: Workspace, video: Video) -> None:
+    with _open(inputs_path(ws)) as db:
+        db.execute("INSERT OR REPLACE INTO videos VALUES (?,?,?,?,?,?)", (ws.root.name, *astuple(video)))
+
+
+def load_video(ws: Workspace) -> Video | None:
+    """登録した動画。コマンドで解析した試合は、そのとき使った動画。"""
+    if inputs_path(ws).is_file():
+        with _open(inputs_path(ws)) as db:
+            row = db.execute("SELECT * FROM videos WHERE game_id = ?", (ws.root.name,)).fetchone()
+        if row:
+            return Video(*row[1:])
+    used = (read_json(ws.reports / "summary.json") or {}).get("video") or {}
+    if not {"path", "id", "width", "height", "frames", "fps"} <= used.keys():
+        return None
+    # コマンドはリポジトリのルートで動かすので、短い場所はそこから数える
+    path = (inputs_path(ws).parent.parent / used["path"]).resolve()
+    return Video(str(path), used["id"], used["width"], used["height"], round(used["frames"] / used["fps"], 3))
 
 
 def true_pitch_ids(ws: Workspace, events: list[dict]) -> list[str]:

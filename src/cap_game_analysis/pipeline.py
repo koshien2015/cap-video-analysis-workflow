@@ -45,8 +45,29 @@ def _candidates(ws: Workspace) -> list[Candidate]:
     return [Candidate(**c) for c in data["candidates"]]
 
 
+def _detect_key(video_id: str, config: GameConfig) -> str:
+    return digest([ANALYSIS_VERSION, video_id, config.activity, config.activity_roi])
+
+
+def _verify_key(ws: Workspace, config: GameConfig) -> str:
+    return digest([ANALYSIS_VERSION, ws.stage_digest("pose"), config.verify, KEYFRAMES_VERSION, SWING_VERSION])
+
+
+def _render_key(ws: Workspace, only_pitches: bool) -> str:
+    return digest([ANALYSIS_VERSION, ws.stage_digest("verify"), only_pitches])
+
+
+def stale_stages(ws: Workspace, video_id: str, config: GameConfig) -> list[str]:
+    """この設定で実行すると、やり直しになる工程。前の工程をやり直せば、その後も全部やり直しになる。"""
+    keys = {"detect": _detect_key(video_id, config), "pose": _pose_key(ws, config), "verify": _verify_key(ws, config),
+            "render": _render_key(ws, False)}
+    stages = list(keys)
+    first = next((i for i, s in enumerate(stages) if ws.stage_digest(s) != keys[s]), len(stages))
+    return stages[first:]
+
+
 def run_detect(info: VideoInfo, video_id: str, config: GameConfig, ws: Workspace, log: Log) -> StageResult:
-    key = digest([ANALYSIS_VERSION, video_id, config.activity, config.activity_roi])
+    key = _detect_key(video_id, config)
     if ws.stage_digest("detect") == key:
         return StageResult("detect", True, 0.0, {"candidates": len(_candidates(ws))})
     started = time.perf_counter()
@@ -137,7 +158,7 @@ def _write_pitch(ws, ci, by_role, info, backend_info, key) -> None:
 
 def run_verify(info: VideoInfo, video_id: str, config: GameConfig, ws: Workspace, log: Log) -> StageResult:
     """骨格（pose.json）だけを読んで投球かを判定する。推論はしないので、しきい値を変えてもすぐやり直せる。"""
-    key = digest([ANALYSIS_VERSION, ws.stage_digest("pose"), config.verify, KEYFRAMES_VERSION, SWING_VERSION])
+    key = _verify_key(ws, config)
     if ws.stage_digest("verify") == key:
         return StageResult("verify", True, 0.0, {})
     started = time.perf_counter()
@@ -210,7 +231,7 @@ def _write_events(ws: Workspace, candidates: list[Candidate], info: VideoInfo, v
 
 
 def run_render(info: VideoInfo, config: GameConfig, ws: Workspace, log: Log, only_pitches: bool = False) -> StageResult:
-    key = digest([ANALYSIS_VERSION, ws.stage_digest("verify"), only_pitches])
+    key = _render_key(ws, only_pitches)
     if ws.stage_digest("render") == key:
         return StageResult("render", True, 0.0, {})
     started = time.perf_counter()

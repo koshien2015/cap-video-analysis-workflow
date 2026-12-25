@@ -1,0 +1,75 @@
+{
+  "version": "engine/0.3",
+  "game": "g1",
+  "revision": "0123456789abcdef",
+  "analyzed": false,
+  "values": {
+    "playedOn": "",
+    "venue": "体育館",
+    "activityRoi": [
+      0.1,
+      0.3,
+      0.8,
+      0.5
+    ],
+    "pitcherRoi": [
+      0.0,
+      0.5,
+      0.5,
+      0.5
+    ],
+    "batterRoi": [
+      0.5,
+      0.0,
+      0.5,
+      0.45
+    ],
+    "rubber": [
+      [
+        0.25740563658118104,
+        0.9580275482777802
+      ],
+      [
+        0.41893125651072166,
+        0.9788825064638977
+      ]
+    ],
+    "plate": [
+      [
+        0.6250942952061974,
+        0.5066935266672603
+      ],
+      [
+        0.6664720315168978,
+        0.508423852413056
+      ]
+    ],
+    "pitchers": [
+      {
+        "name": "山田",
+        "fromPitch": "pitch-0001",
+        "person": "yamada",
+        "team": "own"
+      }
+    ]
+  },
+  "video": {
+    "path": "C:\\動画\\a.mkv",
+    "name": "a.mkv",
+    "found": true,
+    "width": 320,
+    "height": 240,
+    "durationSec": 0.967
+  },
+  "pitches": [],
+  "venues": [
+    "体育館"
+  ],
+  "people": [
+    {
+      "person": "yamada",
+      "name": "山田"
+    }
+  ],
+  "notes": []
+}
