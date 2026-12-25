@@ -164,6 +164,9 @@ export function createApp({ engine, workspace, web, port, log = () => undefined 
     jobs.stop(named(req.params.game));
     res.json({ jobs: jobs.list() });
   });
+  app.get("/api/games/:game/match", async (req, res) => {
+    res.json(await engine.match(named(req.params.game)));
+  });
   app.get("/api/games/:game/at-bats", async (req, res) => {
     res.json(await engine.atBats(named(req.params.game)));
   });

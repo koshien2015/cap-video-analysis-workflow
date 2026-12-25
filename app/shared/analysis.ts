@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** Python の dashboard が出す dashboard.json の形。dashboard.py の VERSION と一緒に上げる。 */
-export const DASHBOARD_VERSION = "dashboard/0.3";
+export const DASHBOARD_VERSION = "dashboard/0.4";
 
 const count = z.number().int().nonnegative();
 const pair = z.tuple([z.number(), z.number()]);
@@ -69,7 +69,10 @@ const relationSchema = z.object({
 
 export const dashboardSchema = z.object({
   version: z.literal(DASHBOARD_VERSION),
-  games: z.array(z.object({ id: z.string(), playedOn: z.string(), venue: z.string() })),
+  /** 映像ごと。match は試合の名前、number はその何本目か */
+  games: z.array(
+    z.object({ id: z.string(), match: z.string(), number: count, playedOn: z.string(), venue: z.string() }),
+  ),
   metrics: z.array(z.object({ key: z.string(), label: z.string(), help: z.string() })),
   pitchers: z.array(
     z.object({

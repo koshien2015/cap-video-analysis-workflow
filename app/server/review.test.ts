@@ -6,9 +6,10 @@ import Database from "better-sqlite3";
 import request from "supertest";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { atBatSheetSchema } from "../shared/at-bats";
+import { atBatSheetSchema, matchSheetSchema } from "../shared/at-bats";
 import { capSheetSchema, type CapPoint } from "../shared/caps";
 import atBatSample from "../shared/samples/at-bats.json";
+import matchSample from "../shared/samples/match.json";
 import capSample from "../shared/samples/caps.json";
 import { createApp } from "./app";
 import { EngineError, type Engine } from "./engine";
@@ -50,6 +51,12 @@ test("打席を読み、直しと結び付けをエンジンに渡す", async ()
   expect((await send(app, "put", "/api/games/g1/scorebook", { ...wanted, inning: 0 })).status).toBe(400);
   expect((await send(app, "delete", "/api/games/g1/scorebook", { revision, fromPitch: "" })).status).toBe(200);
   expect(unlink).toHaveBeenCalledWith("g1", { revision, fromPitch: "" });
+});
+
+test("試合の画面へ、全部の映像を通した打席を返す", async () => {
+  const app = start({ match: async () => matchSheetSchema.parse(matchSample) });
+  expect((await get(app, "/api/games/g1/match")).body).toEqual(matchSample);
+  expect((await get(app, "/api/games/..%2Fg1/match")).status).toBe(404);
 });
 
 test("守れない直しは、理由を付けて400で返す", async () => {

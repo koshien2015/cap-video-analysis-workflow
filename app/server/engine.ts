@@ -8,7 +8,9 @@ import type { z } from "zod";
 import {
   atBatSheetSchema,
   type AtBatSheet,
+  matchSheetSchema,
   type LinkRequest,
+  type MatchSheet,
   type SaveFixes,
   type UnlinkRequest,
 } from "../shared/at-bats";
@@ -48,6 +50,8 @@ export interface Engine {
   saveSettings(game: string, wanted: SaveSettings): Promise<Settings>;
   /** 解析する。途中で止めても、もう一度呼べば続きから動く */
   analyze(game: string, options: AnalyzeOptions): Promise<void>;
+  /** この映像が入る試合と、全部の映像を通した打席 */
+  match(game: string): Promise<MatchSheet>;
   atBats(game: string): Promise<AtBatSheet>;
   fixAtBats(game: string, wanted: SaveFixes): Promise<AtBatSheet>;
   link(game: string, wanted: LinkRequest): Promise<AtBatSheet>;
@@ -184,6 +188,7 @@ export function pythonEngine(root: string, workspace: string, signal?: AbortSign
     saveSettings: (game, { revision, values, check }) =>
       settings("save-settings", { game, revision }, JSON.stringify(values), ...(check ? ["--check"] : [])),
     analyze: (game, options) => long("analyze", game, options),
+    match: async (game) => parse(await ask("match", { game }), matchSheetSchema),
     atBats: (game) => atBats("at-bats", { game }),
     fixAtBats: (game, { revision, fixes }) => atBats("fix-at-bats", { game, revision }, JSON.stringify(fixes)),
     link: (game, { revision, scorebook, half, inning, fromPitch }) =>

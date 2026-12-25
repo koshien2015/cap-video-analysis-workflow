@@ -1,0 +1,86 @@
+{
+  "version": "engine/0.6",
+  "name": "g1",
+  "playedOn": "2026-12-20",
+  "venue": "",
+  "videos": [
+    {
+      "id": "g1",
+      "analyzed": true
+    }
+  ],
+  "rows": [
+    {
+      "seq": 1,
+      "inning": 1,
+      "half": "bottom",
+      "batter": "選手1",
+      "side": "右打者",
+      "result": "三振",
+      "status": "要確認",
+      "note": "投球の抜けか、結果の食い違いがありそう",
+      "pitches": [
+        {
+          "video": "g1",
+          "id": "pitch-0001",
+          "count": [
+            0,
+            0
+          ]
+        },
+        {
+          "video": "g1",
+          "id": "pitch-0002",
+          "count": [
+            0,
+            1
+          ]
+        },
+        {
+          "video": "g1",
+          "id": "pitch-0003",
+          "count": [
+            1,
+            1
+          ]
+        },
+        {
+          "video": "g1",
+          "id": "pitch-0004",
+          "count": [
+            1,
+            2
+          ]
+        },
+        {
+          "video": "g1",
+          "id": "pitch-0005",
+          "count": [
+            1,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "seq": 2,
+      "inning": 1,
+      "half": "bottom",
+      "batter": "選手2",
+      "side": "左打者",
+      "result": "一塁打",
+      "status": "確認済み",
+      "note": "",
+      "pitches": [
+        {
+          "video": "g1",
+          "id": "pitch-0006",
+          "count": [
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  ]
+}
