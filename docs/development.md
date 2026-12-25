@@ -15,7 +15,7 @@ form-report --out analysis-workspace/games/c1516  # 1試合のフォーム一覧
 pitcher-report --workspace analysis-workspace     # 全試合のSQLiteと投手別ページ
 ```
 
-指示書は `docs/pose_estimation/writing-block.md` と `cpu.md`（cap ワークスペース直下）。スコアブックとの照合と、サーバーへの登録はまだ無い。
+指示書は `docs/pose_estimation/writing-block.md` と `cpu.md`（cap ワークスペース直下）。スコアブックとの照合は `at_bats.py`。サーバーへの登録はまだ無い。
 
 ## 方針
 

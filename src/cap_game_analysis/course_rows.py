@@ -46,7 +46,7 @@ def marks_of(ws: Workspace) -> MarksConfig:
     return marks
 
 
-def _frame_size(ws: Workspace) -> tuple[int, int]:
+def frame_size(ws: Workspace) -> tuple[int, int]:
     index = read_json(ws.reports / "cap-sheets" / "index.json")
     if index is not None:
         return index["width"], index["height"]
@@ -61,7 +61,7 @@ def _frame_size(ws: Workspace) -> tuple[int, int]:
 
 def load_setup(ws: Workspace) -> Setup:
     """キャップの位置をまだ読んでいなければ、points は空になる。"""
-    marks, size, config = marks_of(ws), _frame_size(ws), game_config(ws)
+    marks, size, config = marks_of(ws), frame_size(ws), game_config(ws)
     return Setup(ws, marks, size, solve_camera(marks, size), home_direction(config.roles), {s.name: s.person for s in config.pitchers},
                  all_points(ws), load_inputs(ws).bounces)
 
