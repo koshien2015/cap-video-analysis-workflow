@@ -10,6 +10,7 @@ analysis-workspace/
 *.pose.json
 models/
 .venv/
+.venv-train/
 __pycache__/
 *.pyc
 .pytest_cache/

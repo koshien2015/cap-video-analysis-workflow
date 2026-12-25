@@ -13,7 +13,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator
+from typing import Iterable, Iterator
 
 import cv2
 import numpy as np
@@ -104,15 +104,18 @@ def scaled_size(info: VideoInfo, long_edge: int | None) -> tuple[int, int]:
 
 
 def iter_frames(
-    info: VideoInfo, long_edge: int | None = None, threads: int = 1, gray: bool = False
+    info: VideoInfo, long_edge: int | None = None, threads: int = 1, gray: bool = False, select: str | None = None
 ) -> Iterator[tuple[int, np.ndarray]]:
-    """全フレームを順に (番号, 画像) で返す。メモリには1枚ずつしか持たない。"""
+    """全フレームを順に (番号, 画像) で返す。メモリには1枚ずつしか持たない。select は ffmpeg の式で、番号は選んだ後の順番になる。"""
     width, height = scaled_size(info, long_edge)
     channels = 1 if gray else 3
     cmd = [find_tool("ffmpeg"), "-v", "error", "-threads", str(threads), "-i", info.path,
            "-map", "0:v:0", "-fps_mode", "passthrough"]
+    filters = [f"select='{select}'"] if select else []
     if (width, height) != (info.width, info.height):
-        cmd += ["-vf", f"scale={width}:{height}"]
+        filters.append(f"scale={width}:{height}")
+    if filters:
+        cmd += ["-vf", ",".join(filters)]
     cmd += ["-f", "rawvideo", "-pix_fmt", "gray" if gray else "bgr24", "-"]
     size = width * height * channels
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -130,6 +133,27 @@ def iter_frames(
             proc.stdout.close()
         proc.terminate()
         proc.wait()
+
+
+def iter_picked(info: VideoInfo, wanted: Iterable[int], threads: int = 1) -> Iterator[tuple[int, np.ndarray]]:
+    """指定したコマだけを (元の番号, 画像) で返す。選別を ffmpeg に任せるので、全コマを受け取るより速い。"""
+    order = sorted({i for i in wanted if 0 <= i < info.frame_count})
+    if not order:
+        return
+    runs: list[list[int]] = []
+    for i in order:
+        if runs and i == runs[-1][1] + 1:
+            runs[-1][1] = i
+        else:
+            runs.append([i, i])
+    # 最後のコマの後は読まない
+    chosen = "+".join(f"between(n,{a},{b})" for a, b in runs)
+    frames = iter_frames(info, None, threads, select=chosen)
+    try:
+        for index, (_, frame) in zip(order, frames):
+            yield index, frame
+    finally:
+        frames.close()
 
 
 def fingerprint(path: Path, chunk: int = 1 << 20) -> str:

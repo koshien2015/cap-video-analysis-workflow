@@ -3,6 +3,9 @@
     track-cap --video C1516.MP4 --out analysis-workspace/games/c1516   # reports/cap.html を作る
     track-cap --out analysis-workspace/games/c1516 --evaluate          # reports/cap-truth.csv を集計する
 
+--detector に学習したモデル（ONNX）を渡すと、ホームベース付近はモデルで求め、位置を reports/cap-auto.csv に書く。
+軌道が決まらない球は書かずに知らせる。その球だけ、cap-sheet --missing で画像にして人か AI が読む。
+
 元の試合動画が要る（重ね描きの線が軌道に重なるので、overlay.mp4 は使わない）。
 """
 
@@ -18,14 +21,19 @@ from pathlib import Path
 
 import numpy as np
 
-from .captrack import AFTER, BEFORE, CAPTRACK_VERSION, composite, track_cap
-from .config import ConfigError, parse_config
+from .backends import BackendError
+from .cap_dataset import region_origin
+from .cap_detector import DETECTOR_VERSION, Detector, YoloxCapDetector, locate
+from .captrack import AFTER, BEFORE, CAPTRACK_VERSION, CapPoint, CapTrack, composite, foreground, track_cap
+from .config import ConfigError, RuntimeConfig, parse_config
 from .console import tolerate_unprintable
+from .course import AUTO_POINTS, FIELDS
+from .course_rows import marks_of
 from .evaluate import TruthError, read_events, true_pitch_ids
 from .keyframes import home_direction
 from .pitches import read_fixes, release_of
 from .posetrack import from_pose_json, joint
-from .video import VideoError, fingerprint, iter_frames, probe, write_jpeg
+from .video import VideoError, fingerprint, iter_picked, probe, write_jpeg
 from .workspace import Workspace, read_json, write_json
 
 ANSWERS = (("ok", "正しい"), ("partial", "途中まで正しい"), ("wrong", "違う"), ("invisible", "キャップが見えない"))
@@ -93,15 +101,29 @@ def _windows(ws: Workspace, data: dict, direction: int | None) -> list[dict]:
     return sorted(result, key=lambda w: w["release"])
 
 
-def _process(ws: Workspace, window: dict, frames: dict[int, np.ndarray], direction: int) -> None:
-    track = track_cap(frames, window["hand"], direction, window["people"], window["box"])
+def _joined(track: CapTrack | None, plate: dict[int, tuple[float, float]]) -> CapTrack | None:
+    """手元は差分で追った点、ベース付近はモデルの点を使う。"""
+    if not plate:
+        return track
+    near = tuple(p for p in (track.points if track else ()) if p.offset < min(plate))
+    return CapTrack(near + tuple(CapPoint(k, x, y, 0) for k, (x, y) in sorted(plate.items())),
+                    track.score if track else 0.0, track.runner_up if track else 0.0)
+
+
+def _process(ws: Workspace, window: dict, frames: dict[int, np.ndarray], direction: int,
+             plate: dict[int, tuple[float, float]] | None = None) -> None:
+    masks = foreground(frames)
+    track = track_cap(frames, window["hand"], direction, window["people"], window["box"], masks)
+    if plate is not None:
+        track = _joined(track, plate)
     pid = window["pid"]
     write_json(ws.pitch_dir(pid) / "cap.json", {
-        "captrack_version": CAPTRACK_VERSION, "release_frame": window["release"],
+        "captrack_version": CAPTRACK_VERSION, "detector": None if plate is None else DETECTOR_VERSION, "plate_found": bool(plate),
+        "release_frame": window["release"],
         "score": track and track.score, "runner_up": track and track.runner_up,
         "points": [{"frame_index": window["release"] + p.offset, **asdict(p)} for p in (track.points if track else ())],
     })
-    image = composite(frames, track)
+    image = composite(frames, track, masks)
     x1, y1, x2, y2 = window["box"]
     h, xs = y2 - y1, (x1, x2, window["hand"][0])
     left, right = int(max(0, min(xs) - 0.7 * h)), int(min(image.shape[1], max(xs) + h))
@@ -111,7 +133,12 @@ def _process(ws: Workspace, window: dict, frames: dict[int, np.ndarray], directi
     write_jpeg(directory / f"{pid}.jpg", image[top:bottom, left:right], 88)
 
 
-def run(ws: Workspace, video: Path, log) -> Path:
+def _write_points(path: Path, points: dict[str, dict[int, tuple[float, float]]]) -> None:
+    with path.open("w", encoding="utf-8", newline="") as f:
+        csv.writer(f).writerows([FIELDS, *((pid, frame, x, y) for pid, own in sorted(points.items()) for frame, (x, y) in sorted(own.items()))])
+
+
+def run(ws: Workspace, video: Path, log, detector: Detector | None = None) -> Path:
     data = read_events(ws)
     if fingerprint(video) != data["video_id"]:
         raise VideoError(f"解析したときと違う動画です: {video}")
@@ -120,22 +147,38 @@ def run(ws: Workspace, video: Path, log) -> Path:
     direction = home_direction(config.roles)
     if direction is None:
         raise ConfigError("roles.pitcher_roi と roles.batter_roi が要ります")
+    info = probe(video)
+    # 位置の指定が無ければ、動画を読む前に止める
+    origin = region_origin(marks_of(ws), (info.width, info.height)) if detector else None
+    found: dict[str, dict[int, tuple[float, float]]] = {}
+
+    def process(window: dict, frames: dict[int, np.ndarray]) -> None:
+        plate = None if detector is None or origin is None else locate(frames, origin, info.fps, detector)
+        if plate:
+            found[window["pid"]] = {window["release"] + k: at for k, at in plate.items()}
+        _process(ws, window, frames, direction, plate)
+
     waiting, active = _windows(ws, data, direction), []
     done = [w["pid"] for w in waiting]
-    for index, frame in iter_frames(probe(video), None, config.runtime.ffmpeg_threads):
+    wanted = {w["release"] + k for w in waiting for k in range(-BEFORE, AFTER + 1)}
+    for index, frame in iter_picked(info, wanted, config.runtime.ffmpeg_threads):
         while waiting and index >= waiting[0]["release"] - BEFORE:
             active.append((waiting.pop(0), {}))
         for window, frames in active:
             frames[index - window["release"]] = frame
         while active and index >= active[0][0]["release"] + AFTER:
             window, frames = active.pop(0)
-            _process(ws, window, frames, direction)
+            process(window, frames)
             log(f"cap: {window['pid']}")
         if not waiting and not active:
             break
     for window, frames in active:
         if len(frames) > BEFORE + 5:
-            _process(ws, window, frames, direction)
+            process(window, frames)
+    if detector:
+        _write_points(ws.reports / AUTO_POINTS, found)
+        unknown = [pid for pid in done if pid not in found]
+        log(f"ベース付近の軌道: {len(found)}/{len(done)}球" + (f"。決まらなかった球: {', '.join(unknown)}" if unknown else ""))
     return _write_page(ws, data, [pid for pid in done if (ws.reports / "cap-tracks" / f"{pid}.jpg").is_file()])
 
 
@@ -177,16 +220,21 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="track-cap", description="キャップの軌道を追い、正誤を確かめるページを作る")
     p.add_argument("--out", required=True, type=Path, help="analyze-game の作業フォルダ")
     p.add_argument("--video", type=Path, help="元の試合動画（--evaluate では不要）")
+    p.add_argument("--detector", type=Path, help="キャップ検出モデル（ONNX）。渡すとベース付近の位置を reports/cap-auto.csv に書く")
+    p.add_argument("--device", default="cpu", help="モデルの実行先（cpu / cuda）")
     p.add_argument("--evaluate", action="store_true", help="reports/cap-truth.csv を集計する")
     args = p.parse_args(argv)
     if not args.evaluate and args.video is None:
         p.error("--video が要ります")
     ws = Workspace(args.out)
     try:
-        print(evaluate(ws) if args.evaluate else
-              run(ws, args.video, lambda m: print(m, file=sys.stderr, flush=True)))
+        if args.evaluate:
+            print(evaluate(ws))
+            return 0
+        detector = YoloxCapDetector(args.detector, RuntimeConfig(device=args.device)) if args.detector else None
+        print(run(ws, args.video, lambda m: print(m, file=sys.stderr, flush=True), detector))
         return 0
-    except (TruthError, ConfigError, VideoError) as exc:
+    except (TruthError, ConfigError, VideoError, BackendError) as exc:
         print(f"エラー: {exc}", file=sys.stderr)
         return 2
 
