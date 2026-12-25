@@ -132,7 +132,7 @@
   border-color: var(--accent);
   font-weight: 600;
 }
-.primary:disabled {
+.row button:disabled {
   opacity: 0.45;
   cursor: default;
 }

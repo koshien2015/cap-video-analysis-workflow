@@ -2,6 +2,7 @@ import type { z } from "zod";
 
 import { dashboardSchema } from "../../../shared/analysis";
 import { pitchInputSchema, pitchInputsSchema, type Change } from "../../../shared/inputs";
+import { jobsSchema } from "../../../shared/jobs";
 import { settingsSchema, videosSchema, type Register, type SaveSettings } from "../../../shared/setup";
 import { buildSchema, errorSchema, gamesSchema } from "../../../shared/contract";
 
@@ -45,6 +46,10 @@ export const fetchSettings = (game: string) => call(`${gamePath(game)}/settings`
 export const saveSettings = (game: string, wanted: SaveSettings) =>
   call(`${gamePath(game)}/settings`, settingsSchema, send("PUT", wanted));
 export const frameSrc = (game: string, sec: number) => `${gamePath(game)}/frame?sec=${sec}`;
+
+export const fetchJobs = () => call("/api/jobs", jobsSchema);
+export const startAnalysis = (game: string) => call(`${gamePath(game)}/analysis`, jobsSchema, { method: "POST" });
+export const stopAnalysis = (game: string) => call(`${gamePath(game)}/analysis`, jobsSchema, { method: "DELETE" });
 
 const pitchesPath = (game: string) => `${gamePath(game)}/pitches`;
 export const fetchPitchInputs = (game: string) => call(pitchesPath(game), pitchInputsSchema);

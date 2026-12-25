@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { ENGINE_VERSION } from "./contract";
+import { stageSchema } from "./jobs";
 
 /** 画面に対する比率（0〜1）。[左右, 上下] */
 const point = z.tuple([z.number(), z.number()]);
@@ -36,6 +37,8 @@ export const settingsSchema = z.object({
   /** 読んだときの config.json。ほかで変わっていれば保存しない */
   revision: z.string(),
   analyzed: z.boolean(),
+  /** 今の設定で解析すると、これから行う工程。済んでいれば空 */
+  remaining: z.array(stageSchema),
   values: valuesSchema,
   video: z
     .object({

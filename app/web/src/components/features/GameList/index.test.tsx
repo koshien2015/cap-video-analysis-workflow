@@ -8,6 +8,9 @@ import { gamesSchema } from "../../../../../shared/contract";
 import { GameList } from ".";
 import { toRow } from "./useGameList";
 
+/** 解析の仕事は別に返し、試合の一覧だけを差し替えられるようにする。 */
+const serve = (games: () => Promise<Response>, jobs: object[] = []) =>
+  vi.stubGlobal("fetch", (path: string) => (path === "/api/jobs" ? Promise.resolve(reply({ jobs })) : games()));
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 afterEach(() => {
@@ -16,10 +19,8 @@ afterEach(() => {
 });
 
 test("進み具合と次にすることを出し、読めない試合は理由を出す", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => reply(sample)),
-  );
+  const job = { game: "g2", state: "running", progress: { stage: "pose", done: 5, total: 8 }, error: null, log: [] };
+  serve(async () => reply(sample), [job]);
   render(<GameList />);
   const first = within(await screen.findByRole("row", { name: /g1/ }));
   expect(first.getByText("投手板とベースの位置を設定する")).toBeTruthy();
@@ -27,7 +28,8 @@ test("進み具合と次にすることを出し、読めない試合は理由�
   expect(first.getByText("1（仮）")).toBeTruthy();
   expect(first.getByRole("link", { name: /投球の確認と入力/ }).getAttribute("href")).toBe("#/inputs/g1");
   expect(within(screen.getByRole("row", { name: /g3/ })).getByText(/知らない項目/)).toBeTruthy();
-  expect(within(screen.getByRole("row", { name: /g2/ })).getByText("動画を解析する")).toBeTruthy();
+  const analyzing = await screen.findByRole("link", { name: "解析中 姿勢の推定 62%" });
+  expect(analyzing.getAttribute("href")).toBe("#/setup/g2");
 });
 
 test("失敗したら理由を出し、もう一度読み込める", async () => {
@@ -35,7 +37,7 @@ test("失敗したら理由を出し、もう一度読み込める", async () =>
     .fn()
     .mockResolvedValueOnce(reply({ error: "壊れています" }, 500))
     .mockResolvedValueOnce(reply({ ...sample, games: [] }));
-  vi.stubGlobal("fetch", fetch);
+  serve(fetch);
   render(<GameList />);
   expect((await screen.findByRole("alert")).textContent).toContain("壊れています");
   await userEvent.click(screen.getByRole("button", { name: "もう一度読み込む" }));
@@ -45,7 +47,7 @@ test("失敗したら理由を出し、もう一度読み込める", async () =>
 
 test("窓に戻ってきたら読み直す", async () => {
   const fetch = vi.fn(async () => reply(sample));
-  vi.stubGlobal("fetch", fetch);
+  serve(fetch);
   render(<GameList />);
   await screen.findByRole("row", { name: /g1/ });
   window.dispatchEvent(new Event("focus"));

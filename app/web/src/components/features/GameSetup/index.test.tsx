@@ -4,23 +4,41 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import sample from "../../../../../shared/samples/settings.json";
+import type { Job } from "../../../../../shared/jobs";
 import { settingsSchema, type SaveSettings, type Settings } from "../../../../../shared/setup";
 import { GameSetup } from ".";
 
 const base = settingsSchema.parse(sample);
+const running: Job = {
+  game: "g1",
+  state: "running",
+  progress: { stage: "pose", done: 31, total: 50 },
+  error: null,
+  log: [],
+};
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const sent: SaveSettings[] = [];
 let stored: Settings;
+let jobs: Job[];
+const calls: string[] = [];
 let answer: (wanted: SaveSettings) => Response;
 
 beforeEach(() => {
   sent.length = 0;
+  calls.length = 0;
+  jobs = [];
   stored = base;
   answer = ({ values }) => reply({ ...stored, values });
   vi.stubGlobal(
     "fetch",
     vi.fn(async (path: string, init?: RequestInit) => {
       if (path === "/api/videos") return reply({ version: base.version, videos: [] });
+      if (path.endsWith("/analysis")) {
+        calls.push(String(init?.method));
+        jobs = init?.method === "POST" ? [running] : [];
+        return reply({ jobs });
+      }
+      if (path === "/api/jobs") return reply({ jobs });
       if (init?.method !== "PUT") return reply(stored);
       const body = JSON.parse(String(init.body));
       if (path.endsWith("/video")) return reply({ ...stored, video: base.video });
@@ -132,4 +150,43 @@ test("動画が無くなっていたら、選び直してもらう", async () =>
   await userEvent.type(screen.getByLabelText(/場所を貼る/), "D:\\a.mkv");
   await press("この動画を使う");
   expect(await screen.findByTestId("stage")).toBeTruthy();
+});
+
+test("保存してから解析を始め、止めると続きから動かせる", async () => {
+  answer = ({ values, check }) => reply({ ...stored, values, notes: check ? ["範囲が重なっています"] : [] });
+  render(<GameSetup gameId="g1" />);
+  await screen.findByTestId("stage");
+  await press("動きを見る範囲 ✓");
+  await press("動きを見る範囲を消す");
+  await press("保存して解析する");
+  await screen.findByText("範囲が重なっています");
+  expect(calls).toEqual([]);
+  await press("このまま保存して解析する");
+  expect(await screen.findByText("解析中 姿勢の推定 62%")).toBeTruthy();
+  expect(sent.at(-1)?.check).toBe(false);
+  expect(screen.queryByRole("button", { name: /解析する/ })).toBeNull();
+  stored = { ...stored, remaining: ["pose", "verify", "render"], values: sent.at(-1)?.values ?? base.values };
+  await press("解析を止める");
+  expect(await screen.findByRole("button", { name: "続きから解析する" })).toBeTruthy();
+  expect(calls).toEqual(["POST", "DELETE"]);
+});
+
+test("解析が終わったら、結果へ進めるようにする", async () => {
+  jobs = [running];
+  render(<GameSetup gameId="g1" />);
+  await screen.findByText(/解析中/);
+  jobs = [];
+  stored = { ...base, analyzed: true, remaining: [], pitches: ["pitch-0001"] };
+  expect(await screen.findByRole("link", { name: "投球の確認と入力" }, { timeout: 3000 })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /解析する/ })).toBeNull();
+});
+
+test("失敗したら理由と記録を出す。範囲が無ければ始めさせない", async () => {
+  jobs = [{ ...running, state: "failed", error: "CUDA を使えませんでした", log: ["detect: 10 フレーム"] }];
+  stored = { ...base, values: { ...base.values, batterRoi: null } };
+  render(<GameSetup gameId="g1" />);
+  expect((await screen.findByRole("alert")).textContent).toContain("CUDA を使えませんでした");
+  expect(screen.getByText("detect: 10 フレーム")).toBeTruthy();
+  expect((screen.getByRole("button", { name: "解析する" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByText("投手と打者の範囲を決めると解析できます")).toBeTruthy();
 });

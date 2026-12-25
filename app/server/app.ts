@@ -7,6 +7,7 @@ import type { Build } from "../shared/contract";
 import { changeSchema, type Sheet } from "../shared/inputs";
 import { registerSchema, relocateSchema, saveSettingsSchema } from "../shared/setup";
 import { EngineError, type Engine } from "./engine";
+import { createJobs } from "./jobs";
 import { checkInput, InputError, readInputs, saveInput } from "./inputs";
 
 interface Options {
@@ -75,6 +76,14 @@ export function createApp({ engine, workspace, web, port, log = () => undefined 
     return error instanceof EngineError ? error.message : "予期しない誤りが起きました";
   };
 
+  const jobs = createJobs(engine, reason);
+  /** 解析が読んでいる設定と動画を、途中で変えさせない。 */
+  const idle = (game: string) => {
+    if (jobs.isActive(named(game)))
+      throw new InputError(409, "解析している間は変えられません。止めてから変えてください");
+    return game;
+  };
+
   app.disable("x-powered-by");
   app.use(sameSite(port));
   app.use((_req, res, next) => {
@@ -123,13 +132,24 @@ export function createApp({ engine, workspace, web, port, log = () => undefined 
     res.status(201).json(await asked(engine.register(body(registerSchema, req.body))));
   });
   app.put("/api/games/:game/video", small, async (req, res) => {
-    res.json(await asked(engine.relocate(named(req.params.game), body(relocateSchema, req.body).path)));
+    res.json(await asked(engine.relocate(idle(req.params.game), body(relocateSchema, req.body).path)));
   });
   app.get("/api/games/:game/settings", async (req, res) => {
     res.json(await engine.settings(named(req.params.game)));
   });
   app.put("/api/games/:game/settings", small, async (req, res) => {
-    res.json(await asked(engine.saveSettings(named(req.params.game), body(saveSettingsSchema, req.body))));
+    res.json(await asked(engine.saveSettings(idle(req.params.game), body(saveSettingsSchema, req.body))));
+  });
+  app.get("/api/jobs", (_req, res) => {
+    res.json({ jobs: jobs.list() });
+  });
+  app.post("/api/games/:game/analysis", (req, res) => {
+    jobs.start(named(req.params.game));
+    res.status(202).json({ jobs: jobs.list() });
+  });
+  app.delete("/api/games/:game/analysis", (req, res) => {
+    jobs.stop(named(req.params.game));
+    res.json({ jobs: jobs.list() });
   });
   app.get("/api/games/:game/frame", async (req, res) => {
     const sec = req.query.sec ? Number(req.query.sec) : Number.NaN;

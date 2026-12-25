@@ -12,6 +12,7 @@ export const fakeEngine = (patch: Partial<Engine>): Engine => ({
   relocate: unused,
   settings: unused,
   saveSettings: unused,
+  analyze: unused,
   frame: unused,
   ...patch,
 });

@@ -62,27 +62,17 @@ powershell -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1
 - **全試合の傾向**: 投手くらべ、フォームとボールの関係、安定度
 
 - **動画を登録**: 動画を選び、試合の名前、日付、会場を入れる。動画はコピーせず、今の場所のまま使う
-- **設定**: 動画の画面の上で、投手と打者の範囲、投手板とベースの位置を決める。解析の後は、投手の名前と投げ始めの球も決める。試合の一覧の「設定」から開く
+- **設定**: 動画の画面の上で、投手と打者の範囲、投手板とベースの位置を決める。解析もここで始める。解析の後は、投手の名前と投げ始めの球も決める。試合の一覧の「設定」から開く
 
 入力や設定が変わっていれば、分析を開いたときに作り直す。終わるまでは前の結果を「古い」と示して出す。
 
-解析の実行とキャップの読み取りはまだアプリではできない。次の手順で、コマンドで行う。アプリはこの PC の中だけで動き、ほかの PC からは開けない。
+キャップの軌道とスコアブックとの結び付けは、まだコマンドで行う。アプリはこの PC の中だけで動き、ほかの PC からは開けない。
 
 ## 1試合を分析する
-
-以下はすべて、リポジトリのルートで、同じ PowerShell から実行する。
 
 ### 1. 動画を登録して位置を決める
 
 [アプリ](#アプリを開く)の「＋ 動画を登録」で動画を選ぶ。同じ会場、同じカメラ位置の試合があれば、「位置の設定」でその試合を選ぶと写せる。登録すると設定の画面に進むので、範囲と位置を決めて保存する。
-
-続きのコマンドのために、動画と試合の名前を入れておく。
-
-```powershell
-$video = '.\C1517.MP4'
-$game = 'c1517'
-$work = ".\analysis-workspace\games\$game"
-```
 
 | 画面で決めるもの | `config.json` の項目 | 要る場面 |
 |---|---|---|
@@ -90,24 +80,17 @@ $work = ".\analysis-workspace\games\$game"
 | 投手 | `pitchers` | 分析画面、`pitcher-report` |
 | 投手板、ベースの前の辺 | `marks` | 軌道をモデルで求めるとき、コース |
 
-投手は、解析して投球の一覧を見てから決める（手順3）。`config.json` を手で書いてもよい。書き方は[設定の例](docs/game.md#設定の例)、 [`pitchers`](docs/analysis.md#分析画面dashboard) と [`marks`](docs/analysis.md#コースとフォームの関係) を参照。
+投手は、解析して投球の一覧を見てから決める（手順3）。`config.json` を手で書いてもよい。書き方は[設定の例](docs/game.md#設定の例)、[`pitchers`](docs/analysis.md#分析画面dashboard) と [`marks`](docs/analysis.md#コースとフォームの関係) を参照。
 
-### 2. 範囲を確かめてから解析する
+### 2. 解析する
 
-```powershell
-$options = @('--video', $video, '--game-id', $game, '--out', $work, '--config', "$work\config.json", '--device', 'cuda:0')
-.\.venv\Scripts\analyze-game.exe @options --preview
-Invoke-Item "$work\reports\roi-preview.jpg"
-```
+設定の画面で「保存して解析する」を押す。進み具合が画面と試合の一覧に出る。
 
-投手と打者の足元が、それぞれの枠に入っているかを見る。外れていれば[範囲を直す](docs/game.md#範囲roiの決め方)。よければ解析する。
+- 同時に動く解析は1つ。ほかの試合は順番を待つ。
+- 「解析を止める」で止まる。黒い窓を閉じても止まる。どちらも、次に「続きから解析する」を押せば、済んだ球の続きから動く。
+- 失敗したら、理由と記録が画面に出る。
 
-```powershell
-.\.venv\Scripts\analyze-game.exe @options
-Invoke-Item "$work\reports\index.html"
-```
-
-途中で止めても、同じコマンドで続きから動く。投球かどうかの判定の誤りは、次の手順の画面で直す。
+コマンドで解析するなら[新しい試合を解析する手順](docs/game.md)を参照。
 
 ### 3. 投手と結果を入力する
 
@@ -117,9 +100,12 @@ Invoke-Item "$work\reports\index.html"
 - 投球練習は「打者なし」にする。球種と球速は、分かる球だけでよい。
 - 「保存しました」と出れば残っている。CSV を書き出して置き直す必要はない。
 
-続けて、スコアブック（cap-scorebook.com）の記録があれば、打者名と打席を付けられる。
+続けて、スコアブック（cap-scorebook.com）の記録があれば、打者名と打席を付けられる。ここから先のコマンドは、リポジトリのルートで、同じ PowerShell から実行する。`$game` には、アプリで付けた試合の名前を入れる。
 
 ```powershell
+$video = '.\C1517.MP4'
+$game = 'c1517'
+$work = ".\analysis-workspace\games\$game"
 .\.venv\Scripts\scorebook-link.exe --out $work --game <スコアブックの試合の URL> --half bottom --inning 1
 .\.venv\Scripts\at-bats.exe --out $work
 ```
@@ -177,6 +163,7 @@ models/                        キャップ検出モデル。リポジトリに�
 | リリースのコマがずれている | [リリースのコマを直す](docs/analysis.md#リリースのコマを直す) |
 | アプリに「使われています」と出て終わる | もう開いている。表示された URL をブラウザで開く |
 | 分析画面に試合が出ない | その試合の「設定」で投手を決めたか |
+| 解析が「CUDA を使えませんでした」で失敗する | `config.json` の `runtime.device` を `cpu` にすると、遅いが動く。GPU の確認は[環境の準備](docs/setup.md) |
 | 「動画が見つかりません」と出る | 動画を動かしたか、名前を変えた。設定の画面で同じ動画を選び直す |
 | 数値をどこまで信じてよいか | [分かっている限界](docs/development.md#分かっている限界) |
 

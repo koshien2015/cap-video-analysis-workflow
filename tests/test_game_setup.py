@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -188,6 +189,48 @@ def test_無い試合の設定は断る(tmp_path):
     for name in ("g9", "..", ""):
         with pytest.raises(TruthError, match="試合がありません"):
             settings(tmp_path, name)
+
+
+def test_登録した動画を解析し残りの工程が分かる(analyzed, capsys):
+    assert settings(analyzed.root, "g1")["remaining"] == []
+    _save(analyzed.root, pitcherRoi=[0.0, 0.4, 0.5, 0.6])
+    assert settings(analyzed.root, "g1")["remaining"] == ["pose", "verify", "render"]
+    assert main(["analyze", "--game", "g1", "--workspace", str(analyzed.root)]) == 0
+    ticks = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert ticks[-1] == {"stage": "render", "done": 1, "total": 1}
+    assert settings(analyzed.root, "g1")["remaining"] == []
+
+
+def test_解析できない試合は始める前に理由を返す(analyzed, capsys):
+    def refused():
+        assert main(["analyze", "--game", "g1", "--workspace", str(analyzed.root)]) == 2
+        return capsys.readouterr().err
+
+    path = analyzed.ws.root / "config.json"
+    good = read_json(path)
+    write_json(path, {**good, "roles": {}})
+    assert "範囲を決めて" in refused()
+    (analyzed.ws.reports / "pitch-results.csv").write_text("pitch_id,outcome,pitch_type,memo\npitch-0001,ball,,\n", encoding="utf-8")
+    write_json(path, {**good, "activity_roi": None})
+    assert "番号がずれ" in refused()
+    write_json(path, good)
+    analyzed.video.write_bytes(b"x")
+    assert "中身が" in refused()
+    analyzed.video.unlink()
+    assert "見つかりません" in refused()
+
+
+@pytest.mark.parametrize("tool, providers, device", [("x", ["CUDAExecutionProvider"], "cuda:0"), (None, ["CUDAExecutionProvider"], "cpu"),
+                                                     ("x", ["CPUExecutionProvider"], "cpu")])
+def test_GPUが使えるPCではGPUで解析する設定にする(tmp_path, monkeypatch, tool, providers, device):
+    import onnxruntime
+
+    video = _video(tmp_path / "動画")
+    which = shutil.which
+    monkeypatch.setattr("shutil.which", lambda name: tool if name == "nvidia-smi" else which(name))
+    monkeypatch.setattr(onnxruntime, "get_available_providers", lambda: providers)
+    register(tmp_path, "g1", video)
+    assert load_config(tmp_path / "games" / "g1" / "config.json").runtime.device == device
 
 
 def _run(capsys, monkeypatch, *args, stdin=None):

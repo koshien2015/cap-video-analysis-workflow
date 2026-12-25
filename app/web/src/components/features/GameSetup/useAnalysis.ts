@@ -1,0 +1,46 @@
+import { useState } from "react";
+
+import { STAGES, useJobs } from "../../../lib/useJobs";
+import type { SetupModel } from "./useGameSetup";
+
+const ALL = Object.keys(STAGES).length;
+
+export function useAnalysis(gameId: string, model: SetupModel) {
+  const { settings, draft, dirty } = model;
+  const { jobs, error, start, stop } = useJobs(model.refresh);
+  /** 影響を確かめてもらっている保存の後に、解析もするか */
+  const [follows, setFollows] = useState(false);
+  const job = jobs.find((j) => j.game === gameId) ?? null;
+  const active = job !== null && job.state !== "failed";
+  const remaining = settings?.remaining ?? [];
+  const placed = Boolean(draft?.pitcherRoi && draft.batterRoi);
+  const offered = settings !== null && !active && (dirty || remaining.length > 0 || !settings.analyzed);
+
+  const save = async (agreed: boolean, analyze: boolean) => {
+    setFollows(analyze);
+    if (dirty && !(await model.save(agreed))) return;
+    if (analyze) await start(gameId);
+  };
+
+  return {
+    job,
+    error,
+    active,
+    offered,
+    follows,
+    remaining: remaining.map((stage) => STAGES[stage]),
+    /** 途中まで済んでいれば、続きから動く */
+    label: remaining.length < ALL ? "続きから解析する" : "解析する",
+    ready: placed && settings?.video?.found === true,
+    hint: active
+      ? "解析している間は保存できません"
+      : offered && !placed
+        ? "投手と打者の範囲を決めると解析できます"
+        : null,
+    submit: (analyze: boolean) => save(false, analyze),
+    agree: () => save(true, follows),
+    stop: () => stop(gameId),
+  };
+}
+
+export type AnalysisModel = ReturnType<typeof useAnalysis>;

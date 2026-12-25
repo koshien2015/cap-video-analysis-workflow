@@ -3,6 +3,12 @@
   "game": "g1",
   "revision": "0123456789abcdef",
   "analyzed": false,
+  "remaining": [
+    "detect",
+    "pose",
+    "verify",
+    "render"
+  ],
   "values": {
     "playedOn": "",
     "venue": "体育館",

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Callable, Iterator
 
 import cv2
@@ -26,6 +27,13 @@ from .workspace import Workspace, read_json, write_json
 
 ANALYSIS_VERSION = "game-analysis/0.1"
 Log = Callable[[str], None]
+Tick = Callable[[str, int, int], None]
+"""進み具合（工程、済んだ数、全体の数）の届け先"""
+TICK_FRAMES = 300
+
+
+def no_tick(stage: str, done: int, total: int) -> None:
+    pass
 
 
 @dataclass(frozen=True)
@@ -66,13 +74,20 @@ def stale_stages(ws: Workspace, video_id: str, config: GameConfig) -> list[str]:
     return stages[first:]
 
 
-def run_detect(info: VideoInfo, video_id: str, config: GameConfig, ws: Workspace, log: Log) -> StageResult:
+def _ticking(frames: Iterator[tuple[int, np.ndarray]], total: int, tick: Tick) -> Iterator[np.ndarray]:
+    for index, frame in frames:
+        if index % TICK_FRAMES == 0:
+            tick("detect", index, total)
+        yield frame
+
+
+def run_detect(info: VideoInfo, video_id: str, config: GameConfig, ws: Workspace, log: Log, tick: Tick = no_tick) -> StageResult:
     key = _detect_key(video_id, config)
     if ws.stage_digest("detect") == key:
         return StageResult("detect", True, 0.0, {"candidates": len(_candidates(ws))})
     started = time.perf_counter()
     long_edge = config.activity.long_edge
-    frames = (f for _, f in iter_frames(info, long_edge, config.runtime.ffmpeg_threads, gray=True))
+    frames = _ticking(iter_frames(info, long_edge, config.runtime.ffmpeg_threads, gray=True), info.frame_count, tick)
     activity, cuts = activity_series(frames, config.activity_roi, config.activity)
     candidates = find_candidates(activity, info.fps, config.activity, cuts)
     ws.detection.mkdir(parents=True, exist_ok=True)
@@ -126,7 +141,7 @@ def _collect_tracks(info, config, candidates, backend, todo, log) -> Iterator[tu
         yield windows[cursor][2], current
 
 
-def run_pose(info, video_id, config, ws, backend_factory: Callable[[], PoseBackend], log: Log) -> StageResult:
+def run_pose(info, video_id, config, ws, backend_factory: Callable[[], PoseBackend], log: Log, tick: Tick = no_tick) -> StageResult:
     key = _pose_key(ws, config)
     candidates = _candidates(ws)
     done = {i for i in range(len(candidates))
@@ -136,10 +151,12 @@ def run_pose(info, video_id, config, ws, backend_factory: Callable[[], PoseBacke
         return StageResult("pose", True, 0.0, {"pitches": len(candidates)})
     started = time.perf_counter()
     if todo:
+        tick("pose", len(done), len(candidates))
         backend = backend_factory()
         # 区間が終わるたびに書き出す。途中で止まっても、済んだ区間は次の実行で再利用する
-        for ci, by_role in _collect_tracks(info, config, candidates, backend, todo, log):
+        for count, (ci, by_role) in enumerate(_collect_tracks(info, config, candidates, backend, todo, log), len(done) + 1):
             _write_pitch(ws, ci, by_role, info, backend.describe(), key)
+            tick("pose", count, len(candidates))
     seconds = time.perf_counter() - started
     ws.mark_stage("pose", key, {"seconds": round(seconds, 2), "processed": len(todo), "reused": len(done)})
     log(f"pose: 推論 {len(todo)} 区間・再利用 {len(done)} 区間（{seconds:.1f} 秒）")
@@ -230,22 +247,33 @@ def _write_events(ws: Workspace, candidates: list[Candidate], info: VideoInfo, v
     })
 
 
-def run_render(info: VideoInfo, config: GameConfig, ws: Workspace, log: Log, only_pitches: bool = False) -> StageResult:
+def run_render(info: VideoInfo, config: GameConfig, ws: Workspace, log: Log, only_pitches: bool = False,
+               tick: Tick = no_tick) -> StageResult:
     key = _render_key(ws, only_pitches)
     if ws.stage_digest("render") == key:
         return StageResult("render", True, 0.0, {})
     started = time.perf_counter()
     events = read_json(ws.detection / "pitch-events.json")["events"]
-    targets = [e for e in events if e["is_pitch"] or not only_pitches]
+    wanted = [e for e in events if e["is_pitch"] or not only_pitches]
+    # 途中で止まっても、済んだ区間は次の実行で再利用する
+    targets = [e for e in wanted if not _is_rendered(ws.pitch_dir(e["pitch_id"]), key)]
+    reused = len(wanted) - len(targets)
+    tick("render", reused, len(wanted))
     windows = sorted((e["start_frame"], e["end_frame"], e) for e in targets)
     tracks = {
         e["pitch_id"]: {r: _index(from_pose_json(read_json(ws.pitch_dir(e["pitch_id"]) / f"{r}.pose.json"))) for r in ROLES}
         for e in targets
     }
     cursor, sink, sheet = 0, None, {}
+
+    def finish(event: dict) -> None:
+        _finish(sink, sheet, ws, event)
+        write_json(ws.pitch_dir(event["pitch_id"]) / RENDERED, {"digest": key})
+        tick("render", reused + cursor + 1, len(wanted))
+
     for index, frame in iter_frames(info, None, config.runtime.ffmpeg_threads):
         while cursor < len(windows) and index >= windows[cursor][1]:
-            _finish(sink, sheet, ws, windows[cursor][2])
+            finish(windows[cursor][2])
             sink, sheet, cursor = None, {}, cursor + 1
         if cursor >= len(windows):
             break
@@ -260,11 +288,18 @@ def run_render(info: VideoInfo, config: GameConfig, ws: Workspace, log: Log, onl
         if index in _sheet_frames(event):
             sheet[index] = image
     if sink:
-        _finish(sink, sheet, ws, windows[cursor][2])
+        finish(windows[cursor][2])
     seconds = time.perf_counter() - started
-    ws.mark_stage("render", key, {"seconds": round(seconds, 2), "videos": len(targets)})
-    log(f"render: {len(targets)} 本（{seconds:.1f} 秒）")
-    return StageResult("render", False, seconds, {"videos": len(targets)})
+    ws.mark_stage("render", key, {"seconds": round(seconds, 2), "videos": len(wanted), "reused": reused})
+    log(f"render: {len(targets)} 本・再利用 {reused} 本（{seconds:.1f} 秒）")
+    return StageResult("render", False, seconds, {"videos": len(wanted), "reused": reused})
+
+
+RENDERED = "render.done.json"
+
+
+def _is_rendered(directory: Path, key: str) -> bool:
+    return (read_json(directory / RENDERED) or {}).get("digest") == key and (directory / "overlay.mp4").is_file()
 
 
 def _sheet_frames(event: dict) -> tuple[int, int, int]:

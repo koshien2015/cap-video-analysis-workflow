@@ -17,7 +17,7 @@ from pathlib import Path
 
 from .backends import BackendError, build_backend
 from .config import ConfigError, load_config
-from .pipeline import run_detect, run_pose, run_render, run_verify
+from .pipeline import no_tick, run_detect, run_pose, run_render, run_verify
 from .console import tolerate_unprintable
 from .evaluate import TruthError, write_evaluation
 from .form_report import write_report
@@ -46,13 +46,19 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--evaluate", action="store_true", help="reports/truth.csv の正解と比べて精度を出す")
     p.add_argument("--preview", action="store_true",
                    help="解析せず、設定した範囲を動画に重ねた画像（reports/roi-preview.jpg）だけを作る")
+    p.add_argument("--progress", action="store_true", help="進み具合を、1行に1つの JSON で標準出力に書く（アプリが使う）")
     return p.parse_args(argv)
+
+
+def print_progress(stage: str, done: int, total: int) -> None:
+    print(json.dumps({"stage": stage, "done": done, "total": total}), flush=True)
 
 
 def main(argv: list[str] | None = None) -> int:
     tolerate_unprintable()
     args = parse_args(argv)
     log = lambda message: print(message, file=sys.stderr, flush=True)  # noqa: E731
+    tick = print_progress if args.progress else no_tick
     try:
         config = load_config(args.config, {
             "camera_view": args.camera_view,
@@ -75,16 +81,16 @@ def main(argv: list[str] | None = None) -> int:
             backend_holder["b"] = backend_holder.get("b") or build_backend(config.models, config.runtime)
             return backend_holder["b"]
 
-        stages = [run_detect(info, video_id, config, ws, log)]
+        stages = [run_detect(info, video_id, config, ws, log, tick)]
         if STAGES.index(args.stage) >= 1:
-            stages.append(run_pose(info, video_id, config, ws, factory, log))
+            stages.append(run_pose(info, video_id, config, ws, factory, log, tick))
         if STAGES.index(args.stage) >= 2:
             stages.append(run_verify(info, video_id, config, ws, log))
             write_review(ws)
             write_labeling_page(ws)
             write_report(ws)
         if STAGES.index(args.stage) >= 3:
-            stages.append(run_render(info, config, ws, log, args.render_only_pitches))
+            stages.append(run_render(info, config, ws, log, args.render_only_pitches, tick))
         backend = backend_holder["b"].describe() if "b" in backend_holder else None
         video = {"path": str(args.video), "id": video_id, "fps": info.fps, "frames": info.frame_count,
                  "width": info.width, "height": info.height, "game_id": args.game_id}
