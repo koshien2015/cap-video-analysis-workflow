@@ -18,6 +18,8 @@
   font-weight: 400;
 }
 .scroll {
+  /* 中の .hidden が、表の外へはみ出してページを広げないようにする */
+  position: relative;
   overflow-x: auto;
 }
 .table {
@@ -97,4 +99,11 @@
   .sticky {
     position: static;
   }
+}
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }

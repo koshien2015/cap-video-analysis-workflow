@@ -7,6 +7,8 @@ export interface PoseLayer {
   key: string;
   frames: Frame[];
   color: string;
+  /** 選んだ球を目立たせるために薄くする */
+  faint?: boolean;
 }
 
 // prettier-ignore
@@ -60,7 +62,14 @@ export function PoseStage({
         const joints = frameAt(layer.frames, t)?.[1];
         if (!joints) return null;
         return (
-          <g key={layer.key} stroke={layer.color} fill={layer.color} strokeLinecap="round" strokeWidth={3 * unit}>
+          <g
+            key={layer.key}
+            opacity={layer.faint ? 0.25 : 1}
+            stroke={layer.color}
+            fill={layer.color}
+            strokeLinecap="round"
+            strokeWidth={3 * unit}
+          >
             {BONES.map(([a, b]) => {
               const [from, to] = [joints[a], joints[b]];
               return from && to ? <line key={`${a}-${b}`} x1={from[0]} y1={from[1]} x2={to[0]} y2={to[1]} /> : null;

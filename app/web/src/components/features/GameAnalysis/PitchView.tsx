@@ -34,7 +34,7 @@ export function PitchView({ data, pitch, types }: { data: Dashboard; pitch: Pitc
         <ZoneChart
           points={view.points}
           zone={pitch.zone}
-          curve={view.curve}
+          curves={view.curves}
           label={`投手側から見た軌道とコース（推定）。${view.course}`}
           hint={view.hint}
         />

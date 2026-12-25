@@ -50,6 +50,15 @@
   fill: #fff;
   opacity: 0.8;
 }
+.faint {
+  fill: #fff;
+  opacity: 0.16;
+}
+.link {
+  stroke: #a9b6cf;
+  stroke-width: 1.2;
+  stroke-dasharray: 4 3;
+}
 .dot {
   cursor: pointer;
 }
@@ -60,10 +69,19 @@
   stroke: #0c1a36;
   stroke-width: 1.4;
 }
+.selected .ring,
 .dot:hover .ring,
 .dot:focus-visible .ring {
   stroke: #fff;
   stroke-width: 2.4;
+}
+.chart .tag {
+  fill: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: #0c1a36;
+  stroke-width: 3px;
 }
 .note {
   color: var(--sub);

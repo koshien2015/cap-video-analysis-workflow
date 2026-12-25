@@ -6,7 +6,7 @@ import type { PoseLayer } from "../../ui/PoseStage";
 import { usePlayer } from "../../ui/usePlayer";
 import type { Types } from "./useGameAnalysis";
 
-function courseText(p: Pitch): string {
+export function courseText(p: Pitch): string {
   if (!p.course) return p.bounced ? "ベースの前で床に着いた" : "未読";
   const zone = p.inZone === null ? "ゾーンは不明" : p.inZone ? "ゾーン内" : "ゾーン外";
   const extended = p.extended ? "。読めた位置から少し延ばした値" : "";
@@ -18,6 +18,11 @@ export function upToPlate(curve: Pitch["curve"], course: Pitch["course"]): Pitch
   if (!curve || !course) return curve;
   const gaps = curve.map(([, x, z]) => Math.hypot(x - course[0], z - course[1]));
   return curve.slice(0, gaps.indexOf(Math.min(...gaps)) + 1);
+}
+
+export function curveOf(pitch: Pitch) {
+  const curve = upToPlate(pitch.curve, pitch.course);
+  return curve ? [{ key: pitch.key, curve }] : [];
 }
 
 export function usePitchView(data: Dashboard, pitch: Pitch, types: Types, video: RefObject<HTMLVideoElement | null>) {
@@ -49,7 +54,7 @@ export function usePitchView(data: Dashboard, pitch: Pitch, types: Types, video:
     dropVideo: () => setHasVideo(false),
     videoSrc: `/workspace/games/${encodeURIComponent(pitch.game)}/pitches/${encodeURIComponent(pitch.id)}/overlay.mp4`,
     course,
-    curve: upToPlate(pitch.curve, pitch.course),
+    curves: curveOf(pitch),
     points: pitch.course ? [{ key: pitch.key, course: pitch.course, style, label: pitchTitle(pitch) }] : [],
     hint: pitch.course || pitch.curve ? "投手側から見た推定。曲がりや落ちの大きさは測れない" : `コース: ${course}`,
     headline: [

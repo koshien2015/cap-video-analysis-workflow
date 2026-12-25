@@ -11,13 +11,16 @@ import {
   type MarkStyle,
 } from "../../../lib/pitches";
 import { Stats } from "../../../lib/stats";
+import { atBatHref, gameHref } from "../../../useRoute";
 import type { PoseLayer } from "../../ui/PoseStage";
 
 export interface AtBatRow {
   key: string;
+  seq: number;
   title: string;
   about: string;
   result: string;
+  status: string;
   warning: string;
   pitches: Pitch[];
 }
@@ -39,15 +42,17 @@ export function atBatRow(atBat: AtBat, pitches: Pitch[]): AtBatRow {
   const inning = atBat.inning ? `${atBat.inning}回${atBat.half ? HALVES[atBat.half] : ""}` : "";
   return {
     key: atBat.key,
+    seq: atBat.seq,
     title: batterLabel(atBat),
     about: [inning, atBat.side].filter(Boolean).join(" "),
     result: atBat.result || "結果なし",
+    status: atBat.status,
     warning: atBat.status === "要確認" ? `要確認: ${atBat.note}` : "",
     pitches,
   };
 }
 
-export function useGameAnalysis(data: Dashboard, gameId: string, pitchId: string | null) {
+export function useGameAnalysis(data: Dashboard, gameId: string, pitchId: string | null, atBatSeq: number | null) {
   const all = useMemo(() => data.pitches.filter((p) => p.game === gameId), [data, gameId]);
   const types = useMemo(() => typeStyles(data.pitches), [data]);
   const [filter, setFilter] = useState(() => ({ pitcher: mainPitcher(data, all), type: "", side: "" }));
@@ -57,15 +62,16 @@ export function useGameAnalysis(data: Dashboard, gameId: string, pitchId: string
     .filter((p) => all.some((q) => q.pitcher === p.id))
     .map((p) => ({ value: p.id, label: pitcherLabel(p, data.pitchers) }));
 
-  const atBats = data.atBats
+  const everyAtBat = data.atBats
     .filter((a) => a.game === gameId)
     .map((a) =>
       atBatRow(
         a,
-        all.filter((p) => p.atBat === a.key && (!filter.pitcher || p.pitcher === filter.pitcher)),
+        all.filter((p) => p.atBat === a.key),
       ),
     )
     .filter((a) => a.pitches.length > 0);
+  const atBats = everyAtBat.filter((a) => !filter.pitcher || a.pitches.some((p) => p.pitcher === filter.pitcher));
 
   // 絞り込みの無い球種は、試合ごとの中央値をそのまま重ねる。左右の絞り込みは姿勢に効かない
   const poses = useMemo(() => {
@@ -86,6 +92,12 @@ export function useGameAnalysis(data: Dashboard, gameId: string, pitchId: string
   // 絞り込みから外れた球を直接開いたときは、試合の全部の球の中で前後へ進む
   const order = pitch && !pitches.includes(pitch) ? all : pitches;
   const at = pitch ? order.indexOf(pitch) : -1;
+  const atBat = everyAtBat.find((a) => (pitch ? a.key === pitch.atBat : a.seq === atBatSeq)) ?? null;
+  const atBatOrder = atBat && !atBats.includes(atBat) ? everyAtBat : atBats;
+  const atBatAt = atBat ? atBatOrder.indexOf(atBat) : -1;
+  const steps = pitch
+    ? { unit: "球", at, hrefs: order.map((p) => gameHref(gameId, p.id)) }
+    : { unit: "打席", at: atBatAt, hrefs: atBatOrder.map((a) => atBatHref(gameId, a.seq)) };
 
   return {
     all,
@@ -101,11 +113,15 @@ export function useGameAnalysis(data: Dashboard, gameId: string, pitchId: string
     poses,
     layers,
     pitch,
-    previous: at > 0 ? (order[at - 1] ?? null) : null,
-    next: at >= 0 ? (order[at + 1] ?? null) : null,
+    atBat,
+    steps: {
+      unit: steps.unit,
+      previous: steps.at > 0 ? steps.hrefs[steps.at - 1] : undefined,
+      next: steps.at >= 0 ? steps.hrefs[steps.at + 1] : undefined,
+      place: `${steps.at + 1} / ${steps.hrefs.length}`,
+    },
     /** 投球練習を除いて、この試合の何球目か */
     number: pitch ? all.indexOf(pitch) + 1 : 0,
-    place: pitch ? `${at + 1} / ${order.length}` : "",
   };
 }
 

@@ -1,6 +1,7 @@
 import type { Dashboard } from "../../../../../shared/analysis";
-import { gameHref } from "../../../useRoute";
+import { atBatHref, gameHref } from "../../../useRoute";
 import ui from "../../ui/ui.module.css";
+import { AtBatView } from "./AtBatView";
 import { GameView } from "./GameView";
 import styles from "./index.module.css";
 import { PitchView } from "./PitchView";
@@ -10,11 +11,12 @@ interface Props {
   data: Dashboard;
   gameId: string;
   pitchId: string | null;
+  atBatSeq: number | null;
 }
 
-export function GameAnalysis({ data, gameId, pitchId }: Props) {
-  const model = useGameAnalysis(data, gameId, pitchId);
-  const { pitch } = model;
+export function GameAnalysis({ data, gameId, pitchId, atBatSeq }: Props) {
+  const model = useGameAnalysis(data, gameId, pitchId, atBatSeq);
+  const { pitch, atBat, steps } = model;
   if (!model.all.length) {
     return (
       <div className={ui.page}>
@@ -25,12 +27,26 @@ export function GameAnalysis({ data, gameId, pitchId }: Props) {
       </div>
     );
   }
+  const inside = pitch ?? atBat;
   return (
     <div className={ui.page}>
       <div className={styles.head}>
         <nav aria-label="見ている場所">
           <ol className={styles.crumbs}>
-            <li>{pitch ? <a href={gameHref(gameId)}>{gameId}</a> : <h1>{gameId}</h1>}</li>
+            <li>{inside ? <a href={gameHref(gameId)}>{gameId}</a> : <h1>{gameId}</h1>}</li>
+            {atBat && (
+              <li>
+                {pitch ? (
+                  <a href={atBatHref(gameId, atBat.seq)}>
+                    {atBat.seq}打席目 {atBat.title}
+                  </a>
+                ) : (
+                  <h1>
+                    {atBat.seq}打席目 {atBat.title}
+                  </h1>
+                )}
+              </li>
+            )}
             {pitch && (
               <li>
                 <h1>{model.number}球目</h1>
@@ -38,16 +54,24 @@ export function GameAnalysis({ data, gameId, pitchId }: Props) {
             )}
           </ol>
         </nav>
-        {pitch && (
+        {inside && (
           <div className={styles.steps}>
-            {model.previous && <a href={gameHref(gameId, model.previous.id)}>← 前の球</a>}
-            <span className={ui.sub}>{model.place}</span>
-            {model.next && <a href={gameHref(gameId, model.next.id)}>次の球 →</a>}
+            {steps.previous && <a href={steps.previous}>← 前の{steps.unit}</a>}
+            <span className={ui.sub}>{steps.place}</span>
+            {steps.next && <a href={steps.next}>次の{steps.unit} →</a>}
           </div>
         )}
       </div>
-      {pitchId && !pitch && <p role="alert">{pitchId} は、この試合の分析にありません。</p>}
-      {pitch ? <PitchView key={pitch.key} data={data} pitch={pitch} types={model.types} /> : <GameView model={model} />}
+      {(pitchId !== null || atBatSeq !== null) && !inside && (
+        <p role="alert">{pitchId ?? `${atBatSeq}打席目`} は、この試合の分析にありません。</p>
+      )}
+      {pitch ? (
+        <PitchView key={pitch.key} data={data} pitch={pitch} types={model.types} />
+      ) : atBat ? (
+        <AtBatView key={atBat.key} data={data} atBat={atBat} types={model.types} />
+      ) : (
+        <GameView model={model} />
+      )}
     </div>
   );
 }
