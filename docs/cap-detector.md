@@ -75,13 +75,13 @@ uv run --project training python training/train_cap.py --base 今のモデルの
 
 ## 配布する
 
-配るのは `cap.onnx` だけ。学習と評価に使う `cap.pth` と学習データは、なくすと作り直せないので別に保管する。`cap.pth` には学習に使った試合の名前が入っている。
+配るのは `cap.onnx` だけ。学習と評価に使う `cap.pth` は別に保管する。学習データは、元の動画と `inputs.sqlite` があれば作り直せる。`cap.pth` には学習に使った試合の名前が入っている。
 
-1. 版を付けた名前（`cap-0.3.0.onnx`）で、オブジェクトストレージに置く。前の版は上書きしない。YOLOX の LICENSE（Apache-2.0）も一緒に置く。
+1. このリポジトリの GitHub Releases に、タグ `cap-yolox-0.3.0` で新しい Release を作り、版を付けた名前（`cap-0.3.0.onnx`）で添付する。前の版は残す。YOLOX の LICENSE（Apache-2.0）も添付し、説明には SHA-256、入力の大きさ、YOLOX-s を元に追加学習したこと、ライセンスを書く。試合名は書かない。
 2. 配布情報を書き換える。URL から実際に取得し、手元と同じ中身のときだけ書く。
 
    ```bash
-   uv run --no-sync python training/release_cap.py --model analysis-workspace/cap-detector/0.3.0/cap.onnx --version 0.3.0 --url https://.../cap-0.3.0.onnx
+   uv run --no-sync python training/release_cap.py --model analysis-workspace/cap-detector/0.3.0/cap.onnx --version 0.3.0 --url https://github.com/koshien2015/cap-video-analysis-workflow/releases/download/cap-yolox-0.3.0/cap-0.3.0.onnx
    ```
 
 3. `cap_model.json` の変更をコミットする。取り込んだ人が準備のスクリプトか `fetch-cap-model` を実行すると、新しい版に替わる。

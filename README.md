@@ -177,3 +177,7 @@ training/                      キャップ検出モデルの学習、書き出�
 - [フォーム分析と精度評価](docs/analysis.md): 各ページの見方、入力、軌道、コース、SQLite の表
 - [キャップ検出モデル](docs/cap-detector.md): 学習の手順と精度
 - [開発方針と検証結果](docs/development.md): 方針、限界、テスト
+
+## ライセンス
+
+[Apache License 2.0](LICENSE)。キャップ検出モデルは、[YOLOX](https://github.com/Megvii-BaseDetection/YOLOX)（Apache-2.0）の学習済みの重みを元に、追加で学習したもの。
