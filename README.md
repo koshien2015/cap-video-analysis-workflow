@@ -7,7 +7,7 @@
 
 | 見たいこと | 出てくるもの | 使うコマンド |
 |---|---|---|
-| 全試合の進み具合と分析 | ブラウザの画面 | `start-app.cmd` |
+| 全試合の進み具合と分析 | ブラウザの画面 | [アプリを開く](#アプリを開く) |
 | 投球の場面だけを見る | 1球ごとの動画と3コマの画像 | `analyze-game` |
 | 全試合を通した投手の傾向 | コース、球種ごとの結果、軌道、フォームとボールの関係 | `dashboard` |
 | 球種によるフォームの違い | リリースをそろえた映像と骨格の比較 | `form-view` |
@@ -42,17 +42,19 @@ flowchart TD
 
 ## はじめに
 
-Windows と NVIDIA GPU の場合。macOS や GPU の無い PC は[環境の準備](docs/setup.md)を参照。
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1
-```
+Windows、macOS、Linux で動くように作っている。準備の手順は OS ごとに違うので、[環境の準備](docs/setup.md)を参照。解析は NVIDIA GPU があると速く、無ければ CPU で動く。動作を確かめたのは Windows と Linux で、macOS の実機ではまだ確かめていない。
 
 キャップの軌道をモデルで求めるには、`models/cap.onnx` も要る。重みはリポジトリに入れていないので、持っている PC からコピーするか、[学習して作る](docs/cap-detector.md)。
 
 ## アプリを開く
 
-`start-app.cmd` をダブルクリックすると、ブラウザに画面が開く。終わるときは、一緒に開いた黒い窓を閉じる。
+リポジトリのルートで実行すると、ブラウザに画面が開く。終わるときは `Ctrl+C` を押すか、ターミナルを閉じる。
+
+```bash
+yarn --cwd app start
+```
+
+Windows では、`start-app.cmd` のダブルクリックでも開ける。
 
 - **試合**: 全試合の進み具合と、次にすること。名前を押すと、その試合の分析を開く
   - **1試合**: 全投球のコース、球種ごとの姿勢と結果、打席ごとの配球、カウント別の球種
@@ -87,7 +89,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1
 設定の画面で「保存して解析する」を押す。進み具合が画面と試合の一覧に出る。
 
 - 同時に動く解析は1つ。ほかの試合は順番を待つ。
-- 「解析を止める」で止まる。黒い窓を閉じても止まる。どちらも、次に「続きから解析する」を押せば、済んだ球の続きから動く。
+- 「解析を止める」で止まる。アプリを終わっても止まる。どちらも、次に「続きから解析する」を押せば、済んだ球の続きから動く。
 - 失敗したら、理由と記録が画面に出る。
 
 コマンドで解析するなら[新しい試合を解析する手順](docs/game.md)を参照。
@@ -100,14 +102,11 @@ powershell -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1
 - 投球練習は「打者なし」にする。球種と球速は、分かる球だけでよい。
 - 「保存しました」と出れば残っている。CSV を書き出して置き直す必要はない。
 
-続けて、スコアブック（cap-scorebook.com）の記録があれば、打者名と打席を付けられる。ここから先のコマンドは、リポジトリのルートで、同じ PowerShell から実行する。`$game` には、アプリで付けた試合の名前を入れる。
+続けて、スコアブック（cap-scorebook.com）の記録があれば、打者名と打席を付けられる。コマンドはリポジトリのルートで実行する（どの OS でも同じ）。`c1517` の所には、アプリで付けた試合の名前を入れる。
 
-```powershell
-$video = '.\C1517.MP4'
-$game = 'c1517'
-$work = ".\analysis-workspace\games\$game"
-.\.venv\Scripts\scorebook-link.exe --out $work --game <スコアブックの試合の URL> --half bottom --inning 1
-.\.venv\Scripts\at-bats.exe --out $work
+```bash
+uv run --no-sync scorebook-link --out analysis-workspace/games/c1517 --game "スコアブックの試合の URL" --half bottom --inning 1
+uv run --no-sync at-bats --out analysis-workspace/games/c1517
 ```
 
 `--half` は映像に写っている攻撃（表は `top`、裏は `bottom`）。[見方と限界](docs/analysis.md#打席とカウントat-bats)
@@ -116,23 +115,22 @@ $work = ".\analysis-workspace\games\$game"
 
 「設定」で投手板とベースの前の辺を決めてから実行する。
 
-```powershell
-.\.venv\Scripts\track-cap.exe --video $video --out $work --detector .\models\cap.onnx --device cuda
-.\.venv\Scripts\cap-sheet.exe --video $video --out $work --missing
+```bash
+uv run --no-sync track-cap --video C1517.MP4 --out analysis-workspace/games/c1517 --detector models/cap.onnx --device cuda
+uv run --no-sync cap-sheet --video C1517.MP4 --out analysis-workspace/games/c1517 --missing
 ```
 
-1行目がモデルで軌道を求め、決まらなかった球を最後に知らせる。2行目はその球だけを画像にする。画像を読んで `cap-points.csv` に書けばコースが埋まり、書かなければ空のまま残る（[読み方](docs/analysis.md#コースとフォームの関係)）。
+NVIDIA GPU が無ければ `--device cuda` を外す。1行目がモデルで軌道を求め、決まらなかった球を最後に知らせる。2行目はその球だけを画像にする。画像を読んで `cap-points.csv` に書けばコースが埋まり、書かなければ空のまま残る（[読み方](docs/analysis.md#コースとフォームの関係)）。
 
 ### 5. 分析画面を開く
 
 [アプリ](#アプリを開く)で試合の名前を押す。アプリの無い人に渡すときは、ファイル1つで開ける HTML を作る。
 
-```powershell
-.\.venv\Scripts\dashboard.exe
-Invoke-Item .\analysis-workspace\dashboard\index.html
+```bash
+uv run --no-sync dashboard
 ```
 
-`pitchers` を書いた全試合が1つの画面に出る。入力や設定を直したら、もう一度実行する。
+`analysis-workspace/dashboard/index.html` ができる。`pitchers` を書いた全試合が1つの画面に出る。入力や設定を直したら、もう一度実行する。
 
 ## ファイルの置き場所
 
@@ -149,7 +147,7 @@ app/                           ブラウザの画面と、その API
 models/                        キャップ検出モデル。リポジトリには入らない
 ```
 
-**消すと戻せないのは、`inputs.sqlite`、各試合の `config.json`、`reports/` の `*-truth.csv` と `truth.csv`。** ほかは動画があれば作り直せる。入力の控えは `.\.venv\Scripts\inputs.exe --export 控えのフォルダ` で CSV に書き出せる。
+**消すと戻せないのは、`inputs.sqlite`、各試合の `config.json`、`reports/` の `*-truth.csv` と `truth.csv`。** ほかは動画があれば作り直せる。入力の控えは `uv run --no-sync inputs --export 控えのフォルダ` で CSV に書き出せる。
 
 分析画面の HTML には選手の名前、骨格、結果が入る。ファイルを渡す相手に注意する。
 
@@ -158,8 +156,8 @@ models/                        キャップ検出モデル。リポジトリに�
 | 症状 | 見る所 |
 |---|---|
 | 投球が抜ける、投手や打者を取り違える | [範囲の決め方](docs/game.md#範囲roiの決め方) |
-| `.venv\Scripts` に目当てのコマンドが無い | 更新を取り込んだ後に増えたもの。`setup-windows.ps1` をもう一度実行する |
-| GPU で動かない | `.\.venv\Scripts\check-env.exe --device cuda:0` と[環境の準備](docs/setup.md) |
+| コマンドが見つからない | 更新を取り込んだ後に増えたもの。[環境の準備](docs/setup.md)をもう一度行う |
+| GPU で動かない | `uv run --no-sync check-env --device cuda:0` と[環境の準備](docs/setup.md) |
 | リリースのコマがずれている | [リリースのコマを直す](docs/analysis.md#リリースのコマを直す) |
 | アプリに「使われています」と出て終わる | もう開いている。表示された URL をブラウザで開く |
 | 分析画面に試合が出ない | その試合の「設定」で投手を決めたか |

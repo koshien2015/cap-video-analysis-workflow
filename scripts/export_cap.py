@@ -1,6 +1,6 @@
 """学習したキャップ検出モデルを ONNX に書き出し、書き出す前と同じ答えになるかを確かめる。
 
-    .venv-train/Scripts/python scripts/export_cap.py --model <cap.pth> --out models/cap.onnx
+    uv run --no-project --python .venv-train python scripts/export_cap.py --model <cap.pth> --out models/cap.onnx
 """
 
 from __future__ import annotations

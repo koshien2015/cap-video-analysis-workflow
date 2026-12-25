@@ -3,8 +3,7 @@
 # DSC_1600 と TINY 戦は同じ体育館なので、まとめて抜く。
 set -euo pipefail
 out=$1; input=$2; shift 2
-python="${PYTHON:-.venv-train/Scripts/python.exe}"
 export PYTHONUTF8=1
-"$python" scripts/train_cap.py --input "$input" --out "$out/$input-gym1" --hold c1516 "$@"
-"$python" scripts/train_cap.py --input "$input" --out "$out/$input-gym2" --hold img "$@"
-"$python" scripts/train_cap.py --input "$input" --out "$out/$input-gym3" --hold dsc tiny "$@"
+uv run --no-project --python .venv-train python scripts/train_cap.py --input "$input" --out "$out/$input-gym1" --hold c1516 "$@"
+uv run --no-project --python .venv-train python scripts/train_cap.py --input "$input" --out "$out/$input-gym2" --hold img "$@"
+uv run --no-project --python .venv-train python scripts/train_cap.py --input "$input" --out "$out/$input-gym3" --hold dsc tiny "$@"

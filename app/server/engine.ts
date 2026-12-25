@@ -110,12 +110,9 @@ function parse<T>(text: Buffer | string, schema: z.ZodType<T>): T {
   }
   const parsed = schema.safeParse(value);
   if (!parsed.success) {
-    throw new EngineError(
-      "解析エンジンとアプリの版が合いません。アプリを閉じて、start-app.cmd から開き直してください",
-      {
-        cause: parsed.error,
-      },
-    );
+    throw new EngineError("解析エンジンとアプリの版が合いません。アプリを終わらせて、開き直してください", {
+      cause: parsed.error,
+    });
   }
   return parsed.data;
 }

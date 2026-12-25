@@ -1,6 +1,6 @@
 """キャップ検出モデル（YOLOX-s、1クラス）を学習し、学習に使わなかった会場で採点する。
 
-    .venv-train/Scripts/python scripts/train_cap.py --hold c1516 --input motion
+    uv run --no-project --python .venv-train python scripts/train_cap.py --hold c1516 --input motion
 
 推論の環境（.venv）には PyTorch を入れない。準備は docs/cap-detector.md を参照。
 """

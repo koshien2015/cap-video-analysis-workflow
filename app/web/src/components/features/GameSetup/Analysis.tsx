@@ -32,7 +32,7 @@ export function Analysis({ gameId, model, analysis }: Props) {
               解析を止める
             </button>
             <span className={ui.sub}>
-              この画面は閉じても構いません。黒い窓を閉じると止まりますが、次に続きから動かせます。
+              この画面は閉じても構いません。アプリを終わると解析も止まりますが、次に続きから動かせます。
             </span>
           </div>
         </>
