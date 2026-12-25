@@ -1,10 +1,11 @@
 import { Fragment } from "react";
 
 import type { AtBatRow, AtBatSheet } from "../../../../../shared/at-bats";
+import { HALVES } from "../../../lib/pitches";
 import ui from "../../ui/ui.module.css";
 import styles from "./index.module.css";
 import { PitchPanel } from "./PitchPanel";
-import { HALVES, Scorebook } from "./Scorebook";
+import { Scorebook } from "./Scorebook";
 import { CHECK, looseOf, useAtBats, type AtBatsModel } from "./useAtBats";
 
 interface PitchesProps extends Shared {
@@ -88,8 +89,8 @@ function Row({ row, settled, ...rest }: Shared & { row: AtBatRow; settled: boole
   );
 }
 
-export function AtBats({ gameId }: { gameId: string }) {
-  const model = useAtBats(gameId);
+export function AtBats({ gameId, pitchId }: { gameId: string; pitchId: string | null }) {
+  const model = useAtBats(gameId, pitchId);
   const { sheet } = model;
   const shared = sheet && { gameId, sheet, model };
   const loose = sheet && looseOf(sheet);

@@ -2,10 +2,10 @@ import styles from "./App.module.css";
 import { AtBats } from "./components/features/AtBats";
 import { Caps } from "./components/features/Caps";
 import { DashboardData } from "./components/features/DashboardData";
-import { GameAnalysis } from "./components/features/GameAnalysis";
 import { GameList } from "./components/features/GameList";
+import { GameScreen } from "./components/features/GameScreen";
 import { GameSetup } from "./components/features/GameSetup";
-import { PitchInputs } from "./components/features/PitchInputs";
+import { GameSummary } from "./components/features/GameSummary";
 import { RegisterVideo } from "./components/features/RegisterVideo";
 import { Trends } from "./components/features/Trends";
 import { GameNav } from "./components/ui/GameNav";
@@ -28,7 +28,7 @@ export function App() {
         </nav>
       </header>
       <main className={styles.main}>
-        {"game" in route && <GameNav game={route.game} page={route.page} />}
+        {"game" in route && <GameNav game={route.game} pitch={route.pitch} page={route.page} />}
         {route.page === "games" ? (
           <GameList />
         ) : route.page === "register" ? (
@@ -36,22 +36,16 @@ export function App() {
         ) : route.page === "setup" ? (
           <GameSetup key={route.game} gameId={route.game} />
         ) : route.page === "atBats" ? (
-          <AtBats key={route.game} gameId={route.game} />
+          <AtBats key={route.game} gameId={route.game} pitchId={route.pitch} />
         ) : route.page === "caps" ? (
           <Caps key={route.game} gameId={route.game} pitchId={route.pitch} />
-        ) : route.page === "inputs" ? (
-          <PitchInputs key={route.game} gameId={route.game} pitchId={route.pitch} />
+        ) : route.page === "game" ? (
+          <GameScreen gameId={route.game} pitchId={route.pitch} />
         ) : (
           <DashboardData>
             {(data) =>
-              route.page === "game" ? (
-                <GameAnalysis
-                  key={route.game}
-                  data={data}
-                  gameId={route.game}
-                  pitchId={route.pitch}
-                  atBatSeq={route.atBat}
-                />
+              route.page === "summary" ? (
+                <GameSummary key={route.game} data={data} gameId={route.game} />
               ) : (
                 <Trends data={data} />
               )

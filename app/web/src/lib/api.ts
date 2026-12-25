@@ -1,7 +1,13 @@
 import type { z } from "zod";
 
 import { dashboardSchema } from "../../../shared/analysis";
-import { atBatSheetSchema, type LinkRequest, type SaveFixes, type UnlinkRequest } from "../../../shared/at-bats";
+import {
+  atBatSheetSchema,
+  matchSheetSchema,
+  type LinkRequest,
+  type SaveFixes,
+  type UnlinkRequest,
+} from "../../../shared/at-bats";
 import { capPointsSchema, capsSchema, type CapChange } from "../../../shared/caps";
 import { pitchInputSchema, pitchInputsSchema, type Change } from "../../../shared/inputs";
 import { jobsSchema, type JobKind } from "../../../shared/jobs";
@@ -65,6 +71,8 @@ export const savePitchInput = (game: string, pitch: string, change: Change) =>
 
 export const fetchMotion = (game: string, pitch: string) =>
   call(`${pitchesPath(game)}/${encodeURIComponent(pitch)}/motion`, motionSchema);
+
+export const fetchMatch = (game: string) => call(`${gamePath(game)}/match`, matchSheetSchema);
 
 const atBatsPath = (game: string) => `${gamePath(game)}/at-bats`;
 export const fetchAtBats = (game: string) => call(atBatsPath(game), atBatSheetSchema);

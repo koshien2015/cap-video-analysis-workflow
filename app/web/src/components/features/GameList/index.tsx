@@ -1,4 +1,4 @@
-import { atBatsHref, capsHref, gameHref, inputHref, registerHref, setupHref } from "../../../useRoute";
+import { atBatsHref, capsHref, gameHref, registerHref, setupHref } from "../../../useRoute";
 import type { Job } from "../../../../../shared/jobs";
 import { jobText, useJobs } from "../../../lib/useJobs";
 import styles from "./index.module.css";
@@ -34,7 +34,9 @@ function MatchHead({ match, onEdit }: { match: MatchRow; onEdit: () => void }) {
           試合を直す
         </button>
       </span>
-      <span className={styles.name}>{match.name}</span>
+      <a className={styles.name} href={gameHref(match.videos[0] ?? "")}>
+        {match.name}
+      </a>
       <span className={styles.about}>{match.about || "日付と会場は未入力"}</span>
     </>
   );
@@ -55,7 +57,7 @@ function Row({ row, number, job }: { row: GameRow; number: number; job: Job | un
       </th>
       <td>
         {row.opens ? (
-          <a href={inputHref(row.id)} aria-label={`${row.id} の投球の確認と入力 ${row.confirmed?.text}`}>
+          <a href={gameHref(row.id)} aria-label={`${row.id} の投球の確認と入力 ${row.confirmed?.text}`}>
             <Count value={row.confirmed} />
           </a>
         ) : (

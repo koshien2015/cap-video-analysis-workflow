@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import type { Sheet } from "../../../../../shared/inputs";
 import ui from "../../ui/ui.module.css";
 import styles from "./index.module.css";
-import type { InputsModel } from "./usePitchInputs";
+import type { ScreenModel } from "./useGameScreen";
 
 interface TextProps {
   id: string;
@@ -46,35 +46,34 @@ function Text({ id, label, value, disabled, numeric, error, onCommit }: TextProp
   );
 }
 
-export function InputPanel({ model, sheet }: { model: InputsModel; sheet: Sheet }) {
-  const { input, pitch } = model;
+export function InputPanel({ model, sheet, children }: { model: ScreenModel; sheet: Sheet; children: ReactNode }) {
+  const { input, ball } = model;
   const off = input.isPitch === false;
   return (
     <section className={ui.card} aria-label="入力">
-      <h2 id="is-pitch">投球か</h2>
-      <div className={styles.choices} role="group" aria-labelledby="is-pitch">
-        <button type="button" aria-pressed={input.isPitch === true} onClick={() => model.setPitch(true)}>
-          投球
-        </button>
-        <button type="button" aria-pressed={off} onClick={() => model.setPitch(false)}>
-          <kbd>0</kbd> 投球ではない
-        </button>
-      </div>
-      <h2 id="outcome">結果</h2>
-      <div className={styles.choices} role="group" aria-labelledby="outcome">
-        {sheet.outcomes.map((o, i) => (
-          <button
-            key={o.key}
-            type="button"
-            disabled={off}
-            aria-pressed={input.outcome === o.key}
-            onClick={() => model.setOutcome(o.key)}
-          >
-            <kbd>{i + 1}</kbd> {o.label}
+      <div className={styles.rows}>
+        <div className={styles.choices} role="group" aria-label="投球か">
+          <button type="button" aria-pressed={input.isPitch === true} onClick={() => model.setPitch(true)}>
+            投球
           </button>
-        ))}
+          <button type="button" aria-pressed={off} onClick={() => model.setPitch(false)}>
+            <kbd>0</kbd> 投球ではない
+          </button>
+        </div>
+        <div className={styles.choices} role="group" aria-label="結果">
+          {sheet.outcomes.map((o, i) => (
+            <button
+              key={o.key}
+              type="button"
+              disabled={off}
+              aria-pressed={input.isPitch === true && input.outcome === o.key}
+              onClick={() => model.setOutcome(o.key)}
+            >
+              <kbd>{i + 1}</kbd> {o.label}
+            </button>
+          ))}
+        </div>
       </div>
-      <p className={ui.sub}>結果を選ぶと「投球」になる。投球練習は「打者なし」。もう一度押すと取り消す。</p>
       <div className={styles.fields}>
         <div className={styles.field}>
           <label htmlFor="pitch-type">球種（分かる球だけ）</label>
@@ -93,7 +92,7 @@ export function InputPanel({ model, sheet }: { model: InputsModel; sheet: Sheet 
           </select>
         </div>
         <Text
-          key={`speed ${pitch?.id} ${input.speed}`}
+          key={`speed ${ball?.key} ${input.speed}`}
           id="speed"
           label="球速 km/h（測った球だけ）"
           value={input.speed === null ? "" : String(input.speed)}
@@ -103,13 +102,15 @@ export function InputPanel({ model, sheet }: { model: InputsModel; sheet: Sheet 
           onCommit={model.setSpeed}
         />
         <Text
-          key={`memo ${pitch?.id} ${input.memo}`}
+          key={`memo ${ball?.key} ${input.memo}`}
           id="memo"
           label="メモ"
           value={input.memo}
           onCommit={model.setMemo}
         />
       </div>
+      <p className={ui.sub}>結果を選ぶと「投球」になる。投球練習は「打者なし」。もう一度押すと取り消す。</p>
+      {children}
     </section>
   );
 }

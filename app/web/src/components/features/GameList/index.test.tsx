@@ -33,7 +33,7 @@ test("進み具合と次にすることを出し、読めない試合は理由�
   expect(first.getByText("投手板とベースの位置を設定する")).toBeTruthy();
   expect(first.getByText("0 / 2")).toBeTruthy();
   expect(first.getByText("1（仮）")).toBeTruthy();
-  expect(first.getByRole("link", { name: /投球の確認と入力/ }).getAttribute("href")).toBe("#/inputs/g1");
+  expect(first.getByRole("link", { name: /投球の確認と入力/ }).getAttribute("href")).toBe("#/games/g1");
   expect(within(screen.getByRole("row", { name: /映像1 g3/ })).getByText(/知らない項目/)).toBeTruthy();
   const analyzing = await screen.findByRole("link", { name: "解析中 姿勢の推定 62%" });
   expect(analyzing.getAttribute("href")).toBe("#/setup/g2");

@@ -1,10 +1,10 @@
 import { useState } from "react";
 
 import type { AtBatSheet, ScorebookLink } from "../../../../../shared/at-bats";
+import { HALVES } from "../../../lib/pitches";
 import ui from "../../ui/ui.module.css";
 import type { AtBatsModel } from "./useAtBats";
 
-export const HALVES = { top: "表", bottom: "裏" };
 const HALF_KEYS = ["top", "bottom"] as const;
 
 const nameOf = (link: ScorebookLink) =>

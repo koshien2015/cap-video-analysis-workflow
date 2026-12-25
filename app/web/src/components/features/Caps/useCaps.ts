@@ -4,7 +4,7 @@ import { samePoints, type CapPitch, type CapPoint, type Caps } from "../../../..
 import { capFrameSrc, fetchCaps, messageOf, saveCaps } from "../../../lib/api";
 import { useAutosave } from "../../../lib/useAutosave";
 import { useJobs } from "../../../lib/useJobs";
-import { capsHref } from "../../../useRoute";
+import { capsHref, replaceHref } from "../../../useRoute";
 import { bounceOf, erase, lackOf, place, startOf, toggleBounce } from "./points";
 
 const NONE: CapPoint[] = [];
@@ -73,7 +73,7 @@ export function useCaps(gameId: string, pitchId: string | null) {
     if (!id || failure) return;
     setCurrent(id);
     setChosen(null);
-    window.history.replaceState(null, "", capsHref(gameId, id));
+    replaceHref(capsHref(gameId, id));
   };
   const edit = (how: (old: CapPoint[]) => CapPoint[]) => pitch && change(pitch.id, (old) => how(startOf(old, pitch)));
   const step = (by: number) => {

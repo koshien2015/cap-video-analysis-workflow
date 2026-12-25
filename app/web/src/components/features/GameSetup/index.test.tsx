@@ -179,7 +179,8 @@ test("解析が終わったら、結果へ進めるようにする", async () =>
   await screen.findByText(/解析中/);
   jobs = [];
   stored = { ...base, analyzed: true, remaining: [], pitches: ["pitch-0001"] };
-  expect(await screen.findByRole("link", { name: "投球の確認と入力" }, { timeout: 3000 })).toBeTruthy();
+  const analysis = within(screen.getByRole("region", { name: "解析" }));
+  expect(await analysis.findByRole("link", { name: "試合の画面" }, { timeout: 3000 })).toBeTruthy();
   expect(screen.queryByRole("button", { name: /解析する/ })).toBeNull();
 });
 
