@@ -9,6 +9,7 @@ import { gamesSchema } from "../shared/contract";
 import sample from "../shared/samples/games.json";
 import { createApp } from "./app";
 import { EngineError, type Engine } from "./engine";
+import { fakeEngine } from "./test-engine";
 
 const PORT = 4310;
 const HOST = `127.0.0.1:${PORT}`;
@@ -30,12 +31,11 @@ beforeAll(() => {
 afterAll(() => rmSync(workspace, { recursive: true, force: true }));
 
 function start(engine: Partial<Engine> = {}) {
-  const full: Engine = {
+  const full = fakeEngine({
     games: async () => gamesSchema.parse(sample),
-    pitches: () => Promise.reject(new EngineError("使わない")),
     buildDashboard: async () => undefined,
     ...engine,
-  };
+  });
   return createApp({ engine: full, workspace, web: path.join(workspace, "web"), port: PORT });
 }
 

@@ -7,13 +7,16 @@ import { expect, test } from "vitest";
 import sample from "../shared/samples/games.json";
 import { findPython, parseGames, run } from "./engine";
 
-const node = (code: string) => run(process.execPath, ["-e", code], process.cwd());
+const text = async (...args: Parameters<typeof run>) => (await run(...args)).toString("utf8");
+const node = (code: string) => text(process.execPath, ["-e", code], process.cwd());
 
 test("標準出力を返し、引数はシェルに解釈させない", async () => {
   expect(await node("process.stdout.write('結果')")).toBe("結果");
-  const text = '& echo "x" %PATH%';
-  const args = ["-e", "process.stdout.write(process.argv[1])", text];
-  expect(await run(process.execPath, args, process.cwd())).toBe(text);
+  const tricky = '& echo "x" %PATH%';
+  const args = ["-e", "process.stdout.write(process.argv[1])", tricky];
+  expect(await text(process.execPath, args, process.cwd())).toBe(tricky);
+  const echo = ["-e", "process.stdin.pipe(process.stdout)"];
+  expect(await text(process.execPath, echo, process.cwd(), { input: "投手" })).toBe("投手");
 });
 
 test("失敗したら、コマンドが出した理由を使う", async () => {
@@ -24,7 +27,7 @@ test("失敗したら、コマンドが出した理由を使う", async () => {
 
 test("アプリを閉じたら、動いているエンジンも止める", async () => {
   const stop = new AbortController();
-  const running = run(process.execPath, ["-e", "setInterval(() => {}, 1000)"], process.cwd(), stop.signal);
+  const running = run(process.execPath, ["-e", "setInterval(() => {}, 1000)"], process.cwd(), { signal: stop.signal });
   stop.abort();
   await expect(running).rejects.toThrow();
 });

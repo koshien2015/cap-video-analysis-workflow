@@ -11,6 +11,7 @@ import { EMPTY_INPUT, sheetSchema, type PitchInput } from "../shared/inputs";
 import games from "../shared/samples/games.json";
 import sample from "../shared/samples/pitches.json";
 import { createApp } from "./app";
+import { fakeEngine } from "./test-engine";
 
 const PORT = 4310;
 const HOST = `127.0.0.1:${PORT}`;
@@ -38,8 +39,8 @@ beforeEach(() => {
 afterEach(() => rmSync(workspace, { recursive: true, force: true }));
 
 function start() {
-  const engine = { games: async () => gamesSchema.parse(games), pitches, buildDashboard: async () => undefined };
-  return createApp({ engine, workspace, web: workspace, port: PORT });
+  const engine = { games: async () => gamesSchema.parse(games), pitches };
+  return createApp({ engine: fakeEngine(engine), workspace, web: workspace, port: PORT });
 }
 const read = (app: ReturnType<typeof start>, game = "g1") =>
   request(app).get(`/api/games/${game}/pitches`).set("Host", HOST);
@@ -121,7 +122,7 @@ test("無い球、フォルダの外、ほかのサイト、壊れた形を断�
 });
 
 test("版の違う保存先には書かない", async () => {
-  sql("PRAGMA user_version = 4");
+  sql("PRAGMA user_version = 9");
   const sent = await put(start(), change({ outcome: "ball" }));
   expect([sent.status, sent.body.error]).toEqual([409, expect.stringContaining("版が合いません")]);
 });

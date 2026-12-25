@@ -1,9 +1,11 @@
 import path from "node:path";
 
 import express, { type ErrorRequestHandler, type RequestHandler } from "express";
+import type { z } from "zod";
 
 import type { Build } from "../shared/contract";
 import { changeSchema, type Sheet } from "../shared/inputs";
+import { registerSchema, relocateSchema, saveSettingsSchema } from "../shared/setup";
 import { EngineError, type Engine } from "./engine";
 import { checkInput, InputError, readInputs, saveInput } from "./inputs";
 
@@ -35,6 +37,18 @@ function sameSite(port: number): RequestHandler {
 const isGame = (name: string) => !/[\\/:]|^\./.test(name);
 const isPitch = (name: string) => /^pitch-\d{4}$/.test(name);
 
+function body<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) throw new InputError(400, "入力の形が正しくありません");
+  return parsed.data;
+}
+
+/** 人が入れた値を断った理由は、アプリの故障とは分けて返す。 */
+const asked = <T>(work: Promise<T>): Promise<T> =>
+  work.catch((error: unknown) => {
+    throw error instanceof EngineError ? new InputError(400, error.message) : error;
+  });
+
 /** 同じ計算を並べて動かさない。動いている間に来た要求は、その結果を待つ。 */
 function shared<T>(work: () => Promise<T>): () => Promise<T> {
   let running: Promise<T> | null = null;
@@ -47,9 +61,12 @@ export function createApp({ engine, workspace, web, port, log = () => undefined 
   /** 保存のたびに Python を待たないよう、選択肢と区間を覚えておく。画面を開くたびに新しくする */
   const sheets = new Map<string, Sheet>();
   let build: Build = { running: false, error: null };
-  const load = async (game: string) => {
+  const named = (game: string) => {
     if (!isGame(game)) throw new InputError(404, "試合がありません");
-    const sheet = await engine.pitches(game);
+    return game;
+  };
+  const load = async (game: string) => {
+    const sheet = await engine.pitches(named(game));
     sheets.set(game, sheet);
     return sheet;
   };
@@ -94,10 +111,31 @@ export function createApp({ engine, workspace, web, port, log = () => undefined 
     const sheet = sheets.get(game) ?? (await load(game));
     const pitch = sheet.pitches.find((p) => p.id === req.params.pitch);
     if (!pitch) throw new InputError(404, "その球はありません");
-    const change = changeSchema.safeParse(req.body);
-    if (!change.success) throw new InputError(400, "入力の形が正しくありません");
-    checkInput(sheet, pitch, change.data.after);
-    res.json(saveInput(workspace, game, pitch.id, change.data));
+    const change = body(changeSchema, req.body);
+    checkInput(sheet, pitch, change.after);
+    res.json(saveInput(workspace, game, pitch.id, change));
+  });
+  const small = express.json({ limit: "64kb" });
+  app.get("/api/videos", async (_req, res) => {
+    res.json(await engine.videos());
+  });
+  app.post("/api/games", small, async (req, res) => {
+    res.status(201).json(await asked(engine.register(body(registerSchema, req.body))));
+  });
+  app.put("/api/games/:game/video", small, async (req, res) => {
+    res.json(await asked(engine.relocate(named(req.params.game), body(relocateSchema, req.body).path)));
+  });
+  app.get("/api/games/:game/settings", async (req, res) => {
+    res.json(await engine.settings(named(req.params.game)));
+  });
+  app.put("/api/games/:game/settings", small, async (req, res) => {
+    res.json(await asked(engine.saveSettings(named(req.params.game), body(saveSettingsSchema, req.body))));
+  });
+  app.get("/api/games/:game/frame", async (req, res) => {
+    const sec = req.query.sec ? Number(req.query.sec) : Number.NaN;
+    if (!Number.isFinite(sec) || sec < 0) throw new InputError(400, "時刻が正しくありません");
+    const image = await engine.frame(named(req.params.game), sec);
+    res.set("Cache-Control", "private, max-age=600").type("jpeg").send(image);
   });
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "その操作はありません" });
