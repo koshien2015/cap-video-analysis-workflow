@@ -129,6 +129,23 @@ def test_途中で止まった区間だけやり直す(game):
     assert len(game["backend"].seen) == before * 2
 
 
+def test_重ね描きも済んだ区間は作り直さず進み具合を出す(game, capsys):
+    assert cli.main(game["args"] + ["--progress"]) == 0
+    ticks = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [t["stage"] for t in ticks] == ["detect", "pose", "pose", "render", "render"]
+    assert ticks[-1] == {"stage": "render", "done": 1, "total": 1}
+    overlay = game["out"] / "pitches" / "pitch-0001" / "overlay.mp4"
+    before = overlay.stat().st_mtime_ns
+    (game["out"] / "stages" / "render.json").unlink()
+    assert cli.main(game["args"]) == 0
+    assert overlay.stat().st_mtime_ns == before
+    assert capsys.readouterr().out == ""
+    overlay.unlink()
+    (game["out"] / "stages" / "render.json").unlink()
+    assert cli.main(game["args"]) == 0
+    assert overlay.is_file()
+
+
 def test_設定の誤りは終了コード2(game, tmp_path):
     bad = tmp_path / "bad.json"
     bad.write_text(json.dumps({"camera_view": "drone"}), encoding="utf-8")

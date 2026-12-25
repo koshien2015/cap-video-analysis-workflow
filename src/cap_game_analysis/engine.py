@@ -15,7 +15,7 @@ import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from . import game_setup
+from . import cli, game_setup
 from .at_bat_rows import at_bats_of
 from .at_bats import CHECK
 from .config import ConfigError
@@ -143,6 +143,7 @@ def _commands(p: argparse.ArgumentParser) -> None:
     add("settings", "1試合の設定", "--game")
     save = add("save-settings", "標準入力の JSON を、試合の設定として書く", "--game", "--revision")
     save.add_argument("--check", action="store_true", help="書かずに、影響だけを返す")
+    add("analyze", "登録した動画を解析する。進み具合を、1行に1つの JSON で標準出力に書く", "--game")
     add("frame", "その時刻の画像（JPEG）を標準出力に書く", "--game", "--sec")
 
 
@@ -171,6 +172,8 @@ def main(argv: list[str] | None = None) -> int:
     _commands(p)
     args = p.parse_args(argv)
     try:
+        if args.command == "analyze":
+            return cli.main(game_setup.analyze_args(args.workspace, args.game))
         if args.command == "frame":
             sys.stdout.buffer.write(game_setup.frame_jpeg(args.workspace, args.game, float(args.sec)))
         else:

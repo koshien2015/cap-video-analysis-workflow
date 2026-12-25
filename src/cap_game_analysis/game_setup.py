@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -59,6 +60,15 @@ def _check_name(game: str) -> None:
         raise ConfigError('試合の名前は60文字までで、\\ / : * ? " < > | % # を使わずに付けてください')
 
 
+def _runtime() -> dict[str, Any]:
+    """GPU が使える PC なら GPU で解析する。使えるかは実行のときにも確かめる。"""
+    import onnxruntime as ort
+
+    if shutil.which("nvidia-smi") is None or "CUDAExecutionProvider" not in ort.get_available_providers():
+        return {}
+    return {"runtime": {"device": "cuda:0", "inference_threads": 4, "ffmpeg_threads": 4}}
+
+
 def _open_video(path: Path) -> Video:
     if not path.is_absolute():
         raise VideoError("動画は、C:\\ などから始まる場所で指定してください")
@@ -71,7 +81,7 @@ def register(workspace: Path, game: str, path: Path, played_on: str = "", venue:
     _check_name(game)
     if any(ws.root.name.lower() == game.lower() for ws in _games(workspace)):
         raise ConfigError(f"同じ名前の試合があります: {game}")
-    raw: dict[str, Any] = {"camera_view": "behind_pitcher"}
+    raw: dict[str, Any] = {"camera_view": "behind_pitcher", **_runtime()}
     if copy_from:
         source = read_json(game_of(workspace, copy_from).root / "config.json") or {}
         raw |= {k: source[k] for k in ("camera_view", "activity_roi", "activity", "roles", "verify", "marks") if k in source}
@@ -137,6 +147,7 @@ def settings(workspace: Path, game: str) -> dict:
     marks = config.marks
     return {
         "game": game, "revision": _revision(ws), "analyzed": is_analyzed(ws),
+        "remaining": stale_stages(ws, video.video_id if video else "", config),
         "values": {
             "playedOn": config.game.played_on, "venue": config.game.venue, "activityRoi": config.activity_roi,
             "pitcherRoi": config.roles.pitcher_roi, "batterRoi": config.roles.batter_roi,
@@ -232,6 +243,23 @@ def frame_jpeg(workspace: Path, game: str, sec: float) -> bytes:
     if done.returncode or not done.stdout:
         raise VideoError(f"{at:.1f} 秒の画像を取り出せません")
     return done.stdout
+
+
+def analyze_args(workspace: Path, game: str) -> list[str]:
+    """登録した動画と設定で解析するための、analyze-game の引数。"""
+    ws = game_of(workspace, game)
+    config, video = parse_config(_raw(ws)), load_video(ws)
+    if video is None or not Path(video.path).is_file():
+        raise VideoError(f"{game} の動画が見つかりません。設定の画面で選び直してください")
+    if fingerprint(Path(video.path)) != video.video_id:
+        raise VideoError(f"{game} の動画の中身が、登録したときと違います: {video.path}")
+    if config.roles.pitcher_roi is None or config.roles.batter_roi is None:
+        raise ConfigError("投手と打者の範囲を決めてください")
+    check_order(ws, stale_stages(ws, video.video_id, config))
+    path = ws.root / "config.json"
+    if not path.is_file():
+        write_json(path, _raw(ws), indent=2)
+    return [f"--video={video.path}", f"--game-id={game}", f"--out={ws.root}", f"--config={path}", "--progress"]
 
 
 def read_values(text: str) -> dict[str, Any]:
