@@ -59,7 +59,7 @@ function open<T>(workspace: string, work: (db: Database.Database) => T): T {
   const db = new Database(path.join(workspace, "inputs.sqlite"), { fileMustExist: true, timeout: BUSY_MS });
   try {
     if (db.pragma("user_version", { simple: true }) !== INPUTS_VERSION) {
-      throw new InputError(409, "入力の保存先の版が合いません。アプリを閉じて、start-app.cmd から開き直してください");
+      throw new InputError(409, "入力の保存先の版が合いません。アプリを終わらせて、開き直してください");
     }
     return work(db);
   } finally {

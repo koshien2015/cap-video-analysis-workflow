@@ -63,7 +63,7 @@ export function VideoPicker({ path, onPick, own }: Props) {
       )}
       {videos?.length === 0 && <p>このツールのフォルダには動画がありません。下に場所を貼ってください。</p>}
       <label className={ui.field}>
-        ほかのフォルダの動画は、場所を貼る（エクスプローラーで動画を右クリックして「パスのコピー」）
+        ほかのフォルダの動画は、ファイルの場所を貼る（フルパス）
         <input value={path} onChange={(e) => onPick(e.target.value)} autoComplete="off" spellCheck={false} />
       </label>
     </>

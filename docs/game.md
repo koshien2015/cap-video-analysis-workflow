@@ -7,10 +7,10 @@
 5. **精度を出す**。`--evaluate` を付けて実行する。結果は `reports/evaluation.json` に書かれる。
 
 ```bash
-analyze-game --video C1517.MP4 --game-id c1517 \
+uv run --no-sync analyze-game --video C1517.MP4 --game-id c1517 \
   --config analysis-workspace/games/c1517/config.json \
   --out analysis-workspace/games/c1517 --preview      # 2. 範囲の確認
-analyze-game --video C1517.MP4 --game-id c1517 \
+uv run --no-sync analyze-game --video C1517.MP4 --game-id c1517 \
   --config analysis-workspace/games/c1517/config.json \
   --out analysis-workspace/games/c1517                # 3. 解析
 ```

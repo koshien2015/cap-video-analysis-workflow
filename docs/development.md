@@ -79,12 +79,14 @@ yarn --cwd app dev          # 画面。別の窓で動かし、表示された U
 yarn --cwd app type-check && yarn --cwd app lint && yarn --cwd app test
 ```
 
-Windows 以外では、`yarn --cwd app install` の後に `yarn --cwd app start` で開く。
+アプリを開くだけなら `yarn --cwd app start`。Windows の `start-app.cmd` は、これを呼ぶだけのもの。
+
+文書や画面の案内には、特定の OS でしか通じない書き方（`.exe`、`.venv` の中の場所、PowerShell の変数）をしない。コマンドは `uv run --no-sync <名前>` と書く。`--no-sync` を外すと uv が部品を入れ直し、GPU 版の ONNX Runtime が壊れることがある。
 
 ## テスト
 
 ```bash
-.venv/bin/pytest -q --cov=cap_game_analysis
+uv run --no-sync pytest -q --cov=cap_game_analysis
 ```
 
 合成動画と偽の推論器で、全工程を通して確かめる。実際の重みを使うテストは、重みが手元にあるときだけ動く。

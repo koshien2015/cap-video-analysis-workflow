@@ -1,6 +1,6 @@
 """学習済みのキャップ検出モデルを、学習に使っていない試合で採点する。
 
-    .venv-train/Scripts/python scripts/score_cap.py --model <cap.pth> --data analysis-workspace/cap-dataset-holdout/<試合>.npz
+    uv run --no-project --python .venv-train python scripts/score_cap.py --model <cap.pth> --data analysis-workspace/cap-dataset-holdout/<試合>.npz
 """
 
 from __future__ import annotations

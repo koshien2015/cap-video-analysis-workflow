@@ -30,5 +30,5 @@ test("URL の # で画面を切り替える", async () => {
 test("アプリが止まっていたら、開き直し方を出す", async () => {
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
   render(<App />);
-  expect((await screen.findByRole("alert")).textContent).toContain("start-app.cmd");
+  expect((await screen.findByRole("alert")).textContent).toContain("起動し直してください");
 });

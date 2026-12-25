@@ -14,7 +14,7 @@ async function call<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): 
   try {
     response = await fetch(path, init);
   } catch (cause) {
-    throw new Error("アプリにつながりません。黒い窓を閉じていたら、start-app.cmd から開き直してください", { cause });
+    throw new Error("アプリにつながりません。アプリが終わっていたら、起動し直してください", { cause });
   }
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {

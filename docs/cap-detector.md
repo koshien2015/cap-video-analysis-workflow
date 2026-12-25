@@ -15,8 +15,8 @@
 
 ```bash
 uv venv --python 3.12 .venv-train
-uv pip install --python .venv-train/Scripts/python.exe torch torchvision --index-url https://download.pytorch.org/whl/cu126
-uv pip install --python .venv-train/Scripts/python.exe numpy opencv-python-headless loguru onnx pytest
+uv pip install --python .venv-train torch torchvision --index-url https://download.pytorch.org/whl/cu126
+uv pip install --python .venv-train numpy opencv-python-headless loguru onnx pytest
 git clone https://github.com/Megvii-BaseDetection/YOLOX.git models/yolox-src   # 6ddff48 で確認
 curl -L -o models/yolox_s.pth https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.pth
 ```
@@ -29,7 +29,7 @@ curl -L -o models/yolox_s.pth https://github.com/Megvii-BaseDetection/YOLOX/rele
 2. 学習データを作る。
 
    ```bash
-   cap-dataset --video C1516.MP4 --out analysis-workspace/games/c1516 --dataset analysis-workspace/cap-dataset
+   uv run --no-sync cap-dataset --video C1516.MP4 --out analysis-workspace/games/c1516 --dataset analysis-workspace/cap-dataset
    ```
 
 3. 体育館を1つずつ抜いて学習し、抜いた体育館で採点する。
@@ -41,20 +41,20 @@ curl -L -o models/yolox_s.pth https://github.com/Megvii-BaseDetection/YOLOX/rele
 4. 構成が決まったら全試合で学習し、最後まで使わなかった試合で採点する。
 
    ```bash
-   .venv-train/Scripts/python scripts/train_cap.py --stretch --out analysis-workspace/cap-detector/final
-   .venv-train/Scripts/python scripts/score_cap.py --model analysis-workspace/cap-detector/final/cap.pth --data analysis-workspace/cap-dataset-holdout/*.npz
+   uv run --no-project --python .venv-train python scripts/train_cap.py --stretch --out analysis-workspace/cap-detector/final
+   uv run --no-project --python .venv-train python scripts/score_cap.py --model analysis-workspace/cap-detector/final/cap.pth --data analysis-workspace/cap-dataset-holdout/*.npz
    ```
 
 5. `track-cap` で使う形（ONNX）に書き出す。
 
    ```bash
-   .venv-train/Scripts/python scripts/export_cap.py --model analysis-workspace/cap-detector/final/cap.pth --out models/cap.onnx
+   uv run --no-project --python .venv-train python scripts/export_cap.py --model analysis-workspace/cap-detector/final/cap.pth --out models/cap.onnx
    ```
 
 6. 本番と同じ条件で採点する。`--model` に複数渡すと、動画を1回読むだけで比べられる。
 
    ```bash
-   .venv/Scripts/python scripts/score_track.py --video C1516.MP4 --out analysis-workspace/games/c1516 --model 候補A/cap.onnx 候補B/cap.onnx --save 結果のフォルダ
+   uv run --no-sync python scripts/score_track.py --video C1516.MP4 --out analysis-workspace/games/c1516 --model 候補A/cap.onnx 候補B/cap.onnx --save 結果のフォルダ
    ```
 
 **同じ体育館の試合を、学習と採点に分けない。** DSC_1600 と TINY 戦は同じ体育館なので、`cross_check_cap.sh` はまとめて抜く。体育館が増えたら、このスクリプトに足す。

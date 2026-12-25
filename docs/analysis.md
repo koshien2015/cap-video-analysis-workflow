@@ -1,14 +1,14 @@
 # フォーム分析と精度評価
 
-以下の例は macOS 用。Windows では `.venv/bin/form-view` を `.\.venv\Scripts\form-view.exe` のように読み替え、HTML はエクスプローラーから開く。
+コマンドは、リポジトリのルートで実行する。Windows、macOS、Linux で同じ。作られた HTML は、ブラウザで開く。
 
 ## フォームの一覧
 
 投手ごとに、フォームの数値を球種と結果に並べて見る。`analyze-game` の実行時に自動で作る。結果や投手の設定を直した後は、次のコマンドで作り直す。
 
 ```bash
-.venv/bin/form-report --out analysis-workspace/games/c1516
-open analysis-workspace/games/c1516/reports/form.html
+uv run --no-sync form-report --out analysis-workspace/games/c1516
+# analysis-workspace/games/c1516/reports/form.html をブラウザで開く
 ```
 
 - 表計算ソフト用の `reports/form.csv` も同時に作る。
@@ -35,8 +35,8 @@ open analysis-workspace/games/c1516/reports/form.html
 2つの組（球種、またはストライクとボール）のフォームを、映像と骨格で見比べる。リリースの瞬間と体の大きさを揃えて並べる。元の試合動画は要らない。
 
 ```bash
-.venv/bin/form-view --out analysis-workspace/games/c1516
-open analysis-workspace/games/c1516/reports/form-view.html
+uv run --no-sync form-view --out analysis-workspace/games/c1516
+# analysis-workspace/games/c1516/reports/form-view.html をブラウザで開く
 ```
 
 - 左右に1球ずつの映像、中央に骨格の重ね合わせを出す。太い線が組の中央値、細い線が1球。
@@ -49,7 +49,7 @@ open analysis-workspace/games/c1516/reports/form-view.html
 全試合を、絞り込みのできる1つのページにまとめる。試合や大会の前に、投手の比較、コース、球種ごとの結果、軌道、フォームとボールの関係を見るためのもの。
 
 ```bash
-.venv/bin/dashboard     # analysis-workspace/dashboard/index.html を作る（Windows は .venv\Scripts\dashboard.exe）
+uv run --no-sync dashboard     # analysis-workspace/dashboard/index.html を作る
 ```
 
 - `config.json` に `pitchers` を書いた試合が対象。`team` に `own`（自チーム）か `opponent`（相手）を書くと、チームで絞り込める。
@@ -81,8 +81,8 @@ open analysis-workspace/games/c1516/reports/form-view.html
 | `cap-points.csv` | 読み取ったキャップの位置 |
 
 ```bash
-.venv/bin/inputs                    # 試合ごとの入力の件数を見る
-.venv/bin/inputs --export 控え       # 試合ごとの CSV に書き出す。reports に置けば、そのまま取り込める
+uv run --no-sync inputs                    # 試合ごとの入力の件数を見る
+uv run --no-sync inputs --export 控え       # 試合ごとの CSV に書き出す。reports に置けば、そのまま取り込める
 ```
 
 - 取り込むのは、前に取り込んだときから中身が変わった CSV だけ。CSV の中身で、その試合の同じ種類の入力をまるごと置き換える。
@@ -99,9 +99,9 @@ open analysis-workspace/games/c1516/reports/form-view.html
 投球を打席に分け、打者とカウントを付ける。投球の結果を先に入力する。
 
 ```bash
-.venv/bin/scorebook-link --out analysis-workspace/games/tiny-setagaya-b-1bottom \
+uv run --no-sync scorebook-link --out analysis-workspace/games/tiny-setagaya-b-1bottom \
   --game https://cap-scorebook.com/game/... --half bottom --inning 1        # 1. スコアブックと結び付ける（任意）
-.venv/bin/at-bats --out analysis-workspace/games/tiny-setagaya-b-1bottom    # 2. 打席の一覧を見る
+uv run --no-sync at-bats --out analysis-workspace/games/tiny-setagaya-b-1bottom    # 2. 打席の一覧を見る
 ```
 
 - `--half` は映像に写っている攻撃（`top` は表、`bottom` は裏）、`--inning` は映像の最初の回。1本の動画で攻守が入れ替わるときは、入れ替わるたびに `--from-pitch pitch-NNNN` を付けて実行する。
@@ -124,8 +124,8 @@ open analysis-workspace/games/c1516/reports/form-view.html
 全試合を1つの SQLite にまとめ、投手1人につき1ページを作る。
 
 ```bash
-.venv/bin/form-view --out analysis-workspace/games/c1516   # 映像も載せるなら、試合ごとに先に実行する
-.venv/bin/pitcher-report                                   # analysis-workspace/cap.sqlite と pitchers/*.html を作る
+uv run --no-sync form-view --out analysis-workspace/games/c1516   # 映像も載せるなら、試合ごとに先に実行する
+uv run --no-sync pitcher-report                                   # analysis-workspace/cap.sqlite と pitchers/*.html を作る
 ```
 
 ページは次の3つの問いに答える。
@@ -163,10 +163,10 @@ open analysis-workspace/games/c1516/reports/form-view.html
 `render` まで済んだ作業フォルダがあればよく、元の試合動画は要らない。
 
 ```bash
-.venv/bin/label-release --out analysis-workspace/games/c1516             # 1. ページを作る
+uv run --no-sync label-release --out analysis-workspace/games/c1516             # 1. ページを作る
 open analysis-workspace/games/c1516/reports/release.html                 # 2. リリースのコマを押し、CSV を書き出す
 mv ~/Downloads/release-truth.csv analysis-workspace/games/c1516/reports/ # 3. CSV を置く
-.venv/bin/label-release --out analysis-workspace/games/c1516 --evaluate  # 4. ずれを出す
+uv run --no-sync label-release --out analysis-workspace/games/c1516 --evaluate  # 4. ずれを出す
 ```
 
 - 1本につき20球を、試合の全体から均等に選ぶ。球数は `--limit` で変える。
@@ -181,10 +181,10 @@ mv ~/Downloads/release-truth.csv analysis-workspace/games/c1516/reports/ # 3. CS
 自動の候補が大きく外れた球だけ、集計に使うコマを手で直す。元の試合動画は要らない。
 
 ```bash
-.venv/bin/label-release --out analysis-workspace/games/c1516 --fix pitch-0010 pitch-0013  # 1. ページを作る
+uv run --no-sync label-release --out analysis-workspace/games/c1516 --fix pitch-0010 pitch-0013  # 1. ページを作る
 open analysis-workspace/games/c1516/reports/release-fix.html                              # 2. コマを押し、CSV を書き出す
 mv ~/Downloads/release-fixes.csv analysis-workspace/games/c1516/reports/                  # 3. CSV を置く
-.venv/bin/dashboard                                                                       # 4. 集計をやり直す
+uv run --no-sync dashboard                                                                       # 4. 集計をやり直す
 ```
 
 - 投げる腕が前へ伸び切ったコマを選ぶ。自動の候補と同じ基準で、正解付けの「キャップが手を離れた最初のコマ」とは違う。
@@ -200,11 +200,11 @@ mv ~/Downloads/release-fixes.csv analysis-workspace/games/c1516/reports/        
 `render` まで済んだ作業フォルダがあればよく、元の試合動画は要らない。
 
 ```bash
-.venv/bin/label-pitches --out analysis-workspace/games/c1516             # 1. ページを作る
+uv run --no-sync label-pitches --out analysis-workspace/games/c1516             # 1. ページを作る
 open analysis-workspace/games/c1516/reports/pitches.html                 # 2. 球ごとに結果を選び、CSV を書き出す
 mv ~/Downloads/pitch-results-c1516.csv \
   analysis-workspace/games/c1516/reports/pitch-results.csv               # 3. CSV を置く
-.venv/bin/label-pitches --out analysis-workspace/games/c1516 --evaluate  # 4. 判定と比べる
+uv run --no-sync label-pitches --out analysis-workspace/games/c1516 --evaluate  # 4. 判定と比べる
 ```
 
 - 結果は、見送りストライク、ボール、空振り、ファウル、打球（アウト）、打球（安打）、死球、打者なし、分からない、から選ぶ。
@@ -217,11 +217,11 @@ mv ~/Downloads/pitch-results-c1516.csv \
 元の試合動画が要る。学習モデルは使わない。
 
 ```bash
-.venv/bin/track-cap --video C1516.MP4 --out analysis-workspace/games/c1516   # 1. 軌道を追い、ページを作る
+uv run --no-sync track-cap --video C1516.MP4 --out analysis-workspace/games/c1516   # 1. 軌道を追い、ページを作る
 open analysis-workspace/games/c1516/reports/cap.html                         # 2. 球ごとに正誤を選び、CSV を書き出す
 mv ~/Downloads/cap-truth-c1516.csv \
   analysis-workspace/games/c1516/reports/cap-truth.csv                       # 3. CSV を置く
-.venv/bin/track-cap --out analysis-workspace/games/c1516 --evaluate          # 4. 正誤を数える
+uv run --no-sync track-cap --out analysis-workspace/games/c1516 --evaluate          # 4. 正誤を数える
 ```
 
 - 軌道は `pitches/pitch-NNNN/cap.json` に書く。座標は画面上の位置（px）で、実際の距離や球速ではない。
@@ -260,7 +260,7 @@ cap-sheet --video C1516.MP4 --out analysis-workspace/games/c1516 --missing      
 2. 読み取り用の画像を作る。1球につき1枚で、リリースの7〜18コマ後を並べる。右下の赤い数字がフレーム番号、黄色い目盛りが元の動画での位置（px）。
 
    ```bash
-   .venv/bin/cap-sheet --video C1516.MP4 --out analysis-workspace/games/c1516
+   uv run --no-sync cap-sheet --video C1516.MP4 --out analysis-workspace/games/c1516
    ```
 
 3. `reports/cap-sheets/*.png` からキャップの中心を読み、`reports/cap-points.csv` に書く。人が読んでも、Claude Code に読ませてもよい。
@@ -280,13 +280,13 @@ cap-sheet --video C1516.MP4 --out analysis-workspace/games/c1516 --missing      
 4. 集計する。`reports/course.html`（ページ）、`course.csv`（1球1行）、`course.json`（関係の一覧）ができる。
 
    ```bash
-   .venv/bin/course-report --out analysis-workspace/games/c1516
+   uv run --no-sync course-report --out analysis-workspace/games/c1516
    ```
 
 5. 複数の試合を合わせる。`cap-points.csv` がある全試合を読み、`analysis-workspace/course/` に同じ3つのファイルを作る。
 
    ```bash
-   .venv/bin/course-report --workspace analysis-workspace
+   uv run --no-sync course-report --workspace analysis-workspace
    ```
 
    - `config.json` の `pitchers` の `person` が同じ投手を1人にまとめる。書かなければ、試合ごとに別の投手になる。

@@ -71,7 +71,7 @@ def _runtime() -> dict[str, Any]:
 
 def _open_video(path: Path) -> Video:
     if not path.is_absolute():
-        raise VideoError("動画は、C:\\ などから始まる場所で指定してください")
+        raise VideoError("動画の場所は、途中を省かずに書いてください（フルパス）")
     info = probe(path)
     return Video(str(path.resolve()), fingerprint(path), info.width, info.height, round(info.timestamps[-1], 3))
 

@@ -1,14 +1,22 @@
 # 環境の準備
 
-FFmpeg（`ffmpeg` と `ffprobe`）を PATH に通しておく。Python は 3.11 か 3.12。
+要るものは、FFmpeg（`ffmpeg` と `ffprobe`）、uv、Python 3.11 か 3.12、Node 22.12 以上、yarn 1。準備が済めば、コマンドはどの OS でも同じ（`uv run --no-sync <コマンド>`）。`--no-sync` は、uv に部品を入れ直させないために付ける。
 
 ### macOS（CPU で動かす）
 
 ```bash
-brew install ffmpeg uv
+brew install ffmpeg uv node yarn
 uv venv -p 3.12
 uv pip install -e ".[cpu,dev]"
+yarn --cwd app install --frozen-lockfile
+uv run --no-sync check-env
 ```
+
+### Linux（CPU で動かす）
+
+FFmpeg、uv、Node、yarn をディストリビューションの方法で入れてから、macOS の2行目以降を実行する。
+
+macOS と Linux では、アプリの動作をまだ確かめていない。
 
 ### Windows（NVIDIA GPU）
 
@@ -25,15 +33,7 @@ FFmpeg、uv、Python の仮想環境、GPU 版の ONNX Runtime をまとめて�
 | `[OK] 推論: CUDAExecutionProvider` | GPU で動く |
 | `[NG] 推論: CUDA を使えませんでした` | ドライバーが古い可能性がある。更新して、もう一度実行する |
 
-解析は次のように動かす。
-
-```powershell
-$work = '.\analysis-workspace\games\c1517'
-.\.venv\Scripts\analyze-game.exe --video .\C1517.MP4 --game-id c1517 `
-  --config "$work\config.json" --out $work --device cuda:0
-```
-
-- 環境だけを確かめ直すときは `.\.venv\Scripts\check-env.exe --device cuda:0` を実行する。
+- 環境だけを確かめ直すときは `uv run --no-sync check-env --device cuda:0` を実行する。
 - パッケージを手で入れ直すと、rtmlib が CPU 版の `onnxruntime` を連れてきて GPU 版を壊すことがある。そのときは、上のスクリプトをもう一度実行する。
 - ONNX Runtime GPU は 1.26 系を使う。1.27 以降の PyPI の配布物は CUDA 13 向けに変わっている（[対応表](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html#requirements)）。
 

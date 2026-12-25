@@ -60,4 +60,4 @@ Invoke-Checked 'ONNX Runtime を消す' { uv pip uninstall --python $python onnx
 Invoke-Checked '使う ONNX Runtime だけを入れる' { uv pip install --python $python --no-deps $runtime }
 Invoke-Checked 'アプリの部品を入れる' { yarn.cmd --cwd app install --frozen-lockfile }
 Invoke-Checked '動作を確かめる' { & '.\.venv\Scripts\check-env.exe' --device $device }
-Write-Host '終わりました。start-app.cmd でアプリを開けます'
+Write-Host '終わりました。yarn --cwd app start か、start-app.cmd のダブルクリックでアプリを開けます'
