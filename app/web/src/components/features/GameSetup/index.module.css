@@ -1,0 +1,127 @@
+.title {
+  font-size: 20px;
+  margin: 0;
+}
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tools button {
+  min-height: 40px;
+}
+.tools button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--soft);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  border: 1px solid var(--sub);
+  border-radius: 3px;
+}
+.stage {
+  display: grid;
+  gap: 14px;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) 240px;
+  margin-bottom: 10px;
+}
+.screen {
+  position: relative;
+  background: #000;
+}
+.screen img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.screen svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+.wait {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  margin: 0;
+  padding: 4px 10px;
+  color: #fff;
+  background: rgb(0 0 0 / 75%);
+  border-radius: 6px;
+  pointer-events: none;
+}
+.side {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.lens {
+  margin: 0;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.lens svg {
+  display: block;
+  width: 100%;
+  max-width: 240px;
+  background: #000;
+  border-radius: 6px;
+}
+.lens image {
+  image-rendering: pixelated;
+}
+.lens path {
+  stroke: #ff4fa3;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.numbers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+}
+.time {
+  flex: 1 1 260px;
+  display: grid;
+  font-variant-numeric: tabular-nums;
+}
+.time input {
+  width: 100%;
+}
+.info,
+.pitcher {
+  display: grid;
+  gap: 10px 14px;
+  align-items: end;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+}
+.pitcher {
+  padding: 8px 0 12px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 10px;
+}
+.save {
+  position: sticky;
+  bottom: 0;
+  padding: 10px 0;
+  background: var(--page);
+}
+.save ul {
+  margin: 0 0 10px;
+  padding-left: 1.4em;
+}
+@media (max-width: 900px) {
+  .stage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

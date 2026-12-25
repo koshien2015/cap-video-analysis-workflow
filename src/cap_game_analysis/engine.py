@@ -1,7 +1,8 @@
-"""アプリ（app/）が、試合の状態と入力の材料を JSON で受け取るためのコマンド。計算はここで済ませ、アプリでは数え直さない。
+"""アプリ（app/）が、試合の状態、入力の材料、設定を JSON で受け取るためのコマンド。計算はここで済ませ、アプリでは数え直さない。
 
     cap-engine games --workspace analysis-workspace
     cap-engine pitches --game c1516 --workspace analysis-workspace
+    cap-engine --help                                     # ほかの命令
 
 出力の形を変えたら VERSION を上げ、app/shared/contract.ts と app/shared/samples の見本も合わせて直す。
 """
@@ -14,6 +15,7 @@ import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from . import game_setup
 from .at_bat_rows import at_bats_of
 from .at_bats import CHECK
 from .config import ConfigError
@@ -27,9 +29,10 @@ from .labels import OUTCOMES, PITCH_TYPES, SPEED_KMH
 from .pitch_label import zoom_center
 from .pitches import game_config
 from .posetrack import from_pose_json
+from .video import VideoError
 from .workspace import Workspace, read_json
 
-VERSION = "engine/0.2"
+VERSION = "engine/0.3"
 
 
 @dataclass(frozen=True)
@@ -65,8 +68,7 @@ def _next(s: GameStatus, pitchers: bool, marks: bool) -> str | None:
 def _status(ws: Workspace) -> GameStatus:
     config = game_config(ws)
     info = {"id": ws.root.name, "playedOn": config.game.played_on, "venue": config.game.venue}
-    # 途中で止めた解析も区間は書いてあるので、最後に書く summary.json で見分ける
-    if not (ws.reports / "summary.json").is_file():
+    if not game_setup.is_analyzed(ws):
         return GameStatus(**info, next="analyze")
     events, own, points = read_events(ws)["events"], load_inputs(ws), all_points(ws)
     pitches = true_pitch_ids(ws, events)
@@ -100,9 +102,7 @@ def pitches(workspace: Path, game: str) -> dict:
 
     答えが引きずられないよう、投球かどうかとスイングの自動の判定は渡さない。
     """
-    if game not in {d.name for d in (workspace / "games").glob("*") if d.is_dir()}:
-        raise TruthError(f"試合がありません: {game}")
-    ws = Workspace(workspace / "games" / game)
+    ws = game_setup.game_of(workspace, game)
     prepare_inputs(ws)
     data, roles = read_events(ws), game_config(ws).roles
     video, direction = (read_json(ws.reports / "summary.json") or {}).get("video") or {}, home_direction(roles)
@@ -123,21 +123,60 @@ def pitches(workspace: Path, game: str) -> dict:
             "speedKmh": list(SPEED_KMH), "pitches": found}
 
 
+def _commands(p: argparse.ArgumentParser) -> None:
+    commands = p.add_subparsers(dest="command", required=True)
+
+    def add(name: str, text: str, *options: str) -> argparse.ArgumentParser:
+        command = commands.add_parser(name, help=text)
+        command.add_argument("--workspace", type=Path, default=Path("analysis-workspace"), help="games フォルダがある場所")
+        for option in options:
+            command.add_argument(option, required=True)
+        return command
+
+    add("games", "全試合の進み具合")
+    add("pitches", "1試合の、入力の画面に要るもの", "--game")
+    add("videos", "登録できる動画", "--folder")
+    new = add("register", "動画を、新しい試合として登録する", "--game", "--video")
+    for option in ("--played-on", "--venue", "--copy-from"):
+        new.add_argument(option, default="")
+    add("relocate", "動画の新しい場所を覚える", "--game", "--video")
+    add("settings", "1試合の設定", "--game")
+    save = add("save-settings", "標準入力の JSON を、試合の設定として書く", "--game", "--revision")
+    save.add_argument("--check", action="store_true", help="書かずに、影響だけを返す")
+    add("frame", "その時刻の画像（JPEG）を標準出力に書く", "--game", "--sec")
+
+
+def _answer(args: argparse.Namespace) -> dict:
+    root = args.workspace
+    if args.command == "games":
+        return games(root)
+    if args.command == "pitches":
+        return pitches(root, args.game)
+    if args.command == "videos":
+        return {"version": VERSION, "videos": game_setup.list_videos(root, Path(args.folder))}
+    notes: list[str] = []
+    if args.command == "register":
+        game_setup.register(root, args.game, Path(args.video), args.played_on, args.venue, args.copy_from)
+    elif args.command == "relocate":
+        game_setup.relocate(root, args.game, Path(args.video))
+    elif args.command == "save-settings":
+        values = game_setup.read_values(sys.stdin.buffer.read().decode("utf-8"))
+        notes = game_setup.save_settings(root, args.game, values, args.revision, args.check)
+    return {"version": VERSION, **game_setup.settings(root, args.game), "notes": notes}
+
+
 def main(argv: list[str] | None = None) -> int:
     tolerate_unprintable()
     p = argparse.ArgumentParser(prog="cap-engine", description="アプリのために、試合の状態を JSON で出す")
-    commands = p.add_subparsers(dest="command", required=True)
-    listing = commands.add_parser("games", help="全試合の進み具合")
-    sheet = commands.add_parser("pitches", help="1試合の、入力の画面に要るもの")
-    sheet.add_argument("--game", required=True, help="games の下のフォルダの名前")
-    for command in (listing, sheet):
-        command.add_argument("--workspace", type=Path, default=Path("analysis-workspace"), help="games フォルダがある場所")
+    _commands(p)
     args = p.parse_args(argv)
     try:
-        found = games(args.workspace) if args.command == "games" else pitches(args.workspace, args.game)
-        print(json.dumps(found, ensure_ascii=False))
+        if args.command == "frame":
+            sys.stdout.buffer.write(game_setup.frame_jpeg(args.workspace, args.game, float(args.sec)))
+        else:
+            print(json.dumps(_answer(args), ensure_ascii=False))
         return 0
-    except (TruthError, ConfigError, OSError) as exc:
+    except (TruthError, ConfigError, VideoError, OSError) as exc:
         print(f"エラー: {exc}", file=sys.stderr)
         return 2
 

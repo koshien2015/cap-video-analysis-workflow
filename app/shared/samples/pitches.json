@@ -1,6 +1,6 @@
 {
-  "version": "engine/0.2",
-  "inputsVersion": 3,
+  "version": "engine/0.3",
+  "inputsVersion": 4,
   "game": "g1",
   "fps": 30,
   "outcomes": [

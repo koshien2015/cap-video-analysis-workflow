@@ -24,4 +24,8 @@ CREATE TABLE scorebook_links (
   game_id TEXT NOT NULL, from_pitch TEXT NOT NULL, scorebook_id TEXT NOT NULL REFERENCES scorebook_games, half TEXT NOT NULL,
   inning INTEGER NOT NULL, PRIMARY KEY (game_id, from_pitch)
 );
-PRAGMA user_version = 3;
+CREATE TABLE videos (
+  game_id TEXT PRIMARY KEY, path TEXT NOT NULL, video_id TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL,
+  duration_sec REAL NOT NULL
+);
+PRAGMA user_version = 4;

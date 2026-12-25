@@ -63,6 +63,9 @@ pitcher-report --workspace analysis-workspace     # 全試合のSQLiteと投手�
 - 投球の数え方や集計を TypeScript に書かない。要る数は `engine.py` が出す JSON に足す。
 - JSON の形を変えるときは、`engine.py` の `VERSION`、`app/shared/contract.ts`、`app/shared/samples/games.json` を一緒に直す。同じ見本を Python と TypeScript の両方のテストが読むので、片方だけ直すとテストが失敗する。
 - 分析の JSON（`dashboard.json`）も同じ。`dashboard.py` の `VERSION`、`app/shared/analysis.ts`、`app/shared/samples/dashboard.json` を一緒に直す。見本は `UPDATE_SAMPLES=1` を付けて `tests/test_dashboard.py` を実行すると作り直せる。
+- 動画の登録と設定の読み書きは `game_setup.py` が受け持ち、`cap-engine` の `videos`、`register`、`relocate`、`settings`、`save-settings`、`frame` から呼ぶ。設定の検査は `config.py` と `camera.py` だけで行い、TypeScript では形だけを見る。
+- 動画の場所は `inputs.sqlite` の `videos` に置く。登録していない（コマンドで解析した）試合は、`reports/summary.json` の場所を使う。
+- 位置を決める画面の画像は、FFmpeg で1枚ずつ取り出す。ブラウザで再生できない形式の動画でも使えるようにするため。
 - 入力の画面の材料（選択肢、区間、リリースの候補）は `cap-engine pitches` が出す。入力そのものは API が `inputs.sqlite` を直接読み書きする。表を作るのと版を上げるのは Python だけ。表を変えたら、`inputs.py` の `VERSION`、`app/shared/inputs.ts` の `INPUTS_VERSION`、`app/shared/samples/inputs.sql` を一緒に直す。
 - `better-sqlite3` は版12を使う。版13は出来合いの部品が付かず、開発の道具が無い PC では入らない。
 - 割合の式は `dashboard_stats.js` だけに書く。アプリと、ファイル1つの HTML の両方が読む。

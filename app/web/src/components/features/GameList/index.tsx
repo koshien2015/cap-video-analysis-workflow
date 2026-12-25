@@ -1,4 +1,4 @@
-import { gameHref, inputHref } from "../../../useRoute";
+import { gameHref, inputHref, registerHref, setupHref } from "../../../useRoute";
 import styles from "./index.module.css";
 import { useGameList, type GameRow, type Progress } from "./useGameList";
 
@@ -14,7 +14,7 @@ function Count({ value }: { value: Progress | null }) {
 
 function Next({ row }: { row: GameRow }) {
   if (row.error) return <span className={styles.error}>読めません: {row.error}</span>;
-  return row.toInput ? <a href={inputHref(row.id)}>{row.next}</a> : <>{row.next}</>;
+  return row.nextHref ? <a href={row.nextHref}>{row.next}</a> : <>{row.next}</>;
 }
 
 function Row({ row }: { row: GameRow }) {
@@ -22,7 +22,14 @@ function Row({ row }: { row: GameRow }) {
     <tr>
       <th scope="row">
         {row.opens ? <a href={gameHref(row.id)}>{row.id}</a> : row.id}
-        {row.about && <span className={styles.about}>{row.about}</span>}
+        <span className={styles.about}>
+          {row.about}{" "}
+          {!row.error && (
+            <a href={setupHref(row.id)} aria-label={`${row.id} の設定`}>
+              設定
+            </a>
+          )}
+        </span>
       </th>
       <td>
         {row.opens ? (
@@ -51,7 +58,10 @@ export function GameList() {
   const { rows, error, isLoading, reload } = useGameList();
   return (
     <div className={styles.page}>
-      <h1>試合</h1>
+      <div className={styles.head}>
+        <h1>試合</h1>
+        <a href={registerHref}>＋ 動画を登録</a>
+      </div>
       {error && (
         <div role="alert" className={styles.alert}>
           <p>{error}</p>
@@ -61,9 +71,7 @@ export function GameList() {
         </div>
       )}
       {isLoading && <p role="status">読み込んでいます…</p>}
-      {rows?.length === 0 && (
-        <p>試合がまだありません。README の「1試合を分析する」の手順で動画を解析すると、ここに出ます。</p>
-      )}
+      {rows?.length === 0 && <p>試合がまだありません。「動画を登録」から始めてください。</p>}
       {rows && rows.length > 0 && (
         <>
           <div className={styles.scroll}>
