@@ -21,6 +21,8 @@ export interface Progress {
 export interface GameRow {
   id: string;
   about: string;
+  /** 分析を開けるか */
+  opens: boolean;
   confirmed: Progress | null;
   results: Progress | null;
   atBats: string;
@@ -42,6 +44,7 @@ export function toRow(game: Game): GameRow {
   return {
     id: game.id,
     about: [game.playedOn, game.venue].filter(Boolean).join(" "),
+    opens: shown,
     confirmed: shown ? progress(game.confirmed, game.candidates) : null,
     results: shown ? progress(game.results, game.pitches) : null,
     atBats: shown ? atBatsOf(game) : "—",

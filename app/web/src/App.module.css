@@ -25,7 +25,7 @@
   padding: 6px 12px;
   border-radius: 6px;
 }
-.nav a[aria-current="page"] {
+.nav a[aria-current] {
   color: var(--ink);
   background: var(--soft);
   font-weight: 600;

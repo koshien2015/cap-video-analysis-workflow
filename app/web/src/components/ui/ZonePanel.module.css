@@ -1,0 +1,121 @@
+/* 図の地は、明暗どちらの表示でも同じ濃い紺。点の色はこの地で見分けられることを確かめてある */
+.panel {
+  --ink: #f2f5fb;
+  --sub: #a9b6cf;
+  --line: #2a3b60;
+  --c1: #338ced;
+  --c2: #e76624;
+  --c3: #00a888;
+  --gray: #8b93a3;
+  color: var(--ink);
+  background: linear-gradient(#071021, #0c1a36 45%, #0c1a36);
+  border-radius: 12px;
+  padding: 14px 14px 10px;
+  min-width: 0;
+}
+.panel p {
+  margin: 0;
+}
+.chart {
+  display: block;
+  width: 100%;
+  max-height: 68vh;
+}
+.chart text {
+  fill: var(--sub);
+  font-size: 10px;
+}
+.grid {
+  stroke: var(--line);
+}
+.zone {
+  fill: none;
+  stroke: #e8edf7;
+  stroke-width: 1.6;
+}
+.inner {
+  stroke: #e8edf7;
+  stroke-width: 0.7;
+  opacity: 0.55;
+}
+.floor {
+  stroke: #7d6a3a;
+  stroke-width: 3;
+  fill: none;
+}
+.plate {
+  fill: #7d6a3a;
+}
+.trail {
+  fill: #fff;
+  opacity: 0.8;
+}
+.dot {
+  cursor: pointer;
+}
+.dot:focus {
+  outline: none;
+}
+.ring {
+  stroke: #0c1a36;
+  stroke-width: 1.4;
+}
+.dot:hover .ring,
+.dot:focus-visible .ring {
+  stroke: #fff;
+  stroke-width: 2.4;
+}
+.note {
+  color: var(--sub);
+  font-size: 13px;
+  min-height: 1.6em;
+}
+.donut {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.donut .total {
+  fill: var(--ink);
+  font-size: 22px;
+  font-weight: 600;
+}
+.donut .unit {
+  fill: var(--sub);
+  font-size: 9px;
+}
+.legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  font-size: 13px;
+}
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: start;
+  gap: 8px 16px;
+  margin-bottom: 4px;
+}
+.switch {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.switch button {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  color: var(--sub);
+  font-size: 12px;
+  padding: 4px 10px;
+}
+.switch button[aria-pressed="true"] {
+  background: #22365f;
+  color: var(--ink);
+}
