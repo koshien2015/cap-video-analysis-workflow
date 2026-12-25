@@ -5,7 +5,7 @@ import type { z } from "zod";
 
 import { linkSchema, saveFixesSchema, unlinkSchema } from "../shared/at-bats";
 import { capChangeSchema, type CapSheet } from "../shared/caps";
-import type { Build } from "../shared/contract";
+import { matchSchema, type Build } from "../shared/contract";
 import { changeSchema, type Sheet } from "../shared/inputs";
 import { registerSchema, relocateSchema, saveSettingsSchema } from "../shared/setup";
 import { readCaps, saveCaps } from "./caps";
@@ -107,6 +107,9 @@ export function createApp({ engine, workspace, web, port, log = () => undefined 
 
   app.get("/api/games", async (_req, res) => {
     res.json(await games());
+  });
+  app.put("/api/matches", express.json({ limit: "64kb" }), async (req, res) => {
+    res.json(await asked(engine.saveMatch(body(matchSchema, req.body))));
   });
   app.get("/api/dashboard/build", (_req, res) => {
     res.json(build);

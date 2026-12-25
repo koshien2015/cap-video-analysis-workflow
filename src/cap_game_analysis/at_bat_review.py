@@ -14,6 +14,7 @@ from .evaluate import TruthError, read_events
 from .game_setup import game_of
 from .inputs import load_inputs, load_links, remove_links, save_at_bat_fixes, true_pitch_ids
 from .labels import OUTCOME_LABELS, PITCH_TYPES
+from .matches import scorebook_of
 from .scorebook import HALVES, at_bats, connect
 from .workspace import Workspace
 
@@ -43,7 +44,7 @@ def sheet(workspace: Path, game: str) -> dict:
     rows = [{"seq": r.seq, "inning": r.inning, "half": r.half, "batter": r.batter, "side": r.side, "result": r.result, "status": r.status,
              "note": r.note, "order": r.order, "pinned": r.pinned,
              "pitches": [{"id": p.pitch_id, "count": p.count} for p in r.pitches]} for r in at_bats_of(ws)]
-    return {"game": game, "revision": _revision(ws), "links": links, "rows": rows, "pitches": _pitches(ws),
+    return {"game": game, "revision": _revision(ws), "links": links, "scorebook": scorebook_of(ws), "rows": rows, "pitches": _pitches(ws),
             "fixes": [{"pitch": pid, "order": order} for pid, order in sorted(load_inputs(ws).at_bats.items())]}
 
 

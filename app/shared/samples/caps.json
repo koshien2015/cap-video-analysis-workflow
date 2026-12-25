@@ -1,6 +1,6 @@
 {
-  "version": "engine/0.4",
-  "inputsVersion": 5,
+  "version": "engine/0.5",
+  "inputsVersion": 6,
   "game": "g1",
   "placed": true,
   "video": true,

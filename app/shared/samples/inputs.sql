@@ -9,6 +9,10 @@ CREATE TABLE imports (
   game_id TEXT NOT NULL, name TEXT NOT NULL, file_hash TEXT NOT NULL, rows_hash TEXT NOT NULL, imported_at TEXT NOT NULL,
   PRIMARY KEY (game_id, name)
 );
+CREATE TABLE match_videos (
+  game_id TEXT PRIMARY KEY, match_id INTEGER NOT NULL REFERENCES matches, position INTEGER NOT NULL
+);
+CREATE TABLE matches (match_id INTEGER PRIMARY KEY, name TEXT NOT NULL, played_on TEXT NOT NULL, venue TEXT NOT NULL);
 CREATE TABLE pitch_results (
   game_id TEXT NOT NULL, pitch_id TEXT NOT NULL, outcome TEXT NOT NULL, pitch_type INTEGER, memo TEXT NOT NULL,
   PRIMARY KEY (game_id, pitch_id)
@@ -31,4 +35,4 @@ CREATE TABLE videos (
   game_id TEXT PRIMARY KEY, path TEXT NOT NULL, video_id TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL,
   duration_sec REAL NOT NULL
 );
-PRAGMA user_version = 5;
+PRAGMA user_version = 6;

@@ -27,6 +27,8 @@ export const atBatSheetSchema = z.object({
       atBats: z.array(z.object({ order, inning: z.number().int(), batter: z.string(), result: z.string() })),
     }),
   ),
+  /** 同じ試合の映像に結び付けた記録の ID。無ければ空 */
+  scorebook: z.string(),
   rows: z.array(
     z.object({
       seq: z.number().int(),

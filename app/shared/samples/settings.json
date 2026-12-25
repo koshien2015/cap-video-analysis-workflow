@@ -1,5 +1,5 @@
 {
-  "version": "engine/0.4",
+  "version": "engine/0.5",
   "game": "g1",
   "revision": "0123456789abcdef",
   "analyzed": false,
@@ -11,8 +11,6 @@
     "cap"
   ],
   "values": {
-    "playedOn": "",
-    "venue": "体育館",
     "activityRoi": [
       0.1,
       0.3,
@@ -69,9 +67,6 @@
     "durationSec": 0.967
   },
   "pitches": [],
-  "venues": [
-    "体育館"
-  ],
   "people": [
     {
       "person": "yamada",

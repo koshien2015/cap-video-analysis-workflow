@@ -7,7 +7,7 @@ import { pitchInputSchema, pitchInputsSchema, type Change } from "../../../share
 import { jobsSchema, type JobKind } from "../../../shared/jobs";
 import { motionSchema } from "../../../shared/motion";
 import { settingsSchema, videosSchema, type Register, type SaveSettings } from "../../../shared/setup";
-import { buildSchema, errorSchema, gamesSchema } from "../../../shared/contract";
+import { buildSchema, errorSchema, gamesSchema, type Match } from "../../../shared/contract";
 
 /** 返事の形が、この画面の版と合わない。 */
 export class ShapeError extends Error {}
@@ -40,6 +40,7 @@ const send = (method: "POST" | "PUT" | "DELETE", body: unknown): RequestInit => 
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
+export const saveMatch = (wanted: Match) => call("/api/matches", gamesSchema, send("PUT", wanted));
 const gamePath = (game: string) => `/api/games/${encodeURIComponent(game)}`;
 export const fetchVideos = () => call("/api/videos", videosSchema);
 export const registerGame = (wanted: Register) => call("/api/games", settingsSchema, send("POST", wanted));

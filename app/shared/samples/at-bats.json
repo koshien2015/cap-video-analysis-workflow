@@ -1,5 +1,5 @@
 {
-  "version": "engine/0.4",
+  "version": "engine/0.5",
   "game": "g1",
   "revision": "18b5e60a45668a91",
   "links": [
@@ -39,6 +39,7 @@
       ]
     }
   ],
+  "scorebook": "00000000-1111-2222-3333-444444444444",
   "rows": [
     {
       "seq": 1,

@@ -72,3 +72,33 @@
   margin: 0 0 8px;
   white-space: pre-wrap;
 }
+.page .match {
+  background: var(--soft);
+  white-space: normal;
+}
+.name {
+  font-size: 15px;
+  margin-right: 12px;
+}
+.match .tools {
+  float: right;
+  display: flex;
+  gap: 12px;
+  font-weight: 400;
+}
+.form button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.form {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  font-weight: 400;
+}
+.videos {
+  margin: 0;
+  padding-left: 1.5em;
+  display: grid;
+  gap: 6px;
+}

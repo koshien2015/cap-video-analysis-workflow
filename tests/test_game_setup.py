@@ -15,6 +15,7 @@ from cap_game_analysis.engine import main
 from cap_game_analysis.evaluate import TruthError
 from cap_game_analysis.game_setup import frame_jpeg, list_videos, register, relocate, save_settings, settings
 from cap_game_analysis.inputs import load_video
+from cap_game_analysis.matches import Match, load_matches
 from cap_game_analysis.video import VideoError
 from cap_game_analysis.workspace import Workspace, read_json, write_json
 from conftest import stamped, write_video
@@ -58,7 +59,8 @@ def test_動画を登録すると一覧に試合の名前が付く(tmp_path):
     register(tmp_path, "東大戦 2回裏", video, "2026-03-20", "体育館")
     assert [v["game"] for v in list_videos(tmp_path, tmp_path / "動画")] == ["東大戦 2回裏"]
     found = settings(tmp_path, "東大戦 2回裏")
-    assert (found["values"]["playedOn"], found["values"]["venue"], found["analyzed"]) == ("2026-03-20", "体育館", False)
+    assert found["analyzed"] is False
+    assert load_matches(tmp_path) == [Match("東大戦 2回裏", "2026-03-20", "体育館", ("東大戦 2回裏",))]
     assert found["video"] == {"path": str(video), "name": "a.mkv", "found": True, "width": 320, "height": 240,
                               "durationSec": pytest.approx(29 / 30, abs=0.01)}
 
@@ -93,8 +95,21 @@ def test_同じ会場の試合から位置だけを写す(tmp_path):
     register(tmp_path, "g2", _video(tmp_path / "動画", "b.mkv", base=90), copy_from="g1")
     values = settings(tmp_path, "g2")["values"]
     assert values["pitcherRoi"] == (0.0, 0.5, 0.5, 0.5) and len(values["rubber"]) == 2
-    assert (values["playedOn"], values["venue"], values["pitchers"]) == ("", "", [])
+    assert values["pitchers"] == []
     assert settings(tmp_path, "g2")["people"] == [{"person": "yamada", "name": "山田"}]
+
+
+def test_ある試合に映像を足すと日付と会場を入れ直さずに済む(tmp_path):
+    folder = tmp_path / "動画"
+    assert register(tmp_path, "開幕戦", _video(folder), "2026-03-20", "体育館") == "開幕戦"
+    assert register(tmp_path, "開幕戦", _video(folder, "b.mkv", base=90), copy_from="開幕戦", add=True) == "開幕戦-2"
+    assert load_matches(tmp_path) == [Match("開幕戦", "2026-03-20", "体育館", ("開幕戦", "開幕戦-2"))]
+    third = _video(folder, "c.mkv", base=120)
+    with pytest.raises(ConfigError, match="試合がありません"):
+        register(tmp_path, "決勝", third, add=True)
+    with pytest.raises(ConfigError, match="日付"):
+        register(tmp_path, "決勝", third, "昨日")
+    assert len(list((tmp_path / "games").iterdir())) == 2
 
 
 def test_動画を動かしたら同じ動画だけを選び直せる(tmp_path):
@@ -123,9 +138,9 @@ def test_設定を書いても手で書いたほかの項目は残し前の内�
     path = tmp_path / "games" / "g1" / "config.json"
     write_json(path, {**read_json(path), "verify": {"min_ankle_lift": 0.7}, "roles": {"min_box_height": 0.05}})
     before = path.read_bytes()
-    _save(tmp_path, **PLACES, venue="体育館")
+    _save(tmp_path, **PLACES)
     config = load_config(path)
-    assert (config.verify.min_ankle_lift, config.roles.min_box_height, config.game.venue) == (0.7, 0.05, "体育館")
+    assert (config.verify.min_ankle_lift, config.roles.min_box_height) == (0.7, 0.05)
     assert path.with_name("config.previous.json").read_bytes() == before
     _save(tmp_path, activityRoi=None, pitcherRoi=None)
     assert load_config(path).activity_roi is None and load_config(path).roles.pitcher_roi is None
@@ -137,7 +152,6 @@ def test_設定を書いても手で書いたほかの項目は残し前の内�
     ({"rubber": [[0.1, 0.1], [0.9, 0.9]], "plate": [[0.2, 0.1], [0.3, 0.9]]}, "カメラの位置"),
     ({"pitchers": [{"name": " ", "fromPitch": "pitch-0001", "person": "", "team": ""}]}, "名前"),
     ({"pitchers": [{"name": n, "fromPitch": "pitch-0001", "person": "", "team": ""} for n in "ab"]}, "2人"),
-    ({"playedOn": "昨日"}, "played_on"),
 ])
 def test_おかしな設定は書かずに理由を返す(tmp_path, patch, reason):
     register(tmp_path, "g1", _video(tmp_path / "動画"))
@@ -151,7 +165,7 @@ def test_おかしな設定は書かずに理由を返す(tmp_path, patch, reaso
 def test_先に変わっていた設定は上書きしない(tmp_path):
     register(tmp_path, "g1", _video(tmp_path / "動画"))
     now = settings(tmp_path, "g1")
-    _save(tmp_path, venue="体育館")
+    _save(tmp_path, **PLACES)
     with pytest.raises(ConfigError, match="先に変わって"):
         save_settings(tmp_path, "g1", now["values"], now["revision"], False)
 
@@ -265,7 +279,7 @@ def _run(capsys, monkeypatch, *args, stdin=None):
 def test_アプリと取り決めた見本と同じ形で出す(tmp_path, capsys, monkeypatch):
     video, root = _video(tmp_path / "動画"), ["--workspace", str(tmp_path)]
     os.utime(video, (1_700_000_000, 1_700_000_000))
-    _run(capsys, monkeypatch, "register", "--game", "g1", "--video", str(video), "--venue", "体育館", *root)
+    _run(capsys, monkeypatch, "register", "--match", "g1", "--video", str(video), "--venue", "体育館", *root)
     revision = settings(tmp_path, "g1")["revision"]
     values = {**settings(tmp_path, "g1")["values"], **PLACES, "rubber": MARKS.rubber, "plate": MARKS.plate,
               "pitchers": [{"name": "山田", "fromPitch": "pitch-0001", "person": "yamada", "team": "own"}]}

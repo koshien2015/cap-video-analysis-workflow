@@ -5,6 +5,7 @@ const unused = () => Promise.reject(new Error("この試験では使わない"))
 /** 要る命令だけを差し替えて使う、偽の解析エンジン。 */
 export const fakeEngine = (patch: Partial<Engine>): Engine => ({
   games: unused,
+  saveMatch: unused,
   pitches: unused,
   buildDashboard: unused,
   videos: unused,

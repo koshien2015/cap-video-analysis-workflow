@@ -32,7 +32,7 @@ export function App() {
         {route.page === "games" ? (
           <GameList />
         ) : route.page === "register" ? (
-          <RegisterVideo />
+          <RegisterVideo key={route.match} match={route.match} />
         ) : route.page === "setup" ? (
           <GameSetup key={route.game} gameId={route.game} />
         ) : route.page === "atBats" ? (
