@@ -33,9 +33,13 @@ Install-Tool 'node' 'OpenJS.NodeJS.LTS'
 if ([version](node -p 'process.versions.node') -lt [version]'22.12') {
     throw 'アプリには Node 22.12 以上が要ります。winget upgrade OpenJS.NodeJS.LTS で更新してから、もう一度実行してください'
 }
-if (-not (Get-Command 'yarn' -ErrorAction SilentlyContinue)) {
+if (-not (Get-Command 'yarn.cmd' -ErrorAction SilentlyContinue)) {
     # npm.ps1 は実行ポリシーで止まることがあるので、npm.cmd を呼ぶ
     Invoke-Checked 'yarn を入れる' { npm.cmd install --global yarn@1 }
+}
+$yarnVersion = & yarn.cmd --version
+if ($LASTEXITCODE -ne 0 -or $yarnVersion -notmatch '^1\.') {
+    throw "Yarn 1 (Classic) が要ります（今は $yarnVersion）。PATH を確認してから、もう一度実行してください"
 }
 if (-not (Test-Path "$env:SystemRoot\System32\vcruntime140_1.dll")) {
     Invoke-Checked 'Visual C++ 再頒布可能パッケージを入れる' {
@@ -63,4 +67,4 @@ Invoke-Checked '動作を確かめる' { & '.\.venv\Scripts\check-env.exe' --dev
 Write-Host '== キャップ検出モデルを取得する'
 & '.\.venv\Scripts\fetch-cap-model.exe'
 if ($LASTEXITCODE -ne 0) { Write-Warning 'キャップ検出モデルは後で取得できます: uv run --no-sync fetch-cap-model' }
-Write-Host '終わりました。yarn --cwd app start か、start-app.cmd のダブルクリックでアプリを開けます'
+Write-Host '終わりました。start-app.cmd のダブルクリックでアプリを開けます'
