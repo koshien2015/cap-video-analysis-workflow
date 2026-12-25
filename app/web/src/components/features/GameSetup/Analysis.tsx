@@ -29,7 +29,7 @@ export function Analysis({ gameId, model, analysis }: Props) {
           />
           <div className={ui.row}>
             <button type="button" onClick={() => void analysis.stop()}>
-              解析を止める
+              {job.kind === "caps" ? "止める" : "解析を止める"}
             </button>
             <span className={ui.sub}>
               この画面は閉じても構いません。アプリを終わると解析も止まりますが、次に続きから動かせます。

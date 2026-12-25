@@ -11,7 +11,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from .at_bats import CHECK, KINDS, MATCHED, AtBat, BookPitch, Count, doubt_gaps, match, split
+from .at_bats import CHECK, FIXED, KINDS, MATCHED, AtBat, BookAtBat, BookPitch, Count, doubt_gaps, match, split
 from .config import ConfigError
 from .console import tolerate_unprintable
 from .course import batter_side
@@ -49,6 +49,10 @@ class AtBatRow:
     status: str
     note: str
     pitches: tuple[Place, ...]
+    order: int | None = None
+    """スコアブックの、その攻撃の何番目の打席か"""
+    pinned: bool = False
+    """始まりを人が決めたか"""
 
 
 def _side(ws: Workspace, pitch_ids: list[str], width: int) -> str | None:
@@ -68,19 +72,31 @@ def _row(ws: Workspace, seq: int, a: AtBat, ids: list[str], link: Link | None, w
         seen = _side(ws, own, width)
     if a.status == CHECK:
         notes.append("投球の抜けか、結果の食い違いがありそう")
-    if a.book and a.book.side == SIDES[1] and seen == SIDES[0]:
+    if a.book and status != FIXED and a.book.side == SIDES[1] and seen == SIDES[0]:
         # 逆は、スコアブックが未設定なだけのことがあるので疑わない
         status = CHECK
         notes.append("打者の左右が違う（スコアブックは右、映像は左）")
-    listed = a.book.pitches if a.book and status == MATCHED else ()
+    listed = a.book.pitches if a.book and (status == MATCHED or status == FIXED and a.clean) else ()
     return AtBatRow(seq, a.book and a.book.inning, link and link.half, a.book and a.book.batter, seen or (a.book and a.book.side),
                     a.result, status, "。".join(notes),
-                    tuple(Place(pid, n, c, listed[n - 1] if n and n <= len(listed) else None) for pid, n, c in zip(own, a.numbers, a.counts)))
+                    tuple(Place(pid, n, c, listed[n - 1] if n and n <= len(listed) else None) for pid, n, c in zip(own, a.numbers, a.counts)),
+                    a.book and a.book.order, a.pinned)
 
 
-def at_bats_of(ws: Workspace) -> list[AtBatRow]:
-    """投球練習を除いた投球から作る。1球も結果を入力しておらず、スコアブックも無い試合は空。"""
-    events, results, links = read_events(ws)["events"], load_inputs(ws).results, load_links(ws)
+def _match(kinds: list[str | None], book: list[BookAtBat], pins: dict[int, int | None]) -> list[AtBat]:
+    """結び付ける回を変えて、記録の外になった打者の指定は、区切りとしてだけ使う。"""
+    first = book[0].order
+    known = {i: None if order is None or not 0 <= order - first < len(book) else order - first for i, order in pins.items()}
+    return match(kinds, book, known)
+
+
+def at_bats_of(ws: Workspace, fixes: dict[str, int | None] | None = None) -> list[AtBatRow]:
+    """投球練習を除いた投球から作る。1球も結果を入力しておらず、スコアブックも無い試合は空。
+
+    fixes を渡すと、保存してある直しの代わりに使い、守れない直しなら断る。
+    """
+    events, inputs, links = read_events(ws)["events"], load_inputs(ws), load_links(ws)
+    results, pinned = inputs.results, inputs.at_bats if fixes is None else fixes
     outcomes = {pid: r.outcome for pid, r in results.items()}
     ids = [pid for pid in true_pitch_ids(ws, events) if outcomes.get(pid) != "no_batter"]
     if not links and not any(outcomes.get(pid) for pid in ids):
@@ -97,7 +113,16 @@ def at_bats_of(ws: Workspace) -> list[AtBatRow]:
         until = bounds[n + 1].from_pitch if n + 1 < len(bounds) else None
         own = [pid for pid in ids if pid >= first and (until is None or pid < until)]
         kinds = [KINDS.get(outcomes.get(pid, "")) for pid in own]
-        found = match(kinds, at_bats(link.book, link.half, link.inning)) if link else split(kinds)
+        pins = {i: pinned[pid] for i, pid in enumerate(own) if pid in pinned}
+        if link:
+            book = at_bats(link.book, link.half, link.inning)
+            found = _match(kinds, book, pins)
+            if kinds and not found:
+                if fixes is not None:
+                    raise TruthError("その打者の順では、残りの球を打席に分けられません。スコアブックの順に選んでください")
+                found = match(kinds, book)  # 後から結果や結び付けを変えて守れなくなった直しで、試合全体を止めない
+        else:
+            found = split(kinds, pins)
         for a in doubt_gaps(found, [starts[pid] for pid in own]):
             rows.append(_row(ws, len(rows) + 1, a, own, link, width))
     return rows

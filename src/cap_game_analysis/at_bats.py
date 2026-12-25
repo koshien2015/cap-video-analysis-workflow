@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import heapq
 from collections import defaultdict
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from statistics import median
 
@@ -22,7 +22,8 @@ LONG_GAP = 1.5
 """同じ打席の中で、投球の間隔が中央値のこれだけ倍より長ければ、間の投球が抜けたか、打者が代わったと疑う。
 7本の動画で、抜けの無い31打席のうち2打席に誤って印が付く。TINY 戦の2本から1球ずつ抜くと、気づかずに誤る割り当てが
 50通り中12から5に減る"""
-MATCHED, CHECK, TENTATIVE = "一致", "要確認", "仮"
+MATCHED, CHECK, TENTATIVE, FIXED = "一致", "要確認", "仮", "確認済み"
+"""確認済みは、始まりと終わりの両方を人が決めた打席"""
 
 RESULTS = {1: "三振", 2: "四球", 3: "ゴロアウト", 4: "フライアウト", 5: "一塁打", 6: "二塁打", 7: "三塁打", 8: "ホームラン", 9: "エラー", 10: "ダブルプレー",
            11: "振り逃げ", 12: "死球", 13: "エラー（二塁打）", 14: "エラー（三塁打）", 15: "打撃妨害", 16: "守備妨害", 17: "敬遠"}
@@ -72,6 +73,10 @@ class AtBat:
     status: str
     book: BookAtBat | None
     result: str
+    pinned: bool = False
+    """始まりを人が決めたか"""
+    clean: bool = False
+    """結果の並びがスコアブックと矛盾しないか。人が決めたかどうかによらない"""
 
 
 def _after(state: _State, kind: str) -> _State:
@@ -107,11 +112,14 @@ def _free_end(at_bat: BookAtBat) -> bool:
     return not at_bat.pitches and at_bat.result not in (*_STRIKEOUT, _WALK, *_LAST)
 
 
+Pins = Mapping[int, "int | None"]
+"""人が決めた、打席の最初の球 → 何番目の打席か（区切りだけを決めたなら None）"""
+
 Node = tuple[int, int, _State]
 """使った投球の数、打席、状態"""
 
 
-def _edges(node: Node, kinds: Sequence[str | None], book: Sequence[BookAtBat]) -> Iterator[tuple[Node, int, bool]]:
+def _edges(node: Node, kinds: Sequence[str | None], book: Sequence[BookAtBat], pins: Pins) -> Iterator[tuple[Node, int, bool]]:
     """(次, 重さ, 投球をこの打席に入れたか)。"""
     i, j, state = node
     if j == len(book):
@@ -120,12 +128,14 @@ def _edges(node: Node, kinds: Sequence[str | None], book: Sequence[BookAtBat]) -
         yield (i, j + 1, (0, 0, 0)), 0, False
         if state == _DONE:
             return
-    if i < len(kinds):
+    pinned = i in pins
+    if i < len(kinds) and not pinned:
         yield (i + 1, j, state), EXTRA, False
+    usable = i < len(kinds) and (not pinned or state == (0, 0, 0) and pins[i] in (None, j))
     for kind, after in _throws(book[j], state):
         if after != state:
             yield (i, j, after), MISSING, False
-        if i < len(kinds):
+        if usable:
             yield (i + 1, j, after), 0 if kinds[i] in (None, kind) else DIFFERENT, True
 
 
@@ -134,7 +144,7 @@ def _rank(node: Node) -> tuple:
     return i, j, node[2] == _DONE, thrown, balls + strikes
 
 
-def _best_paths(kinds: Sequence[str | None], book: Sequence[BookAtBat]) -> list[tuple[Node, Node, int, bool]]:
+def _best_paths(kinds: Sequence[str | None], book: Sequence[BookAtBat], pins: Pins) -> list[tuple[Node, Node, int, bool]]:
     """重さの合計が最も小さい割り当て全部に含まれる辺。"""
     start: Node = (0, 0, (0, 0, 0))
     reach, order = {start: 0}, []
@@ -147,7 +157,7 @@ def _best_paths(kinds: Sequence[str | None], book: Sequence[BookAtBat]) -> list[
         rank = heapq.heappop(heap)
         for node in waiting.pop(rank, ()):
             order.append(node)
-            outgoing[node] = list(_edges(node, kinds, book))
+            outgoing[node] = list(_edges(node, kinds, book, pins))
             for after, cost, _ in outgoing[node]:
                 if after not in reach:
                     key = _rank(after)
@@ -166,11 +176,34 @@ def _best_paths(kinds: Sequence[str | None], book: Sequence[BookAtBat]) -> list[
             for after, cost, used in outgoing[node] if reach[node] + cost + remain[after] == best]
 
 
-def match(kinds: Sequence[str | None], book: Sequence[BookAtBat]) -> list[AtBat]:
-    """kinds は投球の順の KINDS の値。book は最初の投球の打席から始める。投球が1つも入らない、最後のほうの打席は返さない。"""
+def _settle(found: list[AtBat], pins: Pins, count: int) -> list[AtBat]:
+    """始まりと、次の打席の始まりの両方を人が決めた打席は、その間の球を全部入れて確認済みにする。"""
+    starts = sorted(pins)
+    first = {a.pitches[0]: j for j, a in enumerate(found) if a.pitches}
+    result = list(found)
+    for n, start in enumerate(starts):
+        j, end = first.get(start), starts[n + 1] if n + 1 < len(starts) else count
+        if j is None:
+            continue
+        a = replace(found[j], pinned=True)
+        if first.get(end, len(found)) == j + 1:
+            known = dict(zip(a.pitches, zip(a.counts, a.numbers)))
+            own = tuple(range(start, end))
+            a = replace(a, pitches=own, counts=tuple(known.get(i, (None, None))[0] for i in own),
+                        numbers=tuple(known.get(i, (None, None))[1] for i in own), status=FIXED)
+        result[j] = a
+    return result
+
+
+def match(kinds: Sequence[str | None], book: Sequence[BookAtBat], pins: Pins | None = None) -> list[AtBat]:
+    """kinds は投球の順の KINDS の値。book は最初の投球の打席から始める。投球が1つも入らない、最後のほうの打席は返さない。
+
+    pins を守る割り当てが無ければ（打者の順が逆など）、空を返す。
+    """
     if not kinds:
         return []
-    edges = _best_paths(kinds, book)
+    pins = pins or {}
+    edges = _best_paths(kinds, book, pins)
     owners: dict[int, set[int | None]] = defaultdict(set)
     counts: dict[int, set[Count]] = defaultdict(set)
     numbers: dict[int, set[int]] = defaultdict(set)
@@ -202,8 +235,8 @@ def match(kinds: Sequence[str | None], book: Sequence[BookAtBat]) -> list[AtBat]
         own = tuple(i for i in sorted(owners) if owners[i] == {j})
         sure = j in ended and j not in doubtful
         result.append(AtBat(own, tuple(_only(counts[i]) for i in own), tuple(_only(numbers[i]) for i in own),
-                            MATCHED if sure else CHECK, book[j], RESULTS.get(book[j].result or 0, "")))
-    return result
+                            MATCHED if sure else CHECK, book[j], RESULTS.get(book[j].result or 0, ""), clean=sure))
+    return _settle(result, pins, len(kinds))
 
 
 def _only(values: set):
@@ -220,13 +253,13 @@ def doubt_gaps(at_bats: Sequence[AtBat], starts: Sequence[float]) -> list[AtBat]
         cut = next((n for n in range(1, len(a.pitches)) if starts[a.pitches[n]] - starts[a.pitches[n - 1]] > limit), None)
         if cut is not None:
             blank = (None,) * (len(a.pitches) - cut)
-            a = replace(a, counts=a.counts[:cut] + blank, numbers=a.numbers[:cut] + blank, status=CHECK if a.book else a.status)
+            a = replace(a, counts=a.counts[:cut] + blank, numbers=a.numbers[:cut] + blank, status=CHECK if a.status == MATCHED else a.status)
         result.append(a)
     return result
 
 
-def split(kinds: Sequence[str | None]) -> list[AtBat]:
-    """スコアブックが無いとき、カウントだけで仮に区切る。結果が分からない球から先のカウントは、その打席が終わるまで None。"""
+def split(kinds: Sequence[str | None], starts: Collection[int] = ()) -> list[AtBat]:
+    """スコアブックが無いとき、カウントだけで仮に区切る。starts は、人が決めた打席の最初の球。結果が分からない球から先のカウントは、その打席が終わるまで None。"""
     result, own, counts = [], [], []
     state: _State | None = (0, 0, 0)
     for i, kind in enumerate(kinds):
@@ -238,7 +271,8 @@ def split(kinds: Sequence[str | None]) -> list[AtBat]:
             end = "四球"
         elif state and state[1] == 3:
             end = "三振"
-        if end or i == len(kinds) - 1:
-            result.append(AtBat(tuple(own), tuple(counts), tuple(range(1, len(own) + 1)), TENTATIVE, None, end or ""))
+        if end or i == len(kinds) - 1 or i + 1 in starts:
+            result.append(AtBat(tuple(own), tuple(counts), tuple(range(1, len(own) + 1)), TENTATIVE, None, end or "",
+                                own[0] in starts))
             own, counts, state = [], [], (0, 0, 0)
     return result

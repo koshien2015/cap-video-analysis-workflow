@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { atBatHref, gameHref, inputHref, parseRoute, registerHref, setupHref } from "./useRoute";
+import { atBatHref, atBatsHref, capsHref, gameHref, inputHref, parseRoute, registerHref, setupHref } from "./useRoute";
 
 test("試合の名前に記号や日本語があっても、行って戻れる", () => {
   expect(parseRoute(gameHref("東大A/戦 1#", "pitch-0001"))).toEqual({
@@ -37,4 +37,10 @@ test("打席の場所も行って戻れる", () => {
 test("壊れた % でも止まらない", () => {
   expect(parseRoute("#/games/%E3")).toEqual({ page: "game", game: "%E3", pitch: null, atBat: null });
   expect(parseRoute("#/trends")).toEqual({ page: "trends" });
+});
+
+test("打席とキャップの画面を開く", () => {
+  expect(parseRoute(atBatsHref("試合 1"))).toEqual({ page: "atBats", game: "試合 1" });
+  expect(parseRoute(capsHref("g1", "pitch-0002"))).toEqual({ page: "caps", game: "g1", pitch: "pitch-0002" });
+  expect(parseRoute(capsHref("g1"))).toEqual({ page: "caps", game: "g1", pitch: null });
 });

@@ -19,7 +19,14 @@ afterEach(() => {
 });
 
 test("進み具合と次にすることを出し、読めない試合は理由を出す", async () => {
-  const job = { game: "g2", state: "running", progress: { stage: "pose", done: 5, total: 8 }, error: null, log: [] };
+  const job = {
+    game: "g2",
+    kind: "analyze",
+    state: "running",
+    progress: { stage: "pose", done: 5, total: 8 },
+    error: null,
+    log: [],
+  };
   serve(async () => reply(sample), [job]);
   render(<GameList />);
   const first = within(await screen.findByRole("row", { name: /g1/ }));

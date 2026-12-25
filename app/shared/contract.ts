@@ -1,12 +1,12 @@
 import { z } from "zod";
 
 /** Python の cap-engine が出す JSON の形。engine.py の VERSION と一緒に上げる。 */
-export const ENGINE_VERSION = "engine/0.3";
+export const ENGINE_VERSION = "engine/0.4";
 export const DEFAULT_PORT = 4310;
 
 const count = z.number().int().nonnegative();
 
-export const nextStepSchema = z.enum(["analyze", "confirm", "pitchers", "results", "marks", "cap"]);
+export const nextStepSchema = z.enum(["analyze", "confirm", "pitchers", "results", "atBats", "marks", "cap"]);
 
 export const gameSchema = z.object({
   id: z.string().min(1),

@@ -2,7 +2,7 @@ import time
 
 import pytest
 
-from cap_game_analysis.at_bats import CHECK, MATCHED, TENTATIVE, BookAtBat, BookPitch, doubt_gaps, match, split
+from cap_game_analysis.at_bats import CHECK, FIXED, MATCHED, TENTATIVE, BookAtBat, BookPitch, doubt_gaps, match, split
 
 # 実際の試合の並び（2イニング、投球の抜けなし）。名前は架空
 SEEN = ["BSSS", "BBSH", "BSBSH", "BBSSBS", "SSBBBB", "SBFH", "H", "SBO"]
@@ -110,6 +110,45 @@ def test_スコアブックが無ければカウントで仮に区切る():
 
 def test_投球が無ければ打席も無い():
     assert match("", _book([1])) == [] and split("") == []
+
+
+def test_人が決めた打席の始まりと打者を守り残りだけを割り当て直す():
+    # 1人目の三振の球をボールと打ち間違えると、2人目の球まで1人目に入る
+    seen, book = "BSSB" + "SSS" + "BBH", _book([1, 1, 5])
+    assert _owners(match(seen, book)).get(3) != 0 or match(seen, book)[0].status == CHECK
+    found = match(seen, book, {0: 0, 4: 1})
+    assert [a.pitches for a in found] == [(0, 1, 2, 3), (4, 5, 6), (7, 8, 9)]
+    assert [a.status for a in found] == [FIXED, MATCHED, MATCHED]
+    assert [a.pinned for a in found] == [True, True, False]
+    assert found[1].counts == ((0, 0), (0, 1), (0, 2))
+
+
+def test_打者を決めなければ区切りだけを守る():
+    seen, book = "BSS" + "BBSH", _book([1, 5])
+    found = match(seen, book, {3: None})
+    assert [a.pitches for a in found] == [(0, 1, 2), (3, 4, 5, 6)]
+    assert found[0].status == CHECK and found[1].status == FIXED
+
+
+def test_映像に1球も無い打席を飛ばして打者を決められる():
+    found = match("SSS" + "BBH", _book([1, 5, 5]), {3: 2})
+    assert [(a.pitches, a.status) for a in found] == [((0, 1, 2), MATCHED), ((), CHECK), ((3, 4, 5), FIXED)]
+
+
+def test_かなわない決め方は割り当てを返さない():
+    assert match("SSS" + "SSS", _book([1, 1]), {0: 1, 3: 0}) == []
+
+
+def test_決めた打席は間隔が長くても疑わない():
+    found = doubt_gaps(match("BSS" + "BBSH", _book([1, 5]), {0: 0, 3: 1}), [0, 90, 100, 110, 120, 130, 140])
+    assert [a.status for a in found] == [FIXED, FIXED]
+
+
+def test_スコアブックが無くても人が決めた所で区切る():
+    found = split("BSS" + "BBSH", {3})
+    assert [a.pitches for a in found] == [(0, 1, 2), (3, 4, 5, 6)]
+    assert [(a.result, a.pinned) for a in found] == [("", False), ("打球（安打）", True)]
+    assert found[1].counts[0] == (0, 0) and {a.status for a in found} == {TENTATIVE}
 
 
 def test_1試合分でも数秒で終わる():

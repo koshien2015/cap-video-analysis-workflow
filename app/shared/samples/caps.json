@@ -1,0 +1,44 @@
+{
+  "version": "engine/0.4",
+  "inputsVersion": 5,
+  "game": "g1",
+  "placed": true,
+  "video": true,
+  "model": false,
+  "tracked": true,
+  "view": [
+    172,
+    70,
+    69,
+    53
+  ],
+  "extend": 2,
+  "pitches": [
+    {
+      "id": "pitch-0001",
+      "release": 40,
+      "arrival": 55,
+      "frames": [
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60
+      ],
+      "moved": false,
+      "auto": []
+    }
+  ]
+}

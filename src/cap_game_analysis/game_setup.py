@@ -130,7 +130,7 @@ def is_analyzed(ws: Workspace) -> bool:
 
 def has_inputs(ws: Workspace) -> bool:
     own = load_inputs(ws)
-    return any((own.truth, own.results, own.release_fixes, own.points, own.speeds))
+    return any((own.truth, own.results, own.release_fixes, own.points, own.speeds, own.at_bats))
 
 
 def settings(workspace: Path, game: str) -> dict:

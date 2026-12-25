@@ -2,13 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { Game, NextStep } from "../../../../../shared/contract";
 import { fetchGames, messageOf } from "../../../lib/api";
-import { inputHref, setupHref } from "../../../useRoute";
+import { atBatsHref, capsHref, inputHref, setupHref } from "../../../useRoute";
 
 const STEPS: Record<NextStep, string> = {
   analyze: "動画を解析する",
   confirm: "投球かどうかを確かめる",
   pitchers: "投手の名前を設定する",
   results: "投球の結果を入力する",
+  atBats: "要確認の打席を直す",
   marks: "投手板とベースの位置を設定する",
   cap: "キャップの軌道を求める",
 };
@@ -29,14 +30,16 @@ export interface GameRow {
   atBats: string;
   caps: Progress | null;
   next: string;
-  /** 次にすることができる画面。無ければ、コマンドで進める */
+  /** 次にすることができる画面 */
   nextHref: string | null;
   error: string | null;
 }
 
 function hrefOf(game: Game): string | null {
   if (game.next === "confirm" || game.next === "results") return inputHref(game.id);
-  return game.next === null || game.next === "cap" ? null : setupHref(game.id);
+  if (game.next === "atBats") return atBatsHref(game.id);
+  if (game.next === "cap") return capsHref(game.id);
+  return game.next && setupHref(game.id);
 }
 
 const progress = (n: number, of: number): Progress => ({ text: `${n} / ${of}`, done: n >= of });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { Job, Stage } from "../../../shared/jobs";
-import { fetchJobs, messageOf, startAnalysis, stopAnalysis } from "./api";
+import type { Job, JobKind, Stage } from "../../../shared/jobs";
+import { fetchJobs, messageOf, startJob, stopJob } from "./api";
 
 const POLL_MS = 1000;
 
@@ -12,18 +12,21 @@ export const STAGES: Record<Stage, string> = {
   render: "動画の書き出し",
 };
 
-export function jobText({ state, progress }: Job): string {
-  if (state === "failed") return "解析に失敗しました";
-  if (state === "waiting") return "解析の順番待ち";
-  if (!progress) return "解析中";
+const NAMES: Record<JobKind, string> = { analyze: "解析", caps: "キャップの軌道" };
+
+export function jobText({ kind, state, progress }: Job): string {
+  if (state === "failed") return `${NAMES[kind]}に失敗しました`;
+  if (state === "waiting") return `${NAMES[kind]}の順番待ち`;
+  const doing = kind === "caps" ? "キャップの軌道を求めています" : "解析中";
+  if (!progress) return doing;
   const percent = progress.total ? Math.floor((progress.done / progress.total) * 100) : 0;
-  return `解析中 ${STAGES[progress.stage]} ${percent}%`;
+  return progress.stage === "cap" ? `${doing} ${percent}%` : `${doing} ${STAGES[progress.stage]} ${percent}%`;
 }
 
 const isActive = (job: Job) => job.state !== "failed";
 const names = (jobs: Job[]) => jobs.filter(isActive).map((j) => j.game);
 
-/** 解析の仕事。動いている間は1秒ごとに見直し、どれかが終わるか止まるか失敗したら onChange を呼ぶ。 */
+/** 時間のかかる仕事。動いている間は1秒ごとに見直し、どれかが終わるか止まるか失敗したら onChange を呼ぶ。 */
 export function useJobs(onChange: () => Promise<void>) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +66,7 @@ export function useJobs(onChange: () => Promise<void>) {
   return {
     jobs,
     error,
-    start: (game: string) => follow(startAnalysis(game)),
-    stop: (game: string) => follow(stopAnalysis(game)),
+    start: (game: string, kind: JobKind) => follow(startJob(game, kind)),
+    stop: (game: string) => follow(stopJob(game)),
   };
 }

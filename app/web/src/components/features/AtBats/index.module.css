@@ -1,0 +1,68 @@
+.title {
+  font-size: 20px;
+  margin: 0;
+}
+.rows {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rows .name {
+  margin: 0;
+  font-size: 15px;
+}
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 0;
+  background: var(--page);
+}
+.check {
+  color: var(--alert);
+  font-weight: 600;
+}
+.note {
+  margin: 6px 0 0;
+}
+.pitches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.pitches button {
+  display: grid;
+  justify-items: start;
+  min-height: 44px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.pitches button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.panel {
+  display: grid;
+  gap: 14px;
+  align-items: start;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.panel video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border-radius: 6px;
+}
+@media (max-width: 700px) {
+  .panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

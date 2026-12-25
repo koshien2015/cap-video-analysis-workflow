@@ -3,9 +3,12 @@ import path from "node:path";
 import express, { type ErrorRequestHandler, type RequestHandler } from "express";
 import type { z } from "zod";
 
+import { linkSchema, saveFixesSchema, unlinkSchema } from "../shared/at-bats";
+import { capChangeSchema, type CapSheet } from "../shared/caps";
 import type { Build } from "../shared/contract";
 import { changeSchema, type Sheet } from "../shared/inputs";
 import { registerSchema, relocateSchema, saveSettingsSchema } from "../shared/setup";
+import { readCaps, saveCaps } from "./caps";
 import { EngineError, type Engine } from "./engine";
 import { createJobs } from "./jobs";
 import { checkInput, InputError, readInputs, saveInput } from "./inputs";
@@ -61,6 +64,7 @@ export function createApp({ engine, workspace, web, port, log = () => undefined 
   const games = shared(() => engine.games());
   /** 保存のたびに Python を待たないよう、選択肢と区間を覚えておく。画面を開くたびに新しくする */
   const sheets = new Map<string, Sheet>();
+  const capSheets = new Map<string, CapSheet>();
   let build: Build = { running: false, error: null };
   const named = (game: string) => {
     if (!isGame(game)) throw new InputError(404, "試合がありません");
@@ -69,6 +73,11 @@ export function createApp({ engine, workspace, web, port, log = () => undefined 
   const load = async (game: string) => {
     const sheet = await engine.pitches(named(game));
     sheets.set(game, sheet);
+    return sheet;
+  };
+  const loadCaps = async (game: string) => {
+    const sheet = await engine.caps(named(game));
+    capSheets.set(game, sheet);
     return sheet;
   };
   const reason = (error: unknown) => {
@@ -144,12 +153,39 @@ export function createApp({ engine, workspace, web, port, log = () => undefined 
     res.json({ jobs: jobs.list() });
   });
   app.post("/api/games/:game/analysis", (req, res) => {
-    jobs.start(named(req.params.game));
+    jobs.start(named(req.params.game), "analyze");
     res.status(202).json({ jobs: jobs.list() });
   });
   app.delete("/api/games/:game/analysis", (req, res) => {
     jobs.stop(named(req.params.game));
     res.json({ jobs: jobs.list() });
+  });
+  app.get("/api/games/:game/at-bats", async (req, res) => {
+    res.json(await engine.atBats(named(req.params.game)));
+  });
+  app.put("/api/games/:game/at-bats", express.json({ limit: "256kb" }), async (req, res) => {
+    res.json(await asked(engine.fixAtBats(named(req.params.game), body(saveFixesSchema, req.body))));
+  });
+  app.put("/api/games/:game/scorebook", small, async (req, res) => {
+    res.json(await asked(engine.link(named(req.params.game), body(linkSchema, req.body))));
+  });
+  app.delete("/api/games/:game/scorebook", small, async (req, res) => {
+    res.json(await asked(engine.unlink(named(req.params.game), body(unlinkSchema, req.body))));
+  });
+  app.get("/api/games/:game/caps", async (req, res) => {
+    const sheet = await loadCaps(req.params.game);
+    res.json({ ...sheet, read: readCaps(workspace, sheet.game) });
+  });
+  app.put("/api/games/:game/caps/:pitch", small, async (req, res) => {
+    const { game } = req.params;
+    const sheet = capSheets.get(game) ?? (await loadCaps(game));
+    const pitch = sheet.pitches.find((p) => p.id === req.params.pitch);
+    if (!pitch) throw new InputError(404, "その球はありません");
+    res.json(saveCaps(workspace, game, pitch, body(capChangeSchema, req.body)));
+  });
+  app.post("/api/games/:game/cap-track", (req, res) => {
+    jobs.start(named(req.params.game), "caps");
+    res.status(202).json({ jobs: jobs.list() });
   });
   app.get("/api/games/:game/frame", async (req, res) => {
     const sec = req.query.sec ? Number(req.query.sec) : Number.NaN;
@@ -161,7 +197,7 @@ export function createApp({ engine, workspace, web, port, log = () => undefined 
     res.status(404).json({ error: "その操作はありません" });
   });
 
-  // 作業フォルダの中で渡すのは、この2種類だけ。並びはフォルダと同じにする
+  // 作業フォルダの中で渡すのは、この3種類だけ。並びはフォルダと同じにする
   app.get("/workspace/dashboard/dashboard.json", (_req, res) => {
     res.set("Cache-Control", "no-cache");
     res.sendFile("dashboard/dashboard.json", { root: workspace });
@@ -170,6 +206,12 @@ export function createApp({ engine, workspace, web, port, log = () => undefined 
     const { game, pitch } = req.params;
     if (!isPitch(pitch) || !isGame(game)) return next();
     res.sendFile(path.posix.join("games", game, "pitches", pitch, "overlay.mp4"), { root: workspace });
+  });
+  app.get("/workspace/games/:game/cap-frames/:pitch/:frame.jpg", (req, res, next) => {
+    const { game, pitch, frame } = req.params;
+    if (!isPitch(pitch) || !isGame(game) || !/^\d+$/.test(frame)) return next();
+    res.set("Cache-Control", "no-cache");
+    res.sendFile(path.posix.join("games", game, "reports", "cap-frames", pitch, `${frame}.jpg`), { root: workspace });
   });
   app.use("/workspace", (_req, res) => {
     res.status(404).json({ error: "ファイルがありません" });

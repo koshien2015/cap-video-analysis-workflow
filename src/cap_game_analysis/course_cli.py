@@ -18,6 +18,7 @@ from typing import Callable
 import cv2
 import numpy as np
 
+from .cap_review import view_of
 from .config import ConfigError, MarksConfig
 from .console import tolerate_unprintable
 from .course import COURSE_VERSION, METRICS, SWEEP_FRACTION, correlation, relate
@@ -31,8 +32,6 @@ from .workspace import Workspace, write_json
 
 FIRST, LAST, COLUMNS = 7, 18, 4
 """画像に並べるコマ（リリースからのフレーム数、30fps の場合）"""
-SIDE, ABOVE, BELOW = 2.6, 3.9, 0.1
-"""切り出す範囲。ベースの中心からの横幅と、上下の高さ（ベースの幅に対する比）"""
 TILE_WIDTH = 437
 LABELS = {key: label for key, label, _ in METRICS}
 
@@ -40,10 +39,8 @@ LABELS = {key: label for key, label, _ in METRICS}
 def _tile(frame: np.ndarray, marks: MarksConfig, label: str) -> np.ndarray:
     """目盛りの数字は、元の動画での位置（px）。"""
     height, width = frame.shape[:2]
-    (left, y_left), (right, y_right) = marks.plate
-    unit, center, base = (right - left) * width, (left + right) / 2 * width, (y_left + y_right) / 2 * height
-    x0, x1 = max(0, round(center - SIDE * unit)), min(width, round(center + SIDE * unit))
-    y0, y1 = max(0, round(base - ABOVE * unit)), min(height, round(base + BELOW * unit))
+    x0, y0, w, h = view_of(marks, width, height)
+    x1, y1, unit = x0 + w, y0 + h, (marks.plate[1][0] - marks.plate[0][0]) * width
     scale = TILE_WIDTH / (x1 - x0)
     tile = cv2.resize(frame[y0:y1, x0:x1], (TILE_WIDTH, max(1, round((y1 - y0) * scale))), interpolation=cv2.INTER_CUBIC)
     step = max(10, round(unit * 0.6 / 10) * 10)
