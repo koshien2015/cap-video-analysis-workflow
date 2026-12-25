@@ -61,6 +61,8 @@ def _inference(device: str) -> str:
         backend.infer(frame)
     per_frame = (time.perf_counter() - started) / TIMED_FRAMES * 1000
     info = backend.describe()
+    if device.startswith("cuda") and "CUDAExecutionProvider" not in info["providers"]:
+        raise BackendError("GPU での推論に失敗し、CPU に切り替わりました。準備のスクリプトをもう一度実行し、直らなければドライバーを更新してください")
     return f"{info['providers'][0]}（ONNX Runtime {info['runtime_version']}）・人物検出 1コマ {per_frame:.0f} ミリ秒"
 
 

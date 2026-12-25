@@ -115,7 +115,6 @@ class RtmlibBackend:
             "pose": {"source": models.pose, "sha256": _sha256(pose_path)},
             "runtime": "onnxruntime",
             "runtime_version": ort.__version__,
-            "providers": self._det.session.get_providers(),
             "device": runtime.device,
             "inference_threads": runtime.inference_threads,
             "rtmlib_version": getattr(rtmlib, "__version__", "unknown"),
@@ -123,7 +122,8 @@ class RtmlibBackend:
         }
 
     def describe(self) -> dict[str, Any]:
-        return dict(self._info)
+        """実行先は今のものを答える。GPU での推論に失敗すると、ONNX Runtime は途中で CPU に切り替えるため。"""
+        return {**self._info, "providers": self._det.session.get_providers()}
 
     def _detect(self, frame: np.ndarray) -> list[tuple[Box, float]]:
         from rtmlib.tools.object_detection.post_processings import multiclass_nms

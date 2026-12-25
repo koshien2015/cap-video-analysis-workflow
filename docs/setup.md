@@ -98,6 +98,7 @@ Python 3.12 の仮想環境とアプリの部品を入れ、最後に推論で�
 |---|---|
 | `[OK] 推論: CUDAExecutionProvider` | NVIDIA GPU で人物検出の推論セッションが使用できた |
 | `[OK] 推論: CPUExecutionProvider` | CPU で人物検出の推論セッションが使用できた |
+| `[NG] 推論: GPU での推論に失敗し、CPU に切り替わりました…` | GPU の準備ができていない。[NVIDIA GPU が使えないとき](#nvidia-gpu-が使えないとき)を参照 |
 | `[NG] ...` | 表示された項目の準備に失敗した |
 
 姿勢推定の重みは、初回の動作確認で `~/.cache/rtmlib/hub/checkpoints/` に取得される。キャップ検出モデルの取得は別の処理で、警告が出た場合は [キャップ検出モデル](#キャップ検出モデル) を参照。
@@ -118,7 +119,9 @@ uv run --no-sync check-env --device cuda:0
 
 ## 4. アプリを起動する
 
-Windows は `start-app.cmd` をダブルクリックする。ターミナルから実行する場合や macOS・Linux では、リポジトリのルートで実行する。
+Windows は `start-app.cmd` をダブルクリックする。PowerShell から実行するなら、リポジトリのルートで `yarn.cmd --cwd app start` と書く（`yarn` だけでは、実行ポリシーで止まることがある）。
+
+macOS・Linux では、リポジトリのルートで実行する。
 
 ```bash
 yarn --cwd app start
@@ -133,10 +136,11 @@ yarn --cwd app start
 | Windows で winget が見つからない | 「アプリ インストーラー」を確認する |
 | ツールを入れたのに見つからない | 古いターミナルを閉じ、新しいターミナルでセットアップを再実行する |
 | Node.js が古い | 22.12 以上に更新し、`node --version` を確認する |
-| Yarn が 1 系ではない | `yarn --version` で確認し、Yarn Classic (1.x) が PATH 上で使える状態にする。別のプロジェクトで使っている Yarn は不用意に置き換えない |
+| Yarn が 1 系ではない | `yarn --version`（PowerShell では `yarn.cmd --version`）で確認し、Yarn Classic (1.x) が PATH 上で使える状態にする。別のプロジェクトで使っている Yarn は不用意に置き換えない |
 | `[NG] FFmpeg` | `ffmpeg -version` と `ffprobe -version` が両方実行できるか確認する |
 | モデル取得で失敗する | インターネット接続とエラー内容を確認し、再実行する。キャップ検出モデルだけなら下の再取得手順を使う |
-| アプリが起動しない | セットアップが完了したか確認し、ルートで `yarn --cwd app start` を実行してエラーを読む |
+| アプリが起動しない | セットアップが完了したか確認する。Windows では `start-app.cmd` を開き、macOS・Linux ではルートで `yarn --cwd app start` を実行して、エラーを読む |
+| セットアップが証明書のエラー（`invalid peer certificate` など）で止まる | ウイルス対策ソフトや社内のネットワークが通信を検査していると起きる。同じターミナルで、OS の証明書を使う設定をしてからセットアップを実行する。PowerShell は `$env:UV_SYSTEM_CERTS = "1"`、macOS・Linux は `export UV_SYSTEM_CERTS=1` |
 | 動画がブラウザで再生できない | `check-env` に libx264 が使えない旨の表示がないか確認する |
 
 ### NVIDIA GPU が使えないとき
@@ -146,7 +150,9 @@ yarn --cwd app start
 3. GPU 用セットアップを再実行する。rtmlib が依存する CPU 版 `onnxruntime` と GPU 版は同じ場所にファイルを置くため、両方が混在すると壊れる。スクリプトは両方を外して必要な版を入れ直す。
 4. 解消しない場合は CPU 用セットアップで利用できるか確認する。すでに登録した動画は設定ファイルに GPU 指定が残る場合があるため、アプリを閉じて `analysis-workspace/games/<映像の ID>/config.json` の `runtime.device` を `cpu` に直す（GPU へ戻す場合は `cuda:0`）。入力データのバックアップを取ってから編集する。
 
-GPU 版 ONNX Runtime は 1.26 系に制限しており、CUDA 12 系と cuDNN の依存関係を仮想環境へ導入する。PyPI の 1.27 以降へ勝手に更新しない（[対応表](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html#requirements)）。
+**GPU の世代が違っても、手順は同じ。** 新しい GPU でも CUDA 13 系は要らない。NVIDIA の資料では、CUDA 12 系と cuDNN 9.10 は GTX 900 番台から RTX 50 番台までに対応し（[対応表](https://docs.nvidia.com/deeplearning/backend/v9.10.2/reference/support-matrix.html)）、CUDA 13 系は GTX 10 番台以前を外している。違うのはドライバーで、RTX 50 番台は 570.65 以上、それより前は 527.41 以上が要る。全部の世代を実機で確かめたわけではないので、最後の `check-env` の表示で確かめる。
+
+GPU 版 ONNX Runtime は 1.26 系に制限しており、CUDA 12 系と cuDNN 9.10 系を仮想環境へ導入する。CUDA 13 系のパッケージや、PyPI の 1.27 以降へ勝手に更新しない（[対応表](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html#requirements)）。
 
 エラーを報告するときは OS、GPU（あれば）、Node.js の版、セットアップで選んだ CPU / GPU、失敗したコマンドとエラー全文を添える。選手の映像、名前、入力データ、個人のパスなどは必要がなければ公開しない。
 
@@ -175,6 +181,8 @@ git pull --ff-only
 その後、最初と同じ CPU / GPU 用セットアップを再実行する。ローカル変更などで Git の更新に失敗した場合は、強制リセットせず確認する。
 
 ZIP で取得した場合は、新しい ZIP を別フォルダへ展開してセットアップする。旧フォルダはそのまま残し、停止した状態で控えから `analysis-workspace/` と必要に応じて自分で学習したモデルを新しいフォルダへコピーする。元の動画の場所は変えない。新しい環境で既存の試合と入力結果を確認できるまでは旧フォルダを消さない。
+
+**元の動画を旧フォルダの中に置いていた場合は、旧フォルダを消す前に、動画を新しいフォルダか別の場所へ移す。** 一緒に消すと元に戻せない。移した後は、アプリの「撮影範囲」の画面で同じ動画を選び直す。
 
 Python の依存関係はバージョン範囲から解決されるため、異なる時期のセットアップで完全に同じ版になるとは限らない。
 

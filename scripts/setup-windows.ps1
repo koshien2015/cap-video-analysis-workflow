@@ -67,4 +67,4 @@ Invoke-Checked '動作を確かめる' { & '.\.venv\Scripts\check-env.exe' --dev
 Write-Host '== キャップ検出モデルを取得する'
 & '.\.venv\Scripts\fetch-cap-model.exe'
 if ($LASTEXITCODE -ne 0) { Write-Warning 'キャップ検出モデルは後で取得できます: uv run --no-sync fetch-cap-model' }
-Write-Host '終わりました。yarn --cwd app start か、start-app.cmd のダブルクリックでアプリを開けます'
+Write-Host '終わりました。start-app.cmd のダブルクリックでアプリを開けます'
