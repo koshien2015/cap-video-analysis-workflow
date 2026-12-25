@@ -20,8 +20,6 @@ export const pitcherSchema = z.strictObject({
 
 /** 画面で決める設定。config.json のほかの項目には触らない。 */
 export const valuesSchema = z.strictObject({
-  playedOn: z.string().max(10),
-  venue: z.string().max(100),
   activityRoi: rect.nullable(),
   pitcherRoi: rect.nullable(),
   batterRoi: rect.nullable(),
@@ -51,7 +49,6 @@ export const settingsSchema = z.object({
     })
     .nullable(),
   pitches: z.array(z.string()),
-  venues: z.array(z.string()),
   people: z.array(z.object({ person: z.string(), name: z.string() })),
   /** 保存すると起きること。無ければ空 */
   notes: z.array(z.string()),
@@ -66,14 +63,17 @@ export const videosSchema = z.object({
       bytes: z.number(),
       /** 更新した時刻（1970年からの秒） */
       modified: z.number(),
-      /** 登録済みなら、その試合 */
+      /** 登録済みなら、その映像の id */
       game: z.string().nullable(),
     }),
   ),
 });
 
 export const registerSchema = z.strictObject({
-  game: z.string().min(1).max(60),
+  /** 試合の名前 */
+  match: z.string().min(1).max(60),
+  /** 新しく作らず、ある試合に映像を足す。日付と会場はその試合のものを使う */
+  add: z.boolean(),
   path: z.string().min(1).max(1000),
   playedOn: z.string().max(10),
   venue: z.string().max(100),

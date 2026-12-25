@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ENGINE_VERSION } from "./contract";
 
 /** inputs.sqlite の表の版。inputs.py の VERSION と一緒に上げる。 */
-export const INPUTS_VERSION = 5;
+export const INPUTS_VERSION = 6;
 
 const frame = z.number().int().nonnegative();
 

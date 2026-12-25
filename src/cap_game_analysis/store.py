@@ -16,13 +16,15 @@ from .course import COURSE_VERSION, SWEEP_FRACTION
 from .course_rows import NO_BATTER, PRACTICE, Setup, load_setup, measure_row
 from .evaluate import TruthError, read_events
 from .features import measure_features
+from .matches import match_of
 from .pitches import Pitch, game_config, iter_pitches
 from .trajectory import estimate
 from .workspace import Workspace
 
 SCHEMA = """
 CREATE TABLE games (
-  game_id TEXT PRIMARY KEY, video_id TEXT, played_on TEXT, venue TEXT, camera_view TEXT NOT NULL, fps REAL NOT NULL
+  game_id TEXT PRIMARY KEY, video_id TEXT, match_name TEXT NOT NULL, video_number INTEGER NOT NULL,
+  played_on TEXT, venue TEXT, camera_view TEXT NOT NULL, fps REAL NOT NULL
 );
 CREATE TABLE pitchers (
   pitcher_id TEXT PRIMARY KEY, name TEXT NOT NULL, team TEXT NOT NULL DEFAULT ''
@@ -91,8 +93,9 @@ def _add_course(db: sqlite3.Connection, key: str, setup: Setup, pitch: Pitch) ->
 def _add_game(db: sqlite3.Connection, ws: Workspace) -> None:
     game, config, data = ws.root.name, game_config(ws), read_events(ws)
     people = {s.name: s.person or f"{game}_{s.name}" for s in config.pitchers}
-    db.execute("INSERT INTO games VALUES (?,?,?,?,?,?)", (
-        game, data.get("video_id"), config.game.played_on or None, config.game.venue or None,
+    match = match_of(ws)
+    db.execute("INSERT INTO games VALUES (?,?,?,?,?,?,?,?)", (
+        game, data.get("video_id"), match.name, match.videos.index(game) + 1, match.played_on or None, match.venue or None,
         config.camera_view, data["fps"]))
     _teams(config, game, db)
     setup = load_setup(ws) if config.marks else None

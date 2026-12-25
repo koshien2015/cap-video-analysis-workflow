@@ -99,15 +99,16 @@ test("影響があれば、確かめてもらうまで保存しない", async ()
 });
 
 test("断られたら保存したように見せず、直しを残す", async () => {
+  stored = { ...base, analyzed: true, pitches: ["pitch-0001"] };
   answer = () => reply({ error: "先に変わっています" }, 400);
   render(<GameSetup gameId="g1" />);
-  const venue = await screen.findByLabelText("会場");
-  await userEvent.clear(venue);
-  await userEvent.type(venue, "区民館");
+  const name = within(await screen.findByRole("group", { name: "投手 1" })).getByLabelText("名前");
+  await userEvent.clear(name);
+  await userEvent.type(name, "佐藤");
   await press("保存する");
   expect((await screen.findByRole("alert")).textContent).toContain("先に変わっています");
   expect(screen.queryByText("保存しました")).toBeNull();
-  expect((venue as HTMLInputElement).value).toBe("区民館");
+  expect((name as HTMLInputElement).value).toBe("佐藤");
 });
 
 test("解析の後に、投手を足して球とチームを決める", async () => {

@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import shutil
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -18,13 +18,12 @@ from .config import ConfigError, GameConfig, parse_config
 from .course import AUTO_POINTS
 from .evaluate import TruthError
 from .inputs import Video, load_inputs, load_video, save_video
+from .matches import Match, check_match, load_matches, write_match
 from .pipeline import stale_stages
 from .video import VideoError, find_tool, fingerprint, probe
 from .workspace import Workspace, read_json, write_json
 
 SUFFIXES = {".mp4", ".mov", ".mkv", ".avi", ".m4v"}
-RESERVED = re.compile(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", re.IGNORECASE)
-"""Windows でフォルダの名前に使えない語"""
 
 
 def _games(workspace: Path) -> list[Workspace]:
@@ -54,12 +53,6 @@ def list_videos(workspace: Path, folder: Path) -> list[dict]:
     return sorted(found, key=lambda v: -v["modified"])
 
 
-def _check_name(game: str) -> None:
-    if (not game or len(game) > 60 or game != game.strip() or game.startswith((".", "-")) or game.endswith(".")
-            or re.search(r'[\\/:*?"<>|\x00-\x1f%#]', game) or RESERVED.fullmatch(game)):
-        raise ConfigError('試合の名前は60文字までで、\\ / : * ? " < > | % # を使わずに付けてください')
-
-
 def _runtime() -> dict[str, Any]:
     """GPU が使える PC なら GPU で解析する。使えるかは実行のときにも確かめる。"""
     import onnxruntime as ort
@@ -76,23 +69,42 @@ def _open_video(path: Path) -> Video:
     return Video(str(path.resolve()), fingerprint(path), info.width, info.height, round(info.timestamps[-1], 3))
 
 
-def register(workspace: Path, game: str, path: Path, played_on: str = "", venue: str = "", copy_from: str = "") -> None:
-    """試合を作る。copy_from を渡すと、同じ会場で撮った試合の範囲と位置を写す。"""
-    _check_name(game)
-    if any(ws.root.name.lower() == game.lower() for ws in _games(workspace)):
-        raise ConfigError(f"同じ名前の試合があります: {game}")
+def _free_folder(workspace: Path, match: Match) -> str:
+    """1本目は試合の名前のまま、2本目からは番号を付ける。"""
+    used = {ws.root.name.lower() for ws in _games(workspace)}
+    names = [f"{match.name[:55]}-{n}" for n in range(max(len(match.videos) + 1, 2), len(used) + len(match.videos) + 3)]
+    return next(n for n in (names if match.videos else [match.name, *names]) if n.lower() not in used)
+
+
+def register(workspace: Path, name: str, path: Path, played_on: str = "", venue: str = "", copy_from: str = "", add: bool = False) -> str:
+    """新しい試合か、add ならある試合に映像を足し、映像のフォルダの名前を返す。
+
+    copy_from を渡すと、同じ会場で撮った映像の範囲と位置を写す。
+    """
+    matches = load_matches(workspace)
+    known = next((m for m in matches if m.name.lower() == name.lower()), None)
+    if add and known is None:
+        raise ConfigError(f"試合がありません: {name}")
+    if known and not add:
+        raise ConfigError(f"同じ名前の試合があります: {name}")
+    if known is None:
+        known = Match(name, played_on, venue, ())
+        check_match(known)
+    game = _free_folder(workspace, known)
     raw: dict[str, Any] = {"camera_view": "behind_pitcher", **_runtime()}
     if copy_from:
         source = read_json(game_of(workspace, copy_from).root / "config.json") or {}
         raw |= {k: source[k] for k in ("camera_view", "activity_roi", "activity", "roles", "verify", "marks") if k in source}
-    raw["game"] = {"played_on": played_on, "venue": venue}
     parse_config(raw)
     video = _open_video(path)
     if owner := _owners(workspace).get(video.video_id):
         raise ConfigError(f"この動画は {owner} として登録済みです")
     ws = Workspace(workspace / "games" / game)
-    save_video(ws, video)  # 先に書く。ここで失敗しても、中身の無い試合が一覧に残らない
+    # 先に書く。ここで失敗しても、中身の無い試合が一覧に残らない
+    save_video(ws, video)
+    write_match(workspace, replace(known, videos=(*known.videos, game)), matches)
     write_json(ws.root / "config.json", raw, indent=2)
+    return game
 
 
 def relocate(workspace: Path, game: str, path: Path) -> None:
@@ -136,34 +148,33 @@ def has_inputs(ws: Workspace) -> bool:
 def settings(workspace: Path, game: str) -> dict:
     ws = game_of(workspace, game)
     config, video = parse_config(_raw(ws)), load_video(ws)
-    people, venues = {}, set()
+    people = {}
     for other in _games(workspace):
         try:
             known = parse_config(_raw(other))
         except (ConfigError, ValueError):
             continue  # 壊れた試合は一覧で知らせる。候補が減るだけなので、ここでは止めない
         people |= {s.person: s.name for s in known.pitchers if s.person}
-        venues |= {known.game.venue} - {""}
     marks = config.marks
     return {
         "game": game, "revision": _revision(ws), "analyzed": is_analyzed(ws),
         "remaining": stale_stages(ws, video.video_id if video else "", config),
         "values": {
-            "playedOn": config.game.played_on, "venue": config.game.venue, "activityRoi": config.activity_roi,
+            "activityRoi": config.activity_roi,
             "pitcherRoi": config.roles.pitcher_roi, "batterRoi": config.roles.batter_roi,
             "rubber": list(marks.rubber) if marks else [], "plate": list(marks.plate) if marks else [],
             "pitchers": [{"name": s.name, "fromPitch": s.from_pitch, "person": s.person, "team": s.team} for s in config.pitchers],
         },
         "video": video and {"path": video.path, "name": Path(video.path).name, "found": Path(video.path).is_file(),
                             "width": video.width, "height": video.height, "durationSec": video.duration_sec},
-        "pitches": _pitch_ids(ws), "venues": sorted(venues),
+        "pitches": _pitch_ids(ws),
         "people": [{"person": person, "name": name} for person, name in sorted(people.items())],
     }
 
 
 def _merged(raw: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
     """画面で決める項目だけを入れ替え、手で書いたほかの項目は残す。"""
-    new = {**raw, "game": {**raw.get("game", {}), "played_on": values["playedOn"], "venue": values["venue"]},
+    new = {**raw,
            "roles": {**raw.get("roles", {}), "pitcher_roi": values["pitcherRoi"], "batter_roi": values["batterRoi"]},
            "activity_roi": values["activityRoi"],
            "pitchers": [{"name": p["name"], "from_pitch": p["fromPitch"], **{k: p[k] for k in ("person", "team") if p[k]}}

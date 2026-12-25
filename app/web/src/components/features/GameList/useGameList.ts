@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import type { Game, NextStep } from "../../../../../shared/contract";
+import type { Game, Games, Match, NextStep } from "../../../../../shared/contract";
 import { fetchGames, messageOf } from "../../../lib/api";
 import { atBatsHref, capsHref, inputHref, setupHref } from "../../../useRoute";
 
@@ -22,7 +22,6 @@ export interface Progress {
 
 export interface GameRow {
   id: string;
-  about: string;
   /** 分析を開けるか */
   opens: boolean;
   confirmed: Progress | null;
@@ -54,7 +53,6 @@ export function toRow(game: Game): GameRow {
   const shown = game.analyzed && !game.error;
   return {
     id: game.id,
-    about: [game.playedOn, game.venue].filter(Boolean).join(" "),
     opens: shown,
     confirmed: shown ? progress(game.confirmed, game.candidates) : null,
     results: shown ? progress(game.results, game.pitches) : null,
@@ -66,14 +64,30 @@ export function toRow(game: Game): GameRow {
   };
 }
 
+export interface MatchRow extends Match {
+  about: string;
+  rows: GameRow[];
+}
+
+/** 試合ごとに、映像を撮った順に並べる。 */
+export function toMatches({ games, matches }: Games): MatchRow[] {
+  const rows = new Map(games.map((game) => [game.id, toRow(game)]));
+  return matches.map((match) => ({
+    ...match,
+    about: [match.playedOn, match.venue].filter(Boolean).join(" "),
+    rows: match.videos.flatMap((id) => rows.get(id) ?? []),
+  }));
+}
+
 export function useGameList() {
-  const [rows, setRows] = useState<GameRow[] | null>(null);
+  const [found, setFound] = useState<Games | null>(null);
+  /** 直している試合。1本目の映像で見分ける */
+  const [editing, setEditing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     try {
-      const { games } = await fetchGames();
-      setRows(games.map(toRow));
+      setFound(await fetchGames());
       setError(null);
     } catch (e) {
       setError(messageOf(e));
@@ -88,5 +102,18 @@ export function useGameList() {
     return () => window.removeEventListener("focus", refresh);
   }, [reload]);
 
-  return { rows, error, isLoading: rows === null && error === null, reload };
+  return {
+    matches: found && toMatches(found),
+    /** 直す前の、保存されている試合 */
+    known: found?.matches ?? [],
+    error,
+    isLoading: found === null && error === null,
+    reload,
+    editing,
+    edit: setEditing,
+    saved: (games: Games) => {
+      setFound(games);
+      setEditing(null);
+    },
+  };
 }

@@ -28,20 +28,21 @@ from .inputs import VERSION as INPUTS_VERSION
 from .inputs import all_points, load_inputs, load_links, prepare_inputs, true_pitch_ids
 from .keyframes import find_release, home_direction
 from .labels import OUTCOMES, PITCH_TYPES, SPEED_KMH
+from .matches import Match, load_matches, save_match
 from .pitch_label import zoom_center
 from .pitches import game_config
 from .posetrack import from_pose_json
 from .video import VideoError
 from .workspace import Workspace, read_json
 
-VERSION = "engine/0.4"
+VERSION = "engine/0.5"
 
 
 @dataclass(frozen=True)
 class GameStatus:
+    """映像1本の進み具合。"""
+
     id: str
-    playedOn: str = ""
-    venue: str = ""
     analyzed: bool = False
     candidates: int = 0
     """自動で見つけた区間"""
@@ -69,15 +70,14 @@ def _next(s: GameStatus, pitchers: bool, marks: bool) -> str | None:
 
 def _status(ws: Workspace) -> GameStatus:
     config = game_config(ws)
-    info = {"id": ws.root.name, "playedOn": config.game.played_on, "venue": config.game.venue}
     if not game_setup.is_analyzed(ws):
-        return GameStatus(**info, next="analyze")
+        return GameStatus(ws.root.name, next="analyze")
     events, own, points = read_events(ws)["events"], load_inputs(ws), all_points(ws)
     pitches = true_pitch_ids(ws, events)
     outcomes = {pid: own.results[pid].outcome for pid in pitches if pid in own.results}
     targets, at_bats = [pid for pid in pitches if outcomes.get(pid) != "no_batter"], at_bats_of(ws)
     status = GameStatus(
-        **info, analyzed=True, candidates=len(events),
+        ws.root.name, analyzed=True, candidates=len(events),
         confirmed=sum((own.truth or {}).get(e["pitch_id"]) is not None for e in events),
         pitches=len(pitches), results=sum(bool(o) for o in outcomes.values()),
         targets=len(targets), caps=sum(bool(points.get(pid)) for pid in targets),
@@ -86,16 +86,19 @@ def _status(ws: Workspace) -> GameStatus:
 
 
 def games(workspace: Path) -> dict:
-    """1試合の誤りでほかの試合まで見えなくならないよう、理由はその試合に付ける。"""
+    """1本の映像の誤りでほかまで見えなくならないよう、理由はその映像に付ける。"""
     found = []
     for folder in sorted(d for d in (workspace / "games").glob("*") if d.is_dir()):
         try:
             found.append(_status(Workspace(folder)))
         except (TruthError, ConfigError, OSError, ValueError, KeyError) as exc:
             found.append(GameStatus(folder.name, error=str(exc) or type(exc).__name__))
-    found.sort(key=lambda s: (s.playedOn, s.id))
+    matches = load_matches(workspace)
+    order = {video: at for at, video in enumerate(v for m in matches for v in m.videos)}
+    found.sort(key=lambda s: order[s.id])
     exists = page_path(workspace).is_file()
     return {"version": VERSION, "games": [asdict(s) for s in found],
+            "matches": [{"name": m.name, "playedOn": m.played_on, "venue": m.venue, "videos": m.videos} for m in matches],
             "dashboard": {"exists": exists, "stale": exists and is_stale(workspace)}}
 
 
@@ -138,7 +141,9 @@ def _commands(p: argparse.ArgumentParser) -> None:
     add("games", "全試合の進み具合")
     add("pitches", "1試合の、入力の画面に要るもの", "--game")
     add("videos", "登録できる動画", "--folder")
-    new = add("register", "動画を、新しい試合として登録する", "--game", "--video")
+    add("save-match", "標準入力の JSON で、何本かの映像を1試合にまとめる")
+    new = add("register", "動画を、新しい試合として登録する", "--match", "--video")
+    new.add_argument("--add", action="store_true", help="新しく作らず、ある試合に映像を足す")
     for option in ("--played-on", "--venue", "--copy-from"):
         new.add_argument(option, default="")
     moved = add("relocate", "動画の新しい場所を覚える", "--game", "--video")
@@ -159,7 +164,10 @@ def _commands(p: argparse.ArgumentParser) -> None:
 
 def _answer(args: argparse.Namespace) -> dict:
     root = args.workspace
-    if args.command == "games":
+    if args.command == "save-match":
+        wanted = game_setup.read_values(sys.stdin.buffer.read().decode("utf-8"))
+        save_match(root, Match(wanted["name"], wanted["playedOn"], wanted["venue"], tuple(wanted["videos"])))
+    if args.command in ("games", "save-match"):
         return games(root)
     if args.command == "pitches":
         return pitches(root, args.game)
@@ -177,7 +185,7 @@ def _answer(args: argparse.Namespace) -> dict:
         return {"version": VERSION, **at_bat_review.sheet(root, args.game)}
     notes: list[str] = []
     if args.command == "register":
-        game_setup.register(root, args.game, Path(args.video), args.played_on, args.venue, args.copy_from)
+        args.game = game_setup.register(root, args.match, Path(args.video), args.played_on, args.venue, args.copy_from, args.add)
     elif args.command == "relocate":
         game_setup.relocate(root, args.game, Path(args.video))
     elif args.command == "save-settings":

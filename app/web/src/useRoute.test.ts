@@ -26,7 +26,8 @@ test("入力の画面の場所も行って戻れる", () => {
 });
 
 test("登録と設定の場所も行って戻れる", () => {
-  expect(parseRoute(registerHref)).toEqual({ page: "register" });
+  expect(parseRoute(registerHref())).toEqual({ page: "register", match: null });
+  expect(parseRoute(registerHref("対 A"))).toEqual({ page: "register", match: "対 A" });
   expect(parseRoute(setupHref("試合 1/2"))).toEqual({ page: "setup", game: "試合 1/2" });
 });
 

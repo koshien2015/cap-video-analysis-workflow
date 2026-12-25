@@ -29,25 +29,37 @@ afterEach(() => {
 
 test("動画を選ぶと名前の案が入り、登録すると位置の画面へ進む", async () => {
   const body = serve(() => reply(settings, 201));
-  render(<RegisterVideo />);
+  render(<RegisterVideo match={null} />);
   expect((await screen.findByRole("link", { name: "g1" })).getAttribute("href")).toBe("#/setup/g1");
   await userEvent.click(screen.getByRole("radio", { name: "b.mkv" }));
   expect((screen.getByLabelText(/試合の名前/) as HTMLInputElement).value).toBe("b");
   await userEvent.selectOptions(screen.getByLabelText("位置の設定"), "g1");
   await userEvent.click(screen.getByRole("button", { name: "登録して位置を決める" }));
   await vi.waitFor(() => expect(window.location.hash).toBe("#/setup/g1"));
-  expect(body()).toEqual({ game: "b", path: fresh.path, playedOn: "", venue: "", copyFrom: "g1" });
+  expect(body()).toEqual({ match: "b", add: false, path: fresh.path, playedOn: "", venue: "", copyFrom: "g1" });
 });
 
 test("貼った場所の引用符を外し、断られたら理由を出して入力を残す", async () => {
   const body = serve(() => reply({ error: "同じ名前の試合があります: 開幕戦" }, 400));
-  render(<RegisterVideo />);
+  render(<RegisterVideo match={null} />);
   await userEvent.type(screen.getByLabelText(/試合の名前/), "開幕戦");
   await userEvent.type(screen.getByLabelText(/場所を貼る/), '"D:\\c.mp4"');
   await userEvent.click(screen.getByRole("button", { name: "登録して位置を決める" }));
   expect((await screen.findByRole("alert")).textContent).toContain("同じ名前");
-  expect(body()).toMatchObject({ game: "開幕戦", path: "D:\\c.mp4" });
+  expect(body()).toMatchObject({ match: "開幕戦", path: "D:\\c.mp4" });
   expect((screen.getByLabelText(/試合の名前/) as HTMLInputElement).value).toBe("開幕戦");
+});
+
+test("ある試合に足すときは、日付と会場を聞かず、前の映像の範囲を写す", async () => {
+  const body = serve(() => reply(settings, 201));
+  render(<RegisterVideo match="g1" />);
+  await userEvent.click(await screen.findByRole("radio", { name: "b.mkv" }));
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("g1 に映像を足す");
+  expect(screen.queryByLabelText("日付")).toBeNull();
+  expect((screen.getByLabelText("位置の設定") as HTMLSelectElement).value).toBe("g1");
+  await userEvent.click(screen.getByRole("button", { name: "登録して位置を決める" }));
+  await vi.waitFor(() => expect(window.location.hash).toBe("#/setup/g1"));
+  expect(body()).toEqual({ match: "g1", add: true, path: fresh.path, playedOn: "", venue: "", copyFrom: "g1" });
 });
 
 test("フォルダに使えない字は、名前の案から除く", () => {

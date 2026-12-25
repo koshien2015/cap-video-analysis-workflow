@@ -2,7 +2,8 @@ import { atBatsHref, capsHref, gameHref, inputHref, registerHref, setupHref } fr
 import type { Job } from "../../../../../shared/jobs";
 import { jobText, useJobs } from "../../../lib/useJobs";
 import styles from "./index.module.css";
-import { useGameList, type GameRow, type Progress } from "./useGameList";
+import { MatchForm } from "./MatchForm";
+import { useGameList, type GameRow, type MatchRow, type Progress } from "./useGameList";
 
 function Count({ value }: { value: Progress | null }) {
   if (!value) return <>—</>;
@@ -20,13 +21,31 @@ function Next({ row, job }: { row: GameRow; job: Job | undefined }) {
   return row.nextHref ? <a href={row.nextHref}>{row.next}</a> : <>{row.next}</>;
 }
 
-function Row({ row, job }: { row: GameRow; job: Job | undefined }) {
+const COLUMNS = 6;
+
+function MatchHead({ match, onEdit }: { match: MatchRow; onEdit: () => void }) {
+  return (
+    <>
+      <span className={styles.tools}>
+        <a href={registerHref(match.name)} aria-label={`${match.name} に映像を足す`}>
+          ＋ 映像を足す
+        </a>
+        <button type="button" onClick={onEdit} aria-label={`${match.name} を直す`}>
+          試合を直す
+        </button>
+      </span>
+      <span className={styles.name}>{match.name}</span>
+      <span className={styles.about}>{match.about || "日付と会場は未入力"}</span>
+    </>
+  );
+}
+
+function Row({ row, number, job }: { row: GameRow; number: number; job: Job | undefined }) {
   return (
     <tr>
       <th scope="row">
-        {row.opens ? <a href={gameHref(row.id)}>{row.id}</a> : row.id}
+        映像{number} {row.opens ? <a href={gameHref(row.id)}>{row.id}</a> : row.id}
         <span className={styles.about}>
-          {row.about}{" "}
           {!row.error && (
             <a href={setupHref(row.id)} aria-label={`${row.id} の設定`}>
               設定
@@ -72,13 +91,13 @@ function Row({ row, job }: { row: GameRow; job: Job | undefined }) {
 }
 
 export function GameList() {
-  const { rows, error, isLoading, reload } = useGameList();
+  const { matches, known, error, isLoading, reload, editing, edit, saved } = useGameList();
   const { jobs } = useJobs(reload);
   return (
     <div className={styles.page}>
       <div className={styles.head}>
         <h1>試合</h1>
-        <a href={registerHref}>＋ 動画を登録</a>
+        <a href={registerHref()}>＋ 動画を登録</a>
       </div>
       {error && (
         <div role="alert" className={styles.alert}>
@@ -89,14 +108,14 @@ export function GameList() {
         </div>
       )}
       {isLoading && <p role="status">読み込んでいます…</p>}
-      {rows?.length === 0 && <p>試合がまだありません。「動画を登録」から始めてください。</p>}
-      {rows && rows.length > 0 && (
+      {matches?.length === 0 && <p>試合がまだありません。「動画を登録」から始めてください。</p>}
+      {matches && matches.length > 0 && (
         <>
           <div className={styles.scroll}>
             <table>
               <thead>
                 <tr>
-                  <th scope="col">試合</th>
+                  <th scope="col">試合と映像</th>
                   <th scope="col">投球の確認</th>
                   <th scope="col">結果</th>
                   <th scope="col">打席</th>
@@ -104,11 +123,27 @@ export function GameList() {
                   <th scope="col">次にすること</th>
                 </tr>
               </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <Row key={row.id} row={row} job={jobs.find((j) => j.game === row.id)} />
-                ))}
-              </tbody>
+              {matches.map((match) => (
+                <tbody key={match.videos[0]}>
+                  <tr>
+                    <th scope="rowgroup" colSpan={COLUMNS} className={styles.match}>
+                      {editing !== null && editing === match.videos[0] ? (
+                        <MatchForm
+                          match={known.find((m) => m.videos[0] === editing) ?? match}
+                          matches={known}
+                          onSaved={saved}
+                          onCancel={() => edit(null)}
+                        />
+                      ) : (
+                        <MatchHead match={match} onEdit={() => edit(match.videos[0] ?? null)} />
+                      )}
+                    </th>
+                  </tr>
+                  {match.rows.map((row, i) => (
+                    <Row key={row.id} row={row} number={i + 1} job={jobs.find((j) => j.game === row.id)} />
+                  ))}
+                </tbody>
+              ))}
             </table>
           </div>
           <p className={styles.note}>

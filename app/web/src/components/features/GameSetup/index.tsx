@@ -115,32 +115,11 @@ export function GameSetup({ gameId }: { gameId: string }) {
             <MissingVideo gameId={gameId} name={settings.video?.name ?? null} model={model} />
           )}
           <section className={ui.card}>
-            <h2>試合</h2>
-            <div className={styles.info}>
-              <label className={ui.field}>
-                日付
-                <input
-                  type="date"
-                  value={draft.playedOn}
-                  onChange={(e) => model.change({ playedOn: e.target.value })}
-                />
-              </label>
-              <label className={ui.field}>
-                会場
-                <input
-                  value={draft.venue}
-                  maxLength={100}
-                  list="venues"
-                  onChange={(e) => model.change({ venue: e.target.value })}
-                />
-              </label>
-              <datalist id="venues">
-                {settings.venues.map((venue) => (
-                  <option key={venue} value={venue} />
-                ))}
-              </datalist>
-            </div>
-            {settings.video && <p className={ui.sub}>動画: {settings.video.path}</p>}
+            <h2>映像</h2>
+            <p>{settings.video?.path ?? "場所が分かりません"}</p>
+            <p className={ui.sub}>
+              日付と会場は試合ごとに持つ。<a href="#/">試合の一覧</a>で直す。
+            </p>
           </section>
           <Pitchers gameId={gameId} model={model} />
           <Analysis gameId={gameId} model={model} analysis={analysis} />

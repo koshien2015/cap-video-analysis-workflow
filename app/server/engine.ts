@@ -13,7 +13,7 @@ import {
   type UnlinkRequest,
 } from "../shared/at-bats";
 import { capSheetSchema, type CapSheet } from "../shared/caps";
-import { gamesSchema, type Games } from "../shared/contract";
+import { gamesSchema, type Games, type Match } from "../shared/contract";
 import { progressSchema, type Progress } from "../shared/jobs";
 import { sheetSchema, type Sheet } from "../shared/inputs";
 import {
@@ -36,6 +36,8 @@ export interface AnalyzeOptions {
 
 export interface Engine {
   games(): Promise<Games>;
+  /** 何本かの映像を1試合にまとめ、新しい一覧を返す */
+  saveMatch(wanted: Match): Promise<Games>;
   /** 入力の画面の材料。inputs.sqlite の準備も済ませる */
   pitches(game: string): Promise<Sheet>;
   buildDashboard(): Promise<void>;
@@ -169,8 +171,14 @@ export function pythonEngine(root: string, workspace: string, signal?: AbortSign
     pitches: async (game) => parseSheet(await call("engine", ["pitches", `--game=${game}`])),
     buildDashboard: async () => void (await call("dashboard", [])),
     videos: async () => parse(await call("engine", ["videos", `--folder=${root}`]), videosSchema),
-    register: ({ game, path: video, playedOn, venue, copyFrom }) =>
-      settings("register", { game, video, "played-on": playedOn, venue, "copy-from": copyFrom }),
+    saveMatch: async (wanted) => parseGames(await ask("save-match", {}, JSON.stringify(wanted))),
+    register: ({ match, add, path: video, playedOn, venue, copyFrom }) =>
+      settings(
+        "register",
+        { match, video, "played-on": playedOn, venue, "copy-from": copyFrom },
+        undefined,
+        ...(add ? ["--add"] : []),
+      ),
     relocate: (game, video) => settings("relocate", { game, video }),
     settings: (game) => settings("settings", { game }),
     saveSettings: (game, { revision, values, check }) =>

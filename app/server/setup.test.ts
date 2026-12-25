@@ -1,7 +1,9 @@
 import request from "supertest";
 import { expect, test, vi } from "vitest";
 
+import { gamesSchema } from "../shared/contract";
 import { settingsSchema, videosSchema } from "../shared/setup";
+import gamesSample from "../shared/samples/games.json";
 import settingsSample from "../shared/samples/settings.json";
 import videosSample from "../shared/samples/videos.json";
 import { createApp } from "./app";
@@ -16,7 +18,7 @@ const start = (engine: Partial<Engine>) =>
 const get = (app: ReturnType<typeof start>, url: string) => request(app).get(url).set("Host", HOST);
 const send = (app: ReturnType<typeof start>, method: "put" | "post", url: string, body: object) =>
   request(app)[method](url).set("Host", HOST).set("Origin", `http://${HOST}`).send(body);
-const wanted = { game: "g1", path: "C:\\a.mp4", playedOn: "", venue: "", copyFrom: "" };
+const wanted = { match: "g1", add: false, path: "C:\\a.mp4", playedOn: "", venue: "", copyFrom: "" };
 
 test("動画の一覧を返し、選んだ動画を登録する", async () => {
   const register = vi.fn(async () => settings);
@@ -28,6 +30,20 @@ test("動画の一覧を返し、選んだ動画を登録する", async () => {
   expect((await send(app, "post", "/api/games", { ...wanted, path: "" })).status).toBe(400);
   expect((await request(app).post("/api/games").set("Host", HOST).send(wanted)).status).toBe(403);
   expect(register).toHaveBeenCalledTimes(1);
+});
+
+test("何本かの映像を1試合にまとめ、形の違うものは渡さない", async () => {
+  const saveMatch = vi.fn(async () => gamesSchema.parse(gamesSample));
+  const app = start({ saveMatch });
+  const match = { name: "開幕戦", playedOn: "2026-03-01", venue: "", videos: ["g1", "g2"] };
+  expect((await send(app, "put", "/api/matches", match)).body).toEqual(gamesSample);
+  expect(saveMatch).toHaveBeenCalledWith(match);
+  for (const wrong of [
+    { ...match, videos: [] },
+    { ...match, name: "" },
+  ])
+    expect((await send(app, "put", "/api/matches", wrong)).status).toBe(400);
+  expect(saveMatch).toHaveBeenCalledTimes(1);
 });
 
 test("断った理由は400で返し、故障とは分ける", async () => {

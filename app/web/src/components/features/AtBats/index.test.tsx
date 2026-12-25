@@ -107,6 +107,12 @@ test("スコアブックと結び付け、外せる", async () => {
   await waitFor(() => expect(sent[1]).toMatchObject({ method: "DELETE", body: { fromPitch: "" } }));
 });
 
+test("同じ試合の映像に結び付けた記録があれば、URL を貼り直さずに済む", async () => {
+  sheet = { ...base, links: [], scorebook: "book-1" };
+  await open();
+  expect((screen.getByLabelText(/試合の URL（同じ試合の映像から引き継ぎ）/) as HTMLInputElement).value).toBe("book-1");
+});
+
 test("スコアブックが無くても区切りだけは直せ、入らなかった球も出す", async () => {
   const [row] = base.rows;
   if (!row) throw new Error("見本に打席がありません");

@@ -29,7 +29,7 @@ from .labels import OUTCOME_LABELS, PITCH_TYPES, SPEED_KMH
 from .workspace import Workspace, read_json
 
 FILE = "inputs.sqlite"
-VERSION = 5
+VERSION = 6
 """上げたら、app/shared/inputs.ts の INPUTS_VERSION も合わせる"""
 SCHEMAS = {1: """
 CREATE TABLE pitch_truth (
@@ -69,9 +69,15 @@ CREATE TABLE videos (
 CREATE TABLE at_bat_fixes (
   game_id TEXT NOT NULL, pitch_id TEXT NOT NULL, book_order INTEGER, PRIMARY KEY (game_id, pitch_id)
 );
+""", 6: """
+CREATE TABLE matches (match_id INTEGER PRIMARY KEY, name TEXT NOT NULL, played_on TEXT NOT NULL, venue TEXT NOT NULL);
+CREATE TABLE match_videos (
+  game_id TEXT PRIMARY KEY, match_id INTEGER NOT NULL REFERENCES matches, position INTEGER NOT NULL
+);
 """}
 """版ごとに足す表。前の版の SQLite には、足りない版の分だけを順に足す。"""
-"""is_pitch と pitch_type の NULL、outcome の空文字は「まだ選んでいない」。
+"""game_id は映像1本（games の下のフォルダ）。何本かをまとめた試合は matches で、読み書きは matches.py が行う。
+is_pitch と pitch_type の NULL、outcome の空文字は「まだ選んでいない」。
 at_bat_fixes は打席の最初の球で、book_order はスコアブックのその攻撃の何番目の打席か（0始まり）。NULL は区切りだけを決めたもの。
 pitch_speeds は、球速が分かる球だけ。pitch_results の列にすると、球速の無い CSV を取り込んだときに消える。
 imports の rows_hash は、取り込んだ直後の表の中身。今の中身と違えば、CSV 以外から直されている。"""
@@ -178,7 +184,7 @@ def inputs_path(ws: Workspace) -> Path:
 
 
 @contextmanager
-def _open(path: Path) -> Iterator[sqlite3.Connection]:
+def open_inputs(path: Path) -> Iterator[sqlite3.Connection]:
     path.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(path, timeout=30, isolation_level=None)
     try:
@@ -238,7 +244,7 @@ def _import_changed(db: sqlite3.Connection, ws: Workspace, force: bool) -> None:
 
 def prepare_inputs(ws: Workspace) -> None:
     """アプリが直接読み書きできるように、表を今の版にし、CSV を取り込んでおく。"""
-    with _open(inputs_path(ws)) as db:
+    with open_inputs(inputs_path(ws)) as db:
         _import_changed(db, ws, force=False)
 
 
@@ -246,7 +252,7 @@ def load_inputs(ws: Workspace, force: bool = False) -> Inputs:
     path = inputs_path(ws)
     if not path.is_file() and not any((ws.reports / name).is_file() for name in SOURCES):
         return Inputs(None, {}, {}, {}, {}, {}, {})
-    with _open(path) as db:
+    with open_inputs(path) as db:
         _import_changed(db, ws, force)
         truth, results, fixes, caps, speeds, at_bats = (_rows(db, s.table, ws.root.name) for s in SOURCES.values())
     points: dict[str, dict[int, Point]] = {}
@@ -278,7 +284,7 @@ def _forget_batters(db: sqlite3.Connection, game: str, from_pitch: str) -> None:
 
 
 def save_link(ws: Workspace, scorebook_id: str, link: Link) -> None:
-    with _open(inputs_path(ws)) as db:
+    with open_inputs(inputs_path(ws)) as db:
         db.execute("INSERT INTO scorebook_games VALUES (?,?,?) ON CONFLICT (scorebook_id) DO UPDATE SET payload = excluded.payload, "
                    "fetched_at = excluded.fetched_at", (scorebook_id, json.dumps(link.book, ensure_ascii=False), _now()))
         same = db.execute("SELECT 1 FROM scorebook_links WHERE (game_id, from_pitch, scorebook_id, half) = (?,?,?,?)",
@@ -292,14 +298,14 @@ def save_link(ws: Workspace, scorebook_id: str, link: Link) -> None:
 def remove_links(ws: Workspace, from_pitch: str | None = None) -> None:
     """from_pitch を渡すと、その球から始まる結び付けだけを外す。"""
     if inputs_path(ws).is_file():
-        with _open(inputs_path(ws)) as db:
+        with open_inputs(inputs_path(ws)) as db:
             _forget_batters(db, ws.root.name, from_pitch or "")
             db.execute("DELETE FROM scorebook_links WHERE game_id = ? AND (? IS NULL OR from_pitch = ?)",
                        (ws.root.name, from_pitch, from_pitch))
 
 
 def save_at_bat_fixes(ws: Workspace, fixes: dict[str, int | None]) -> None:
-    with _open(inputs_path(ws)) as db:
+    with open_inputs(inputs_path(ws)) as db:
         db.execute("DELETE FROM at_bat_fixes WHERE game_id = ?", (ws.root.name,))
         db.executemany("INSERT INTO at_bat_fixes VALUES (?,?,?)", ((ws.root.name, *f) for f in fixes.items()))
 
@@ -307,7 +313,7 @@ def save_at_bat_fixes(ws: Workspace, fixes: dict[str, int | None]) -> None:
 def load_links(ws: Workspace) -> list[Link]:
     if not inputs_path(ws).is_file():
         return []
-    with _open(inputs_path(ws)) as db:
+    with open_inputs(inputs_path(ws)) as db:
         rows = db.execute("SELECT from_pitch, half, inning, payload, scorebook_id FROM scorebook_links JOIN scorebook_games USING (scorebook_id) "
                           "WHERE game_id = ? ORDER BY from_pitch", (ws.root.name,)).fetchall()
     return [Link(first, half, inning, json.loads(text), found) for first, half, inning, text, found in rows]
@@ -334,14 +340,14 @@ class Video:
 
 
 def save_video(ws: Workspace, video: Video) -> None:
-    with _open(inputs_path(ws)) as db:
+    with open_inputs(inputs_path(ws)) as db:
         db.execute("INSERT OR REPLACE INTO videos VALUES (?,?,?,?,?,?)", (ws.root.name, *astuple(video)))
 
 
 def load_video(ws: Workspace) -> Video | None:
     """登録した動画。コマンドで解析した試合は、そのとき使った動画。"""
     if inputs_path(ws).is_file():
-        with _open(inputs_path(ws)) as db:
+        with open_inputs(inputs_path(ws)) as db:
             row = db.execute("SELECT * FROM videos WHERE game_id = ?", (ws.root.name,)).fetchone()
         if row:
             return Video(*row[1:])
@@ -371,7 +377,7 @@ def export_inputs(ws: Workspace, folder: Path) -> list[Path]:
     written = []
     if not inputs_path(ws).is_file():
         return written
-    with _open(inputs_path(ws)) as db:
+    with open_inputs(inputs_path(ws)) as db:
         for name, source in SOURCES.items():
             if rows := _rows(db, source.table, ws.root.name):
                 path = folder / ws.root.name / name

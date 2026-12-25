@@ -11,7 +11,7 @@ const nameOf = (link: ScorebookLink) =>
   `${link.playedOn} ${link.top} 対 ${link.bottom}、${link.inning}回${HALVES[link.half]}から`;
 
 export function Scorebook({ sheet, model }: { sheet: AtBatSheet; model: AtBatsModel }) {
-  const [scorebook, setScorebook] = useState("");
+  const [scorebook, setScorebook] = useState(sheet.links.length ? "" : sheet.scorebook);
   const [half, setHalf] = useState<"" | "top" | "bottom">("");
   const [inning, setInning] = useState("1");
   const [fromPitch, setFromPitch] = useState("");
@@ -52,7 +52,7 @@ export function Scorebook({ sheet, model }: { sheet: AtBatSheet; model: AtBatsMo
           }}
         >
           <label className={ui.field}>
-            試合の URL
+            試合の URL{scorebook !== "" && scorebook === sheet.scorebook && "（同じ試合の映像から引き継ぎ）"}
             <input value={scorebook} maxLength={500} size={36} onChange={(e) => setScorebook(e.target.value)} />
           </label>
           <label>

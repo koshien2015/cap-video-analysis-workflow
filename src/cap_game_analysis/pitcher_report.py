@@ -46,7 +46,7 @@ def _load(db: sqlite3.Connection, pitcher: str) -> list[dict]:
     db.row_factory = sqlite3.Row
     rows = [dict(r) for r in db.execute(
         "SELECT p.* FROM pitches p JOIN games g USING (game_id) WHERE pitcher_id = ? AND ifnull(outcome, '') <> ? "
-        "ORDER BY ifnull(g.played_on, ''), game_id, seq", (pitcher, PRACTICE))]
+        "ORDER BY ifnull(g.played_on, ''), g.match_name, g.video_number, seq", (pitcher, PRACTICE))]
     for row in rows:
         row["scalar"], row["error"] = {}, {}
         row["series"] = {key: np.full(len(STEPS), np.nan) for key, _, _ in SERIES}

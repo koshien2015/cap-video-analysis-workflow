@@ -8,10 +8,11 @@ import cv2
 import numpy as np
 import pytest
 
-from cap_game_analysis import cap_cli
+from cap_game_analysis import at_bat_review, cap_cli
 from cap_game_analysis.at_bat_rows import at_bats_of
 from cap_game_analysis.engine import games, main
 from cap_game_analysis.inputs import Video, export_inputs, load_inputs, save_video
+from cap_game_analysis.matches import Match, save_match
 from cap_game_analysis.video import fingerprint
 from cap_game_analysis.workspace import Workspace, read_json, write_json
 from test_captrack import ws  # noqa: F401
@@ -59,6 +60,14 @@ def test_結果を1球間違えて要確認になった打席を直せる(tmp_pa
     # 元に戻す
     assert _fix(ask, fixed)[1]["rows"] == sheet["rows"]
     assert load_inputs(game).at_bats == {}
+
+
+def test_同じ試合の別の映像に結び付けたスコアブックを引き継ぐ(tmp_path, ask, online):  # noqa: F811
+    _, sheet = _linked(tmp_path, ask)
+    shutil.copytree(tmp_path / "games" / "g1", tmp_path / "games" / "g2")
+    assert (sheet["scorebook"], at_bat_review.sheet(tmp_path, "g2")["scorebook"]) == (ID, "")
+    save_match(tmp_path, Match("開幕戦", "", "", ("g1", "g2")))
+    assert at_bat_review.sheet(tmp_path, "g2")["scorebook"] == ID
 
 
 def test_打席の画面に要るものを見本と同じ形で出す(tmp_path, ask, online):  # noqa: F811

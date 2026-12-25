@@ -2,7 +2,7 @@ import { useMemo, useSyncExternalStore } from "react";
 
 export type Route =
   | { page: "games" }
-  | { page: "register" }
+  | { page: "register"; match: string | null }
   | { page: "setup"; game: string }
   | { page: "atBats"; game: string }
   | { page: "caps"; game: string; pitch: string | null }
@@ -22,7 +22,8 @@ export const atBatsHref = (game: string) => `#/at-bats/${encodeURIComponent(game
 export const capsHref = (game: string, pitch?: string) =>
   `#/caps/${encodeURIComponent(game)}${pitch ? `/${encodeURIComponent(pitch)}` : ""}`;
 
-export const registerHref = "#/register";
+/** match を渡すと、その試合に映像を足す */
+export const registerHref = (match?: string) => `#/register${match ? `/${encodeURIComponent(match)}` : ""}`;
 export const setupHref = (game: string) => `#/setup/${encodeURIComponent(game)}`;
 
 function decode(text: string): string {
@@ -36,7 +37,7 @@ function decode(text: string): string {
 export function parseRoute(hash: string): Route {
   const [page, game, pitch] = hash.replace(/^#\/?/, "").split("/");
   if (page === "trends") return { page: "trends" };
-  if (page === "register") return { page: "register" };
+  if (page === "register") return { page: "register", match: game ? decode(game) : null };
   if (page === "setup" && game) return { page: "setup", game: decode(game) };
   if (page === "at-bats" && game) return { page: "atBats", game: decode(game) };
   if (page === "caps" && game) return { page: "caps", game: decode(game), pitch: pitch ? decode(pitch) : null };

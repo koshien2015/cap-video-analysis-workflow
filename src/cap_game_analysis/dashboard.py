@@ -132,9 +132,9 @@ def build_data(database: Path, games: Path) -> dict:
         rows = db.execute(
             "SELECT p.*, c.x, c.z, c.extended, c.bounced, c.zone_bottom, c.zone_top, c.in_zone, c.batter_side FROM pitches p "
             "JOIN games g USING (game_id) LEFT JOIN courses c USING (pitch_key) WHERE ifnull(p.outcome, '') <> ? "
-            "ORDER BY ifnull(g.played_on, ''), game_id, p.pitch_id", (PRACTICE,)).fetchall()
+            "ORDER BY ifnull(g.played_on, ''), g.match_name, g.video_number, p.pitch_id", (PRACTICE,)).fetchall()
         pitches = [_pitch(r, form.get(r["pitch_key"], {}), spots.get(r["pitch_key"], [])) for r in rows]
-        found = db.execute("SELECT * FROM games ORDER BY ifnull(played_on, ''), game_id").fetchall()
+        found = db.execute("SELECT * FROM games ORDER BY ifnull(played_on, ''), match_name, video_number").fetchall()
         at_bats = db.execute("SELECT * FROM at_bats ORDER BY game_id, seq").fetchall()
         people = db.execute("SELECT * FROM pitchers ORDER BY team = 'opponent', name").fetchall()
     finally:

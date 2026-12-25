@@ -140,7 +140,7 @@ uv run --no-sync pitcher-report                                   # analysis-wor
 | 投げるうちに形が変わるか | 投げた順との関係 | 球種を入力した球が12球 |
 
 - 試合の `config.json` に `pitchers` を書いたものだけを集計する。`person` に同じ名前を書いた投手は、試合をまたいで1人にまとめる。書かなければ、試合ごとに別の投手になる。
-- 試合の日付と会場は、`game` に書く（任意）。
+- 試合の日付と会場は、アプリの試合の一覧で決める。アプリで試合を直していない映像では、`config.json` の `game` を使う（任意）。
 
 ```json
 "pitchers": [{"name": "1番", "from_pitch": "pitch-0001", "person": "yamada"}],
@@ -153,7 +153,7 @@ uv run --no-sync pitcher-report                                   # analysis-wor
 
 | 表 | 中身 |
 |---|---|
-| `games` | 試合。動画の識別子、日付、会場、カメラの位置、fps |
+| `games` | 映像1本。動画の識別子、試合の名前、試合の何本目の映像か、日付、会場、カメラの位置、fps |
 | `pitchers` | 投手 |
 | `pitches` | 投球。試合、投手、投げた順、球種、結果、リリースの時刻、打席、何球目か、投げる前のカウント |
 | `at_bats` | 打席。回、打者、左右、結果、状態 |
