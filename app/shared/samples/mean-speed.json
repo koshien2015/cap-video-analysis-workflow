@@ -1,0 +1,58 @@
+[
+  {
+    "release": 100,
+    "caught": 118,
+    "fps": 30,
+    "distanceM": 9.22,
+    "kmh": 55.3
+  },
+  {
+    "release": 100,
+    "caught": 117,
+    "fps": 29.97,
+    "distanceM": 9.22,
+    "kmh": 58.5
+  },
+  {
+    "release": 200,
+    "caught": 236,
+    "fps": 59.94,
+    "distanceM": 9.22,
+    "kmh": 55.3
+  },
+  {
+    "release": 100,
+    "caught": 118,
+    "fps": 30,
+    "distanceM": 10.0,
+    "kmh": 60.0
+  },
+  {
+    "release": 100,
+    "caught": 100,
+    "fps": 30,
+    "distanceM": 9.22,
+    "kmh": null
+  },
+  {
+    "release": 100,
+    "caught": 90,
+    "fps": 30,
+    "distanceM": 9.22,
+    "kmh": null
+  },
+  {
+    "release": 100,
+    "caught": 101,
+    "fps": 30,
+    "distanceM": 9.22,
+    "kmh": null
+  },
+  {
+    "release": 100,
+    "caught": 400,
+    "fps": 30,
+    "distanceM": 9.22,
+    "kmh": null
+  }
+]

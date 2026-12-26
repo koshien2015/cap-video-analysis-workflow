@@ -1,8 +1,9 @@
 {
-  "version": "engine/0.8",
+  "version": "engine/0.9",
   "inputsVersion": 7,
   "game": "g1",
   "fps": 30,
+  "distanceM": 9.22,
   "outcomes": [
     {
       "key": "called_strike",

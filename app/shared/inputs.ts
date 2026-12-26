@@ -13,6 +13,8 @@ export const sheetSchema = z.object({
   inputsVersion: z.literal(INPUTS_VERSION),
   game: z.string(),
   fps: z.number().positive(),
+  /** 投手板からベースまで（m）。平均球速に使う */
+  distanceM: z.number().positive(),
   /** 数字キーの 1 からの順 */
   outcomes: z.array(z.object({ key: z.string(), label: z.string(), /** 捕手まで届く結果か */ reaches: z.boolean() })),
   /** 並びの番号を保存する */
@@ -48,7 +50,11 @@ export const pitchInputSchema = z.strictObject({
   caught: z.union([frame, z.literal("none")]).nullable(),
 });
 
-export const pitchInputsSchema = sheetSchema.extend({ inputs: z.record(z.string(), pitchInputSchema) });
+export const pitchInputsSchema = sheetSchema.extend({
+  inputs: z.record(z.string(), pitchInputSchema),
+  /** 人が読んだ軌道で、床に着いた最初のコマ */
+  bounces: z.record(z.string(), frame),
+});
 
 /** before は、画面が最後に受け取った内容。ほかで変わっていれば保存しない。 */
 export const changeSchema = z.strictObject({ before: pitchInputSchema, after: pitchInputSchema });

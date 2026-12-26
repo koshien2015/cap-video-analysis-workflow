@@ -40,7 +40,8 @@ def _link(link: Link) -> dict:
 def _row(r: AtBatRow) -> dict:
     return {"seq": r.seq, "inning": r.inning, "half": r.half, "batter": r.batter, "side": r.side, "result": r.result, "status": r.status,
             "note": r.note, "order": r.order, "pinned": r.pinned,
-            "pitches": [{"video": p.video, "id": p.pitch_id, "count": p.count} for p in r.pitches]}
+            "pitches": [{"video": p.video, "id": p.pitch_id, "count": p.count, "booked": p.book.outcome or "" if p.book else ""}
+                        for p in r.pitches]}
 
 
 def match_sheet(workspace: Path, game: str) -> dict:

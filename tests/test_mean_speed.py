@@ -11,6 +11,7 @@ from cap_game_analysis.store import build_database
 from cap_game_analysis.dashboard import _source
 from cap_game_analysis.workspace import read_json, write_json
 from test_dashboard import _marked, _points
+from test_engine import _sample
 
 KEY = "pitch-0002"
 
@@ -25,6 +26,14 @@ def test_投捕間とコマ数から平均を出す():
 @pytest.mark.parametrize("catch", [100, 90, 101, 400])
 def test_リリースより前や有り得ない速さは出さない(catch):
     assert average_kmh(100, catch, 30, 9.22) is None
+
+
+def test_アプリと同じ答えを出す():
+    """画面では待たせずに計算するので、同じ式がアプリの shared/mean-speed.ts にもある。"""
+    cases = [(100, 118, 30, 9.22), (100, 117, 29.97, 9.22), (200, 236, 59.94, 9.22), (100, 118, 30, 10.0), (100, 100, 30, 9.22),
+             (100, 90, 30, 9.22), (100, 101, 30, 9.22), (100, 400, 30, 9.22)]
+    found = [{"release": r, "caught": c, "fps": fps, "distanceM": d, "kmh": average_kmh(r, c, fps, d)} for r, c, fps, d in cases]
+    assert found == _sample("mean-speed.json", found)
 
 
 @pytest.fixture

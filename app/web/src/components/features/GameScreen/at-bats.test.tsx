@@ -174,8 +174,8 @@ const across: MatchSheet = {
   ...base,
   videos: [video, second],
   rows: [
-    { ...row, pitches: [...row.pitches, { video: "g2", id: "pitch-0001", count: null }] },
-    { ...last, pinned: false, pitches: [{ video: "g2", id: "pitch-0002", count: [0, 0] }] },
+    { ...row, pitches: [...row.pitches, { video: "g2", id: "pitch-0001", count: null, booked: "" }] },
+    { ...last, pinned: false, pitches: [{ video: "g2", id: "pitch-0002", count: [0, 0], booked: "" }] },
   ],
 };
 

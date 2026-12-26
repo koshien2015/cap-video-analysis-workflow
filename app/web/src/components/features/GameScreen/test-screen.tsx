@@ -14,7 +14,7 @@ import { GameScreen } from ".";
 export type Serve = (url: string, init?: RequestInit) => Response | null;
 
 const [template] = pitches.pitches;
-const ids = match.rows.flatMap((r) => r.pitches.map((p) => p.id));
+export const ids = match.rows.flatMap((r) => r.pitches.map((p) => p.id));
 
 /** 6球とも結果まで入力した映像1本の試合。 */
 export function offline(serve: Serve) {
@@ -32,6 +32,7 @@ export function offline(serve: Serve) {
       return Response.json({
         ...pitches,
         pitches: ids.map((id) => ({ ...template, id })),
+        bounces: {},
         inputs: Object.fromEntries(ids.map((id) => [id, { ...EMPTY_INPUT, isPitch: true, outcome: "ball" }])),
       });
     throw new Error(`返事を決めていません: ${url}`);

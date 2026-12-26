@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { PitchInput, Sheet } from "../../../../../shared/inputs";
+import { meanSpeed } from "../../../../../shared/mean-speed";
 import { gameHref, replaceHref } from "../../../useRoute";
 import { CHECK } from "./at-bats";
 import { ballsOf, buildList, inputOf, isAside, isLeft, keyOf, shownList, type Ball } from "./list";
@@ -45,17 +46,15 @@ interface Options {
 }
 
 export function useGameScreen(game: string, pitchId: string | null, { fixing: asksFixing, onStale }: Options) {
-  const { loaded, inputs, change: edit, send, ...saving } = useMatchInputs(game);
+  const { loaded, inputs, change: edit, send, refresh, ...saving } = useMatchInputs(game);
   const wanted = pitchId === null ? null : keyOf(game, pitchId);
   const [current, setCurrent] = useState(wanted);
   const [asked, setAsked] = useState(wanted);
   const [all, setAll] = useState(false);
   const [fixing, setFixing] = useState(asksFixing);
   const [askedFixing, setAskedFixing] = useState(asksFixing);
-  /** リリースか捕球を直してから、コース、姿勢、平均球速をまだ計算し直していない */
+  /** リリースか捕球を直してから、コース、姿勢、集計をまだ作り直していない */
   const [moved, setMoved] = useState(false);
-  /** 開いてから、平均球速の変わる直しをした球 */
-  const [retimed, setRetimed] = useState<ReadonlySet<string>>(new Set());
   const [speedError, setSpeedError] = useState<string | null>(null);
   const [catchError, setCatchError] = useState<string | null>(null);
 
@@ -87,7 +86,16 @@ export function useGameScreen(game: string, pitchId: string | null, { fixing: as
   const block = shown.flatMap((v) => v.blocks).find((b) => b.balls.some((x) => x.key === ball?.key));
   const row = block?.row ?? null;
   const input = inputOf(inputs, ball?.key ?? "");
-  const caps = useCaps(ball?.video ?? null, fixing, match, onStale);
+  const caps = useCaps(
+    ball?.video ?? null,
+    fixing,
+    match,
+    useCallback(() => {
+      // 軌道を求め直すと、自動の捕球のコマも変わる
+      void refresh();
+      onStale();
+    }, [refresh, onStale]),
+  );
   const atBats = useAtBatFixes(match, send);
   const blocked = saving.failure !== null || caps.failure !== null || speedError !== null;
 
@@ -120,11 +128,21 @@ export function useGameScreen(game: string, pitchId: string | null, { fixing: as
   const retime = (patch: Partial<PitchInput>) => {
     if (!ball) return;
     setMoved(true);
-    setRetimed((old) => new Set(old).add(ball.key));
     change(patch);
   };
   const reaches = (outcome: string) => sheet?.outcomes.find((o) => o.key === outcome)?.reaches ?? true;
   const release = input.release ?? pitch?.release ?? null;
+  const booked = row?.pitches.find((p) => keyOf(p.video, p.id) === ball?.key)?.booked ?? "";
+  /** 結果も球種も入れていない球は、分析と同じにスコアブックの結果で埋める */
+  const reached = reaches(input.outcome || input.pitchType !== null ? input.outcome : booked);
+  const caught =
+    typeof input.caught === "number" ? input.caught : input.caught === null && reached ? (pitch?.caught ?? null) : null;
+  // 開いた後に軌道を直していれば、そちらを見る
+  const bounce = caps.sheet
+    ? caps.readOf(ball?.key ?? "").find((p) => p.bounced)?.frame
+    : loaded?.sheets[ball?.video ?? ""]?.bounces[ball?.id ?? ""];
+  const flown =
+    reached && ball !== null && !isAside(ball) && (bounce === undefined || (caught !== null && bounce > caught));
 
   return {
     ...saving,
@@ -157,11 +175,16 @@ export function useGameScreen(game: string, pitchId: string | null, { fixing: as
     blocked,
     speedError,
     catchError,
-    /** 直しに合わせた平均球速を、まだ計算し終えていないか */
-    retiming: (ready: boolean) => ball !== null && retimed.has(ball.key) && (moved || !ready),
+    /** 使う捕球のコマ */
+    caught,
+    /** 映像から求めた平均球速。分析を作り直すのを待たずに、ここで計算する */
+    mean:
+      flown && sheet && release !== null && caught !== null
+        ? meanSpeed(release, caught, sheet.fps, sheet.distanceM, sheet.speedKmh)
+        : null,
     release,
     /** 捕手まで届く結果か */
-    reaches: reaches(input.outcome),
+    reaches: reached,
     open,
     pick: (key: string) => open(balls.find((b) => b.key === key)),
     previous: order[at - 1],

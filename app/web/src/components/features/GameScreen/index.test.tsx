@@ -17,7 +17,7 @@ import { parseSpeed } from "./useGameScreen";
 /** 映像2本の試合。1本目の最後の球から2本目へ、2つ目の打席が続く */
 const [firstRow] = matchSample.rows;
 const pitchesOf = (...ids: [string, number][]) =>
-  ids.map(([video, n]) => ({ video, id: `pitch-000${n}`, count: [0, n - 1] }));
+  ids.map(([video, n]) => ({ video, id: `pitch-000${n}`, count: [0, n - 1], booked: "" }));
 const twoVideos = {
   ...matchSample,
   name: "開幕戦",
@@ -32,6 +32,7 @@ type Reply = { status: number; body: unknown };
 let stored: Record<string, PitchInput>;
 let match: unknown;
 let fresh: boolean;
+let bounces: Record<string, number>;
 let asked: string[];
 let sent: { pitch: string; change: Change }[];
 let refuse: ((change: Change) => Reply | null) | null;
@@ -42,6 +43,7 @@ beforeEach(() => {
   asked = [];
   match = { ...matchSample, rows: [] };
   fresh = true;
+  bounces = {};
   refuse = null;
   window.location.hash = "";
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
@@ -59,7 +61,9 @@ beforeEach(() => {
     if (url.endsWith("dashboard.json")) return Response.json(dashboardSample);
     if (!init)
       return Response.json(
-        url.includes("/g2/") ? { ...sample, game: "g2", inputs: {} } : { ...sample, inputs: stored },
+        url.includes("/g2/")
+          ? { ...sample, game: "g2", inputs: {}, bounces: {} }
+          : { ...sample, inputs: stored, bounces },
       );
     const change = JSON.parse(String(init.body)) as Change;
     const pitch = String(url).split("/").at(-1) ?? "";
@@ -227,13 +231,39 @@ test("リリースより前のコマは捕球にせず、理由を出す", async
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-test("直した後は、計算し直すまで前の平均球速を出さない", async () => {
-  await open("pitch-0002");
-  await waitFor(() => expect(mean()).toBe("約55"));
+test("捕球かリリースを直すと、分析を作り直すのを待たずに平均球速が変わる", async () => {
   fresh = false;
+  await open("pitch-0002");
+  expect(mean()).toBe("約55");
+  await userEvent.click(button("捕球のコマを見る"));
+  await userEvent.click(button("1コマ進める"));
+  await userEvent.keyboard("c");
+  expect(mean()).toBe("約52");
+  await userEvent.click(button("リリースのコマを見る"));
+  await userEvent.click(button("1コマ進める"));
+  await userEvent.click(button("今のコマに直す"));
+  expect(mean()).toBe("約55");
   await userEvent.click(button("捕球なし"));
-  expect(mean()).toBe("計算しています…");
-  await waitFor(() => expect(mean()).toBe("計算できていません"), { timeout: 4000 });
+  expect(mean()).toBe("—");
+});
+
+test("捕球の前に床に着いた球には、平均球速を出さない", async () => {
+  bounces = { "pitch-0002": 58 };
+  await open("pitch-0002");
+  expect(caught()).toContain("捕球 58 コマ目（自動）");
+  expect(mean()).toBe("—");
+});
+
+test("結果を入れていない球は、スコアブックの結果で捕手まで届いたかを決める", async () => {
+  match = {
+    ...twoVideos,
+    rows: [{ ...firstRow, pitches: [{ video: "g1", id: "pitch-0002", count: null, booked: "foul" }] }],
+  };
+  await open("pitch-0002");
+  expect(caught()).toContain("捕手まで届かない結果");
+  expect(mean()).toBe("—");
+  await userEvent.keyboard("2");
+  expect(mean()).toBe("約55");
 });
 
 test("捕手まで届かない結果にすると、自動の捕球を使わない", async () => {
@@ -241,9 +271,10 @@ test("捕手まで届かない結果にすると、自動の捕球を使わな�
   await userEvent.keyboard("4");
   expect(caught()).toContain("捕手まで届かない結果");
   expect(button("捕球のコマを見る")).toHaveProperty("disabled", true);
-  expect(mean()).toBe("計算しています…");
+  expect(mean()).toBe("—");
   await userEvent.keyboard("2");
   expect(caught()).toContain("58 コマ目（自動）");
+  expect(mean()).toBe("約55");
 });
 
 test("投球練習では、捕球の欄を出さず、キーも受け付けない", async () => {

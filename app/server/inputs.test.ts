@@ -55,8 +55,13 @@ test("入力の材料と、今の入力を返す", async () => {
   sql("INSERT INTO pitch_results VALUES ('g1', 'pitch-0002', 'ball', 5, '低い')");
   sql("INSERT INTO pitch_results VALUES ('g2', 'pitch-0003', 'ball', 0, 'ほかの試合')");
   sql("INSERT INTO pitch_truth VALUES ('g1', 'pitch-0001', 0, '')");
+  sql("INSERT INTO cap_points VALUES ('g1', 'pitch-0002', 50, 1, 1, 0)");
+  sql("INSERT INTO cap_points VALUES ('g1', 'pitch-0002', 52, 1, 1, 1)");
+  sql("INSERT INTO cap_points VALUES ('g1', 'pitch-0002', 51, 1, 1, 1)");
+  sql("INSERT INTO cap_points VALUES ('g2', 'pitch-0003', 51, 1, 1, 1)");
   const { body } = await read(start());
   expect(body.pitches).toHaveLength(3);
+  expect(body.bounces).toEqual({ "pitch-0002": 51 });
   expect(body.inputs).toEqual({
     "pitch-0001": { ...EMPTY_INPUT, isPitch: false },
     "pitch-0002": { ...EMPTY_INPUT, outcome: "ball", pitchType: 5, memo: "低い" },

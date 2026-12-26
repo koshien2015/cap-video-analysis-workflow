@@ -121,5 +121,28 @@ export function useMatchInputs(game: string) {
     }
   };
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
-  return { loaded, error, inputs: values, saving, failure, change, retry, reload, counting, stale, busy, send };
+  /** 入力はそのままで、自動で求めた値だけを読み直す */
+  const refresh = useCallback(async () => {
+    try {
+      const { sheets } = await load(home);
+      setLoaded((old) => old && { ...old, sheets: { ...old.sheets, ...sheets } });
+    } catch (e) {
+      setError(messageOf(e));
+    }
+  }, [home]);
+  return {
+    loaded,
+    error,
+    inputs: values,
+    saving,
+    failure,
+    change,
+    retry,
+    reload,
+    refresh,
+    counting,
+    stale,
+    busy,
+    send,
+  };
 }
