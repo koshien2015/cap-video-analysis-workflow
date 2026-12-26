@@ -1,44 +1,53 @@
 {
-  "version": "engine/0.7",
+  "version": "engine/0.8",
   "inputsVersion": 7,
   "game": "g1",
   "fps": 30,
   "outcomes": [
     {
       "key": "called_strike",
-      "label": "見送りストライク"
+      "label": "見送りストライク",
+      "reaches": true
     },
     {
       "key": "ball",
-      "label": "ボール"
+      "label": "ボール",
+      "reaches": true
     },
     {
       "key": "swinging_strike",
-      "label": "空振り"
+      "label": "空振り",
+      "reaches": true
     },
     {
       "key": "foul",
-      "label": "ファウル"
+      "label": "ファウル",
+      "reaches": false
     },
     {
       "key": "in_play_out",
-      "label": "打球（アウト）"
+      "label": "打球（アウト）",
+      "reaches": false
     },
     {
       "key": "in_play_hit",
-      "label": "打球（安打）"
+      "label": "打球（安打）",
+      "reaches": false
     },
     {
       "key": "hit_by_pitch",
-      "label": "死球"
+      "label": "死球",
+      "reaches": false
     },
     {
       "key": "no_batter",
-      "label": "打者なし"
+      "label": "打者なし",
+      "reaches": true
     },
     {
       "key": "unknown",
-      "label": "分からない"
+      "label": "分からない",
+      "reaches": true
     }
   ],
   "pitchTypes": [
@@ -66,6 +75,7 @@
       "startFrame": 0,
       "endFrame": 70,
       "release": 40,
+      "caught": null,
       "zoom": [
         75.0,
         50.0
@@ -76,6 +86,7 @@
       "startFrame": 0,
       "endFrame": 70,
       "release": 40,
+      "caught": 58,
       "zoom": [
         75.0,
         50.0
@@ -86,6 +97,7 @@
       "startFrame": 0,
       "endFrame": 70,
       "release": null,
+      "caught": null,
       "zoom": [
         75.0,
         50.0

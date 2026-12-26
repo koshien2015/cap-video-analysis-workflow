@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from cap_game_analysis import dashboard
+from cap_game_analysis.catch import CATCH_FILE
 from cap_game_analysis.engine import games, main, pitches
 from cap_game_analysis.evaluate import TruthError
 from cap_game_analysis.inputs import VERSION
@@ -78,9 +79,12 @@ def test_アプリと取り決めたJSONの見本と同じ形で出す(tmp_path,
 def test_入力の画面に要るものを見本と同じ形で出す(tmp_path, capsys):
     ws = _analyzed(tmp_path, "g1", pitchers=[])
     (ws.pitch_dir("pitch-0003") / "pitcher.pose.json").unlink()
+    write_json(ws.reports / CATCH_FILE, {"version": "x", "behind_m": 2.0, "frames": {"pitch-0002": 58}})
     assert main(["pitches", "--game", "g1", "--workspace", str(tmp_path)]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out == _sample("pitches.json", out)
+    assert [p["caught"] for p in out["pitches"]] == [None, 58, None]
+    assert [o["key"] for o in out["outcomes"] if not o["reaches"]] == ["foul", "in_play_out", "in_play_hit", "hit_by_pitch"]
     assert [p["release"] is None for p in out["pitches"]] == [False, False, True]
     assert not any("is_pitch" in p or "swung" in p for p in out["pitches"])
     assert (tmp_path / "inputs.sqlite").is_file()

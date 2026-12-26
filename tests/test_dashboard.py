@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from cap_game_analysis.catch import CATCH_FILE
 from cap_game_analysis.config import ConfigError, load_config, parse_config
 from cap_game_analysis.dashboard import _typical_poses, build_data, main, stats_source
 from cap_game_analysis.evaluate import TruthError
@@ -188,11 +189,13 @@ def test_アプリと取り決めた見本と同じ形で出す(tmp_path):
     ws = _marked(tmp_path, "g1", count=3)
     _points(ws)
     (ws.reports / "pitch-speeds.csv").write_text("pitch_id,kmh\npitch-0002,78\n", encoding="utf-8")
+    write_json(ws.reports / CATCH_FILE, {"version": "x", "behind_m": 2.0, "frames": {"pitch-0002": RELEASE + 18}})
     _game(tmp_path, "g2", [{"name": "相手", "from_pitch": "pitch-0001", "team": "opponent"}], 3)
     data = json.loads(json.dumps(_short(_build(tmp_path)), ensure_ascii=False))
     if os.environ.get("UPDATE_SAMPLES"):
         write_json(SAMPLE, data, indent=None)
     assert _near(data, read_json(SAMPLE))
+    assert [(p["speed"], p["meanSpeed"]) for p in data["pitches"] if p["speed"]] == [(78, pytest.approx(58.3, abs=0.1))]
 
 
 def test_床に着いてからベースに届いた球はコースを出さない(tmp_path):
@@ -270,6 +273,12 @@ def test_画面の集計は分からない球を分母に入れない():
 def test_球速は測った球だけで平均し何球で測ったかを出す():
     assert _node("S.speeds(v)", [_pitch(speed=70), _pitch(speed=80), _pitch(speed=None)]) == {"of": [2, 3], "mean": 75, "max": 80}
     assert _node("S.speeds(v)", [_pitch(speed=None)]) == {"of": [0, 1], "mean": None, "max": None}
+
+
+def test_スピードガンの初速と映像の平均は別々に集計する():
+    pitches = [_pitch(speed=80, meanSpeed=None), _pitch(speed=None, meanSpeed=50), _pitch(speed=90, meanSpeed=60)]
+    assert _node("S.speeds(v)", pitches)["mean"] == 85
+    assert _node("S.speeds(v, 'meanSpeed')", pitches) == {"of": [2, 3], "mean": 55, "max": 60}
 
 
 def test_画面の絞り込みと範囲と中央の軌道():

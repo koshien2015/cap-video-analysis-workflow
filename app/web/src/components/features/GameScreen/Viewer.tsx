@@ -49,15 +49,18 @@ interface ViewerProps extends Props {
   release: number | null;
   /** 軌道の直しに切り替える */
   onFix: () => void;
+  /** 今のコマで捕球したとする */
+  onCatch: () => void;
 }
 
-export function Viewer({ game, pitch, fps, video, clip, view, release, onFix }: ViewerProps) {
+export function Viewer({ game, pitch, fps, video, clip, view, release, onFix, onCatch }: ViewerProps) {
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
       if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
       const actions: Record<string, () => void> = {
         r: clip.replay,
         z: view.toggleZoom,
+        c: onCatch,
         ArrowLeft: () => clip.step(-1),
         ArrowRight: () => clip.step(1),
       };
@@ -132,7 +135,7 @@ export function Release({ clip, input, release, onRelease }: ReleaseProps) {
         {release !== null && <span className={ui.sub}>{input.release === null ? "（自動）" : "（直した）"}</span>}
       </summary>
       <div className={styles.tools}>
-        <button type="button" disabled={release === null} onClick={clip.showRelease}>
+        <button type="button" disabled={release === null} onClick={() => release !== null && clip.show(release)}>
           リリースのコマを見る
         </button>
         <button type="button" disabled={input.isPitch === false} onClick={() => onRelease(clip.now())}>

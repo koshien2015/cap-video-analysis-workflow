@@ -117,7 +117,7 @@ test("キーで結果を選び、次の球へ進み、投球ではないとす�
 
 test("球速は測った球だけに入れ、おかしな値は保存せず、直すまで次へ進ませない", async () => {
   await open("pitch-0002");
-  const speed = () => screen.getByLabelText(/^球速/);
+  const speed = () => screen.getByLabelText(/^初速/);
   await userEvent.type(speed(), "780{Enter}");
   expect(screen.getByRole("alert").textContent).toBe("20〜200 の数で入れてください");
   expect(button(/次の球/)).toHaveProperty("disabled", true);
@@ -188,6 +188,77 @@ test("リリースを今のコマに直し、自動に戻せる", async () => {
   await waitFor(() => expect(stored["pitch-0002"]?.release).toBe(41));
   await userEvent.click(button("自動に戻す"));
   await waitFor(() => expect(stored["pitch-0002"]?.release).toBeNull());
+});
+
+const caught = () => screen.getByRole("group", { name: "捕球" }).textContent;
+const mean = () => screen.getByLabelText(/^平均 km/).textContent;
+
+test("自動の捕球と平均球速を、スピードガンの初速とは別の欄に出す", async () => {
+  await open("pitch-0002");
+  expect(caught()).toContain("捕球 58 コマ目（自動）");
+  await waitFor(() => expect(mean()).toBe("約58"));
+  expect(screen.getByLabelText(/^初速/)).toHaveProperty("value", "");
+});
+
+test("捕球を今のコマに直し、捕球なしにし、自動に戻せる", async () => {
+  await open("pitch-0002");
+  fireEvent.loadedMetadata(screen.getByLabelText("pitch-0002 の映像"));
+  await userEvent.click(button("捕球のコマを見る"));
+  await userEvent.click(button("1コマ進める"));
+  await userEvent.keyboard("c");
+  await waitFor(() => expect(stored["pitch-0002"]?.caught).toBe(59));
+  expect(caught()).toContain("捕球 59 コマ目（直した）");
+  await userEvent.click(button("捕球なし"));
+  await waitFor(() => expect(stored["pitch-0002"]?.caught).toBe("none"));
+  expect(caught()).toContain("捕球 なし（直した）");
+  await userEvent.click(button("自動の判定に戻す"));
+  await waitFor(() => expect(stored["pitch-0002"]?.caught).toBeNull());
+});
+
+test("リリースより前のコマは捕球にせず、理由を出す", async () => {
+  await open("pitch-0002");
+  await userEvent.click(button("リリースのコマを見る"));
+  await userEvent.click(button(/ここで捕球/));
+  expect(screen.getByRole("alert").textContent).toContain("リリースより後");
+  expect(sent).toEqual([]);
+  await userEvent.click(button("1コマ進める"));
+  await userEvent.click(button(/ここで捕球/));
+  await waitFor(() => expect(stored["pitch-0002"]?.caught).toBe(41));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("直した後は、計算し直すまで前の平均球速を出さない", async () => {
+  await open("pitch-0002");
+  await waitFor(() => expect(mean()).toBe("約58"));
+  fresh = false;
+  await userEvent.click(button("捕球なし"));
+  expect(mean()).toBe("計算しています…");
+  await waitFor(() => expect(mean()).toBe("計算できていません"), { timeout: 4000 });
+});
+
+test("捕手まで届かない結果にすると、自動の捕球を使わない", async () => {
+  await open("pitch-0002");
+  await userEvent.keyboard("4");
+  expect(caught()).toContain("捕手まで届かない結果");
+  expect(button("捕球のコマを見る")).toHaveProperty("disabled", true);
+  expect(mean()).toBe("計算しています…");
+  await userEvent.keyboard("2");
+  expect(caught()).toContain("58 コマ目（自動）");
+});
+
+test("投球練習では、捕球の欄を出さず、キーも受け付けない", async () => {
+  await open("pitch-0002");
+  await userEvent.keyboard("8");
+  await saved();
+  expect(screen.queryByRole("group", { name: "捕球" })).toBeNull();
+  await userEvent.keyboard("c");
+  expect(sent).toHaveLength(1);
+});
+
+test("自動で決まらなかった球は、そう書く", async () => {
+  await open("pitch-0003");
+  expect(caught()).toContain("自動では決まらなかった");
+  expect(mean()).toBe("—");
 });
 
 test("読み込めなければ理由を出し、読み直せる", async () => {

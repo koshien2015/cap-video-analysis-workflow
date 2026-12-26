@@ -12,6 +12,8 @@ export interface StatPitch {
   hit: boolean;
   /** スピードガンの km/h。測っていない球は null */
   speed: number | null;
+  /** 映像から求めた、捕球までの平均の km/h。求められない球は null */
+  meanSpeed: number | null;
 }
 export interface Filter {
   pitcher?: string;
@@ -39,7 +41,7 @@ export const Stats: {
   typeOf(pitch: { type: string }): string;
   filterPitches<T extends StatPitch>(pitches: T[], filter: Filter): T[];
   summarize(pitches: StatPitch[]): Summary;
-  speeds(pitches: StatPitch[]): Speeds;
+  speeds(pitches: StatPitch[], key?: "speed" | "meanSpeed"): Speeds;
   wilson(a: number, n: number): [number, number] | null;
   median(values: number[]): number;
 };

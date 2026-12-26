@@ -92,7 +92,17 @@ test("球速は測った球だけを平均し、1球も測っていなければ�
   expect(screen.getByText("平均 78.0").closest("td")?.textContent).toBe("平均 78.0 最高 781/2球で測定");
   cleanup();
   render(<GameSummary data={{ ...dashboard, pitches: pitches.map((p) => ({ ...p, speed: null })) }} gameId="g1" />);
-  expect(screen.queryByText(/球速/)).toBeNull();
+  expect(screen.queryByText(/^初速/)).toBeNull();
+});
+
+test("映像の平均球速は初速と別の列に、推定できた球の数と一緒に出す", () => {
+  const pitches = [first, { ...second, type: first.type }];
+  render(<GameSummary data={{ ...dashboard, pitches }} gameId="g1" />);
+  expect(screen.getByRole("columnheader", { name: /^平均球速/ })).toBeTruthy();
+  expect(screen.getByText("約58").closest("td")?.textContent).toBe("約581/2球で推定");
+  cleanup();
+  render(<GameSummary data={{ ...dashboard, pitches: pitches.map((p) => ({ ...p, meanSpeed: null })) }} gameId="g1" />);
+  expect(screen.queryByText(/平均球速/)).toBeNull();
 });
 
 test("集計の無い映像を開いても、次にすることが分かる", () => {

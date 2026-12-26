@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** Python の dashboard が出す dashboard.json の形。dashboard.py の VERSION と一緒に上げる。 */
-export const DASHBOARD_VERSION = "dashboard/0.4";
+export const DASHBOARD_VERSION = "dashboard/0.5";
 
 const count = z.number().int().nonnegative();
 const pair = z.tuple([z.number(), z.number()]);
@@ -41,6 +41,8 @@ const pitchSchema = z.object({
   count: ratio.nullable(),
   /** スピードガンの km/h。測っていない球は null */
   speed: z.number().nullable(),
+  /** 映像から求めた、リリースから捕球までの平均の km/h。speed は初速なので、混ぜない */
+  meanSpeed: z.number().nullable(),
 });
 
 const atBatSchema = z.object({

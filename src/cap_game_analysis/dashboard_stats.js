@@ -22,9 +22,10 @@ export const Stats = (() => {
     hit: ratio(pitches, p => p.inPlay, p => p.hit),
   });
 
-  // 測った球だけの平均と最高。何球のうち何球で測れたかを、必ず一緒に出す
-  const speeds = pitches => {
-    const known = pitches.map(p => p.speed ?? null).filter(v => v !== null);
+  // 測った球だけの平均と最高。何球のうち何球で測れたかを、必ず一緒に出す。
+  // speed はスピードガンの初速、meanSpeed は映像から求めた平均で、混ぜて集計しない
+  const speeds = (pitches, key = "speed") => {
+    const known = pitches.map(p => p[key] ?? null).filter(v => v !== null);
     return { of: [known.length, pitches.length],
       mean: known.length ? known.reduce((a, b) => a + b, 0) / known.length : null, max: known.length ? Math.max(...known) : null };
   };

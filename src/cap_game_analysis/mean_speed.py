@@ -12,14 +12,13 @@ from .config import MarksConfig
 from .course import HIP_FORWARD_M
 from .evaluate import TruthError, read_events
 from .inputs import load_inputs
-from .labels import OUTCOME_LABELS, SPEED_KMH
+from .labels import OUTCOME_LABELS, SPEED_KMH, UNCAUGHT
 from .pitches import game_config
 from .workspace import Workspace, read_json
 
 REACH_M = 0.5
 """捕手の足から、捕った手までの距離とみなす値"""
-UNCAUGHT = {OUTCOME_LABELS[k] for k in ("foul", "in_play_out", "in_play_hit", "hit_by_pitch")}
-"""捕手まで、投げたままでは届かない結果"""
+UNCAUGHT_LABELS = {OUTCOME_LABELS[key] for key in UNCAUGHT}
 
 
 def average_kmh(release: int, catch: int, fps: float, distance_m: float, behind_m: float) -> float | None:
@@ -56,7 +55,7 @@ class Catches:
             frame, source = self.auto[pitch_id], "auto"
         else:
             return Caught()
-        if outcome in UNCAUGHT:
+        if outcome in UNCAUGHT_LABELS:
             return Caught(frame, source) if source == "human" else Caught()
         bounce = self.bounces.get(pitch_id)
         if (frame is None or release is None or self.marks is None or self.behind_m is None
