@@ -84,6 +84,7 @@ def test_入力の画面に要るものを見本と同じ形で出す(tmp_path, 
     out = json.loads(capsys.readouterr().out)
     assert out == _sample("pitches.json", out)
     assert [p["caught"] for p in out["pitches"]] == [None, 58, None]
+    assert out["distanceM"] == 9.22
     assert [o["key"] for o in out["outcomes"] if not o["reaches"]] == ["foul", "in_play_out", "in_play_hit", "hit_by_pitch"]
     assert [p["release"] is None for p in out["pitches"]] == [False, False, True]
     assert not any("is_pitch" in p or "swung" in p for p in out["pitches"])

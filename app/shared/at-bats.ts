@@ -54,8 +54,16 @@ export const matchSheetSchema = z.object({
       order: order.nullable(),
       /** 始まりを人が決めたか */
       pinned: z.boolean(),
-      /** count は投げる前のボールとストライク */
-      pitches: z.array(z.object({ video: z.string(), id: z.string(), count: z.tuple([order, order]).nullable() })),
+      pitches: z.array(
+        z.object({
+          video: z.string(),
+          id: z.string(),
+          /** 投げる前のボールとストライク */
+          count: z.tuple([order, order]).nullable(),
+          /** スコアブックの同じ球の結果。無ければ空 */
+          booked: z.string(),
+        }),
+      ),
     }),
   ),
 });

@@ -20,6 +20,19 @@ function readAll(db: Database.Database, game: string): Record<string, CapPoint[]
   return found;
 }
 
+/** 人が読んだ軌道で、床に着いた最初のコマ */
+export const readBounces = (workspace: string, game: string): Record<string, number> =>
+  open(workspace, (db) =>
+    Object.fromEntries(
+      db
+        .prepare<[string], { pitch_id: string; frame: number }>(
+          "SELECT pitch_id, min(frame_index) AS frame FROM cap_points WHERE game_id = ? AND bounced = 1 GROUP BY pitch_id",
+        )
+        .all(game)
+        .map((row) => [row.pitch_id, row.frame]),
+    ),
+  );
+
 export const readCaps = (workspace: string, game: string) => open(workspace, (db) => readAll(db, game));
 
 /** 1球の読み取りを置き換え、保存した後の内容を返す。空にすると、モデルの位置に戻る。 */

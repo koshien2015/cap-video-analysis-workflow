@@ -5,8 +5,10 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { capSheetSchema, type CapChange, type CapPoint, type CapSheet } from "../../../../../shared/caps";
 import type { Job } from "../../../../../shared/jobs";
+import { EMPTY_INPUT } from "../../../../../shared/inputs";
 import sample from "../../../../../shared/samples/caps.json";
-import { offline, openScreen, type Serve } from "./test-screen";
+import pitches from "../../../../../shared/samples/pitches.json";
+import { ids, offline, openScreen, type Serve } from "./test-screen";
 
 const base = capSheetSchema.parse(sample);
 const [first] = base.pitches;
@@ -19,6 +21,8 @@ let refuse: boolean;
 let jobs: Job[];
 /** コースと姿勢が古くないかを確かめた回数 */
 let built: number;
+/** 自動で求めた捕球のコマ */
+let caught: number | null;
 const calls: string[] = [];
 
 beforeEach(() => {
@@ -36,6 +40,7 @@ beforeEach(() => {
   refuse = false;
   calls.length = 0;
   built = 0;
+  caught = null;
   const serve: Serve = (url, init) => {
     if (url.includes("/caps/")) {
       const change: CapChange = JSON.parse(String(init?.body));
@@ -54,6 +59,13 @@ beforeEach(() => {
           : [];
     }
     if (url === "/api/games") built += 1;
+    if (url.endsWith("/pitches"))
+      return Response.json({
+        ...pitches,
+        pitches: ids.map((id) => ({ ...pitches.pitches[0], id, caught })),
+        inputs: Object.fromEntries(ids.map((id) => [id, { ...EMPTY_INPUT, isPitch: true, outcome: "ball" }])),
+        bounces: {},
+      });
     if (url === "/api/jobs" || url.endsWith("/cap-track") || url.endsWith("/analysis")) return Response.json({ jobs });
     return null;
   };
@@ -126,6 +138,27 @@ test("軌道を求める仕事を始めて止められる", async () => {
   expect(await screen.findByText("キャップの軌道を求めています")).toBeTruthy();
   await userEvent.click(button("止める"));
   await waitFor(() => expect(calls).toEqual(["POST /api/games/g1/cap-track", "DELETE /api/games/g1/analysis"]));
+});
+
+const mean = () => screen.getByLabelText(/^平均 km/).textContent;
+
+test("軌道を求め終えたら、新しい捕球のコマで平均球速を出す", async () => {
+  await open("pitch-0001");
+  expect(mean()).toBe("—");
+  await userEvent.click(button("軌道をもう一度求める"));
+  await screen.findByText("キャップの軌道を求めています");
+  caught = 58;
+  jobs = [];
+  await waitFor(() => expect(mean()).toBe("約55"), { timeout: 4000 });
+});
+
+test("床に着いたコマを付けると、保存を待たずに平均球速を消す", async () => {
+  caught = 58;
+  await open("pitch-0001");
+  expect(mean()).toBe("約55");
+  await userEvent.click(button(/^54/));
+  await userEvent.keyboard("b");
+  expect(mean()).toBe("—");
 });
 
 test.each([

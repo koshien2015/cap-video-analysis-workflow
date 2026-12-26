@@ -19,7 +19,7 @@ UNCAUGHT_LABELS = {OUTCOME_LABELS[key] for key in UNCAUGHT}
 
 
 def average_kmh(release: int, catch: int, fps: float, distance_m: float) -> float | None:
-    """リリースから捕球までに、投捕間の長さをちょうど飛んだとみなす。"""
+    """リリースから捕球までに、投捕間の長さをちょうど飛んだとみなす。同じ式がアプリの shared/mean-speed.ts にもある。"""
     if catch <= release:
         return None
     kmh = distance_m / ((catch - release) / fps) * 3.6
@@ -60,6 +60,11 @@ class Catches:
         return Caught(frame, source, average_kmh(release, frame, fps, self.distance_m))
 
 
+def distance_of(ws: Workspace) -> float:
+    marks = game_config(ws).marks
+    return marks.distance_m if marks else MarksConfig.distance_m
+
+
 def load_catches(ws: Workspace) -> Catches:
     found, own = read_json(ws.reports / CATCH_FILE) or {}, load_inputs(ws)
     ranges = {e["pitch_id"]: (e["start_frame"], e["end_frame"]) for e in read_events(ws)["events"]}
@@ -67,5 +72,4 @@ def load_catches(ws: Workspace) -> Catches:
         first, end = ranges.get(pid, (0, 0))
         if frame is not None and not first <= frame < end:
             raise TruthError(f"{pid} の捕球 {frame} が、その球の区間の外にあります")
-    marks = game_config(ws).marks
-    return Catches(found.get("frames", {}), own.catch_fixes, own.bounces, marks.distance_m if marks else MarksConfig.distance_m)
+    return Catches(found.get("frames", {}), own.catch_fixes, own.bounces, distance_of(ws))

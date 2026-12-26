@@ -13,12 +13,13 @@ const sheetOf = (game: string, count: number) =>
     ...sheetSample,
     game,
     inputs: {},
+    bounces: {},
     pitches: Array.from({ length: count }, (_, i) => ({ ...template, id: `pitch-000${i + 1}` })),
   });
 const row = (seq: number, ...pitches: [string, number][]): MatchRow => ({
   ...(base.rows[0] as MatchRow),
   seq,
-  pitches: pitches.map(([video, n]) => ({ video, id: `pitch-000${n}`, count: [0, 0] })),
+  pitches: pitches.map(([video, n]) => ({ video, id: `pitch-000${n}`, count: [0, 0] as [number, number], booked: "" })),
 });
 const as = (patch: Partial<PitchInput>) => ({ ...EMPTY_INPUT, ...patch });
 const hit = as({ isPitch: true, outcome: "in_play_hit", pitchType: 0 });

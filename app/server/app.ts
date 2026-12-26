@@ -8,7 +8,7 @@ import { capChangeSchema, type CapSheet } from "../shared/caps";
 import { matchSchema, type Build } from "../shared/contract";
 import { changeSchema, type Sheet } from "../shared/inputs";
 import { registerSchema, relocateSchema, saveSettingsSchema } from "../shared/setup";
-import { readCaps, saveCaps } from "./caps";
+import { readBounces, readCaps, saveCaps } from "./caps";
 import { EngineError, type Engine } from "./engine";
 import { createJobs } from "./jobs";
 import { clipName, readMotion } from "./motion";
@@ -126,7 +126,7 @@ export function createApp({ engine, workspace, web, port, log = () => undefined 
   });
   app.get("/api/games/:game/pitches", async (req, res) => {
     const sheet = await load(req.params.game);
-    res.json({ ...sheet, inputs: readInputs(workspace, sheet.game) });
+    res.json({ ...sheet, inputs: readInputs(workspace, sheet.game), bounces: readBounces(workspace, sheet.game) });
   });
   app.put("/api/games/:game/pitches/:pitch", express.json({ limit: "16kb" }), async (req, res) => {
     const { game } = req.params;

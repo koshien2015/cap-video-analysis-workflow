@@ -31,13 +31,14 @@ from .keyframes import find_release, home_direction
 from .labels import OUTCOMES, PITCH_TYPES, SPEED_KMH, UNCAUGHT
 from .matches import Match, load_matches, save_match
 from .pitch_label import zoom_center
+from .mean_speed import distance_of
 from .measures import prepare
 from .pitches import game_config
 from .posetrack import from_pose_json
 from .video import VideoError
 from .workspace import Workspace, read_json
 
-VERSION = "engine/0.8"
+VERSION = "engine/0.9"
 
 
 @dataclass(frozen=True)
@@ -125,7 +126,7 @@ def pitches(workspace: Path, game: str) -> dict:
         found.append({"id": pid, "startFrame": e["start_frame"], "endFrame": e["end_frame"],
                       "release": find_release(pitcher, direction).frame if pitcher else None, "caught": catches.get(pid),
                       "zoom": zoom_center(track(pid, "batter"), roles, size)})
-    return {"version": VERSION, "inputsVersion": INPUTS_VERSION, "game": game, "fps": data["fps"],
+    return {"version": VERSION, "inputsVersion": INPUTS_VERSION, "game": game, "fps": data["fps"], "distanceM": distance_of(ws),
             "outcomes": [{"key": key, "label": label, "reaches": key not in UNCAUGHT} for key, label, _ in OUTCOMES],
             "pitchTypes": list(PITCH_TYPES),
             "speedKmh": list(SPEED_KMH), "pitches": found}

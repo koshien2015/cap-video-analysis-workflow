@@ -1,5 +1,5 @@
 {
-  "version": "engine/0.8",
+  "version": "engine/0.9",
   "name": "g1",
   "playedOn": "2026-12-20",
   "venue": "",
@@ -73,7 +73,8 @@
           "count": [
             0,
             0
-          ]
+          ],
+          "booked": ""
         },
         {
           "video": "g1",
@@ -81,7 +82,8 @@
           "count": [
             0,
             1
-          ]
+          ],
+          "booked": ""
         },
         {
           "video": "g1",
@@ -89,7 +91,8 @@
           "count": [
             1,
             1
-          ]
+          ],
+          "booked": ""
         },
         {
           "video": "g1",
@@ -97,7 +100,8 @@
           "count": [
             1,
             2
-          ]
+          ],
+          "booked": ""
         },
         {
           "video": "g1",
@@ -105,7 +109,8 @@
           "count": [
             1,
             2
-          ]
+          ],
+          "booked": ""
         }
       ]
     },
@@ -127,7 +132,8 @@
           "count": [
             0,
             0
-          ]
+          ],
+          "booked": ""
         }
       ]
     }

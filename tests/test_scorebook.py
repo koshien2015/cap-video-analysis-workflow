@@ -4,6 +4,7 @@ from contextlib import closing
 import pytest
 
 from cap_game_analysis import scorebook
+from cap_game_analysis.at_bat_review import match_sheet
 from cap_game_analysis.at_bat_rows import at_bats_of
 from cap_game_analysis.at_bat_rows import main as at_bats_main
 from cap_game_analysis.evaluate import TruthError
@@ -105,6 +106,9 @@ def test_入力していない球はスコアブックの1球ごとの記録で�
         rows = db.execute("SELECT outcome, pitch_type, label_source FROM pitches ORDER BY pitch_id").fetchall()
     assert rows[1] == ("見送りストライク", "カーブ", "scorebook") and rows[2] == ("空振り", "ストレート", "scorebook")
     assert rows[0][2] == rows[3][2] == "human"
+    write_json(ws.reports / "summary.json", {})
+    booked = [p["booked"] for r in match_sheet(tmp_path, "g1")["rows"] for p in r["pitches"]]
+    assert booked[1:3] == ["called_strike", "swinging_strike"]
 
 
 def test_途中から攻守が入れ替わる映像は区間ごとに結び付ける(tmp_path, online):

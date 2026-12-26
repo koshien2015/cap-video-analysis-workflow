@@ -4,23 +4,17 @@ import type { ClipModel } from "./useClip";
 import type { ScreenModel } from "./useGameScreen";
 
 /** 映像から求めた平均球速。1コマで約3km/h 変わる推定なので、整数にする。 */
-export function meanText(kmh: number | null, retiming: boolean, failed: boolean): string {
-  if (retiming) return failed ? "計算できていません" : "計算しています…";
-  return kmh === null ? "—" : `約${Math.round(kmh)}`;
-}
+export const meanText = (kmh: number | null) => (kmh === null ? "—" : `約${Math.round(kmh)}`);
 
 interface Props {
   model: ScreenModel;
   clip: ClipModel;
-  /** 自動で求めたコマ */
-  auto: number | null;
 }
 
 /** 平均球速のもとになる捕球のコマ。自動で決まらない球が多いので、畳まずに出す。 */
-export function Catch({ model, clip, auto }: Props) {
-  const { input, reaches, catchError } = model;
+export function Catch({ model, clip }: Props) {
+  const { input, reaches, caught: frame, catchError } = model;
   const fixed = input.caught !== null;
-  const frame = typeof input.caught === "number" ? input.caught : fixed || !reaches ? null : auto;
   const state =
     frame !== null
       ? `${frame} コマ目`
