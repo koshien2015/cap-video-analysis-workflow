@@ -101,7 +101,7 @@ C1516 と C1517（体育館、投手の後ろから固定カメラ、1920x1080�
 | pose | 候補の区間だけ、全フレームで人物を検出し、姿勢を推定する。追跡 ID と範囲で投手と打者を決める。区間が終わるたびに書き出す | `pitches/pitch-NNNN/{pitcher,batter}.pose.json`、`pose.done.json` |
 | verify | pose.json だけを読み、投手の足首の上がりと手首の最高速度で投球かを判定し、リリースの候補を出す。打者の手の動きから、振ったかも推定する。推論しないので、しきい値を変えてもすぐやり直せる | `verdict.json`、`detection/pitch-events.json`、`manifest.json`、`reports/review.csv` |
 | render | 区間ごとに、元の映像のままの動画を切り出す。骨格と軌道は、アプリが見るときに重ねる。動き出し・リリース候補・区間の終わり近くの3コマに骨格を重ねて並べた画像も作る（投球かを人が見分けるため） | `pitches/pitch-NNNN/clip.mp4`、`sheet.jpg` |
-| cap（アプリの解析だけ） | キャップの軌道を求める。`track-cap` と同じ | `reports/cap-auto.csv`、`reports/cap-frames/` |
+| cap（アプリの解析だけ） | キャップの軌道と、捕手が捕ったコマを求める。`track-cap` と同じ | `reports/cap-auto.csv`、`reports/catch.json`、`reports/cap-frames/` |
 
 - 前の版で解析した試合には、骨格を描き込んだ `overlay.mp4` がある。そのまま見られるが、骨格は消せない。もう一度解析すると、姿勢の推定はやり直さずに `clip.mp4` へ切り出し直し、`overlay.mp4` を消す。元の試合動画が要る。
 - フレーム番号は、動画を先頭から順にデコードした順（0始まり）で決める。時刻はパケットの PTS から取る。区間、pose.json、1球ごとの動画は同じ番号を指す。

@@ -3,6 +3,7 @@
 import io
 import json
 import shutil
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -158,7 +159,8 @@ def test_モデルがあればその位置を渡す(filmed, tmp_path, ask, monke
     model = tmp_path / "cap.onnx"
     model.write_bytes(b"x")
     monkeypatch.setattr(cap_cli, "YoloxCapDetector", lambda path, runtime: lambda images: [(0, 0, 0)] * len(images))
-    monkeypatch.setattr(cap_cli, "locate", lambda *a: {10: (50.0, 60.0), 12: (55.0, 61.0)})
+    monkeypatch.setattr(cap_cli, "plate_path", lambda *a: {10: (50.0, 60.0), 12: (55.0, 61.0)})
+    monkeypatch.setattr(cap_cli, "build_backend", lambda *a: SimpleNamespace(infer=lambda image: []))
     assert ask("track-caps", "--model", str(model))[0] == 0
     _, out = ask("caps", "--model", str(model))
     assert out["model"] and out["pitches"][0]["auto"][0] == {"frame": RELEASE + 10, "x": 50.0, "y": 60.0}

@@ -33,11 +33,12 @@ def prepare(frames: Mapping[int, np.ndarray], offset: int, step: int, region: Re
     return np.stack([now, 128 + (now - before) / 2, 128 + (now - after) / 2]).astype(np.float32)
 
 
-def candidates(frames: Mapping[int, np.ndarray], region: Region, fps: float, detector: Detector) -> list[tuple[int, float, float, float]]:
+def candidates(frames: Mapping[int, np.ndarray], region: Region, fps: float, detector: Detector,
+               last: int = LAST) -> list[tuple[int, float, float, float]]:
     """コマごとに最も確かな候補を (コマ, x, y, 信頼度) で返す。位置は元の動画の px。"""
     pace = fps / 30
     step = max(1, round(pace))
-    offsets = [k for k in range(round(FIRST * pace), round(LAST * pace) + 1, step) if all(j in frames for j in (k - step, k, k + step))]
+    offsets = [k for k in range(round(FIRST * pace), round(last * pace) + 1, step) if all(j in frames for j in (k - step, k, k + step))]
     found = []
     for i in range(0, len(offsets), BATCH):
         some = offsets[i:i + BATCH]
@@ -49,7 +50,12 @@ def candidates(frames: Mapping[int, np.ndarray], region: Region, fps: float, det
 
 def locate(frames: Mapping[int, np.ndarray], region: Region, fps: float, detector: Detector) -> dict[int, tuple[float, float]]:
     """frames の番号はリリースを 0 としたフレーム数。軌道が決まらなければ空を返す。"""
-    path = fit_path(candidates(frames, region, fps, detector))
+    return plate_path(candidates(frames, region, fps, detector), fps)
+
+
+def plate_path(found: Sequence[tuple[int, float, float, float]], fps: float) -> dict[int, tuple[float, float]]:
+    """捕球を探すために長く調べたときも、軌道は同じ範囲だけで決める。"""
+    path = fit_path([f for f in found if f[0] <= round(LAST * fps / 30)])
     return {int(k): (round(x, 1), round(y, 1)) for k, (x, y) in path.items()}
 
 
