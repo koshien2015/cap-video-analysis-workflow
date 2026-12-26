@@ -189,13 +189,13 @@ def test_アプリと取り決めた見本と同じ形で出す(tmp_path):
     ws = _marked(tmp_path, "g1", count=3)
     _points(ws)
     (ws.reports / "pitch-speeds.csv").write_text("pitch_id,kmh\npitch-0002,78\n", encoding="utf-8")
-    write_json(ws.reports / CATCH_FILE, {"version": "x", "behind_m": 2.0, "frames": {"pitch-0002": RELEASE + 18}})
+    write_json(ws.reports / CATCH_FILE, {"version": "x", "frames": {"pitch-0002": RELEASE + 18}})
     _game(tmp_path, "g2", [{"name": "相手", "from_pitch": "pitch-0001", "team": "opponent"}], 3)
     data = json.loads(json.dumps(_short(_build(tmp_path)), ensure_ascii=False))
     if os.environ.get("UPDATE_SAMPLES"):
         write_json(SAMPLE, data, indent=None)
     assert _near(data, read_json(SAMPLE))
-    assert [(p["speed"], p["meanSpeed"]) for p in data["pitches"] if p["speed"]] == [(78, pytest.approx(58.3, abs=0.1))]
+    assert [(p["speed"], p["meanSpeed"]) for p in data["pitches"] if p["speed"]] == [(78, pytest.approx(55.3, abs=0.1))]
 
 
 def test_床に着いてからベースに届いた球はコースを出さない(tmp_path):

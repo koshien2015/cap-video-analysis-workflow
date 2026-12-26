@@ -1,11 +1,8 @@
 import numpy as np
-import pytest
 
 from cap_game_analysis.backends import Person
-from cap_game_analysis.camera import solve_camera
 from cap_game_analysis.cap_cli import run
-from cap_game_analysis.catch import CATCH_FILE, Hands, behind_of, catch_offset, extend, follow_catcher, observe
-from cap_game_analysis.config import MarksConfig
+from cap_game_analysis.catch import CATCH_FILE, Hands, catch_offset, extend, follow_catcher, observe
 from cap_game_analysis.course import read_points
 from cap_game_analysis.workspace import read_json
 from helpers import person
@@ -73,19 +70,6 @@ def test_捕手は頭が最も低い人で手前の投手と途中で入れ替�
     assert follow_catcher({8: [pitcher], 9: []}, (400, 300), 400) == {}
 
 
-MARKS = MarksConfig(rubber=((0.2526, 0.9315), (0.413, 0.962)), plate=((0.572, 0.489), (0.655, 0.494)))
-
-
-def test_足元の位置からベースの何m後ろにいるかを出す():
-    camera = solve_camera(MARKS, (1920, 1080))
-    points = np.zeros((17, 2))
-    points[15], points[16] = camera.project(np.array([[-0.3, 2.0, 0.08], [0.3, 2.0, 0.08]]))
-    seen = {k: Person((0, 0, 1, 1), 1, points, np.ones(17)) for k in range(8, 20)}
-    assert behind_of(seen, camera, 1) == pytest.approx(2.0, abs=0.01)
-    points[15:] = camera.project(np.array([[0, -4.0, 0.08], [0, -4.0, 0.08]]))
-    assert behind_of(seen, camera, 1) is None  # ベースより手前なら、ほかの人の足
-
-
 class Pose:
     """切り出した範囲の (x, y) に両手を置いた捕手だけを返す。"""
 
@@ -109,8 +93,8 @@ def test_切り出した範囲の位置を元の動画の位置に直して比�
     view = (1000, 200, 400, 300)
     path = {k: (1000.0 + 10 * k, 350.0) for k in range(4, 21)}
     pose = Pose((180 + 100, 150 + 100))  # 切り出しは、左上を view より幅と高さの 1/4、1/3 だけ広げる
-    seen = observe(frames, view, path, 30, pose, solve_camera(MARKS, (1920, 1080)))
-    assert seen.offset == 17
+    seen = observe(frames, view, path, 30, pose)
+    assert seen == 17
     assert pose.calls == 22 - 8 + 1  # 軌道の最後の2コマ後より先は、推定しない
 
 
@@ -124,5 +108,5 @@ def test_解析では捕球のコマを元の動画の番号で書き出しベ�
     run(w, video, lambda m: None, _moving, pose=Pose((10, 10)))
     assert read_points(w.reports / "cap-auto.csv") == before
     written = read_json(w.reports / CATCH_FILE)
-    assert set(written) == {"version", "behind_m", "frames"}
+    assert set(written) == {"version", "frames"}
     assert all(frame > RELEASE for frame in written["frames"].values())

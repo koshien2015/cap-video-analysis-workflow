@@ -196,7 +196,7 @@ const mean = () => screen.getByLabelText(/^平均 km/).textContent;
 test("自動の捕球と平均球速を、スピードガンの初速とは別の欄に出す", async () => {
   await open("pitch-0002");
   expect(caught()).toContain("捕球 58 コマ目（自動）");
-  await waitFor(() => expect(mean()).toBe("約58"));
+  await waitFor(() => expect(mean()).toBe("約55"));
   expect(screen.getByLabelText(/^初速/)).toHaveProperty("value", "");
 });
 
@@ -229,7 +229,7 @@ test("リリースより前のコマは捕球にせず、理由を出す", async
 
 test("直した後は、計算し直すまで前の平均球速を出さない", async () => {
   await open("pitch-0002");
-  await waitFor(() => expect(mean()).toBe("約58"));
+  await waitFor(() => expect(mean()).toBe("約55"));
   fresh = false;
   await userEvent.click(button("捕球なし"));
   expect(mean()).toBe("計算しています…");

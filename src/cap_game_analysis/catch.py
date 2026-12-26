@@ -7,12 +7,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 
 import numpy as np
 
 from .backends import KEYPOINT_NAMES, Person, PoseBackend
-from .camera import Camera
 from .cap_path import MIN_SCORE, TOLERANCE_PX, Found
 from .workspace import Workspace, write_json
 
@@ -32,26 +30,16 @@ MAX_MISSES = 2
 CURVE_POINTS = 8
 FINGERS = 0.5
 """手首から指先までの長さ（前腕に対する比）"""
-MIN_WRIST, MIN_ANKLE = 0.15, 0.4
+MIN_WRIST = 0.15
 MIN_HEIGHT, MAX_JUMP = 0.2, 0.15
 """捕手とみなす枠の高さの下限と、次のコマまでに動く距離の上限（範囲の高さと幅に対する比）"""
 SEEDS = 6
-ANKLE_M, MAX_BEHIND_M = 0.08, 6.0
 
 Point = tuple[float, float]
 View = tuple[int, int, int, int]
 Hands = Mapping[int, Sequence[tuple[np.ndarray, np.ndarray]]]
 """コマごとの、手首と指先の位置"""
 _ELBOWS_WRISTS = [(KEYPOINT_NAMES.index(f"{s}_elbow"), KEYPOINT_NAMES.index(f"{s}_wrist")) for s in ("left", "right")]
-_ANKLES = [KEYPOINT_NAMES.index(f"{s}_ankle") for s in ("left", "right")]
-
-
-@dataclass(frozen=True)
-class Seen:
-    offset: int | None
-    """捕球のコマ。リリースからのフレーム数"""
-    behind_m: float | None
-    """捕手の足元が、ベースの前の辺から何m後ろか"""
 
 
 def _curve(path: Mapping[int, Point]) -> np.ndarray:
@@ -127,19 +115,10 @@ def _hands_of(p: Person) -> list[tuple[np.ndarray, np.ndarray]]:
     return [(points[w], points[w] + FINGERS * (points[w] - points[e])) for e, w in _ELBOWS_WRISTS if p.scores[w] > MIN_WRIST]
 
 
-def behind_of(catcher: Mapping[int, Person], camera: Camera, step: int) -> float | None:
-    """構えている間の、両足の位置の中央値。keypoints は元の動画の px。"""
-    found = [float(camera.at_height(p.keypoints[a], ANKLE_M)[1]) for k, p in catcher.items() if k < EARLIEST * step
-             for a in _ANKLES if p.scores[a] > MIN_ANKLE]
-    behind = float(np.median(found)) if found else None
-    return behind if behind is not None and 0 < behind < MAX_BEHIND_M else None
-
-
-def observe(frames: Mapping[int, np.ndarray], view: View, path: Mapping[int, Point], fps: float, pose: PoseBackend,
-            camera: Camera) -> Seen:
-    """frames と path の番号は、リリースを 0 としたフレーム数。"""
+def observe(frames: Mapping[int, np.ndarray], view: View, path: Mapping[int, Point], fps: float, pose: PoseBackend) -> int | None:
+    """捕球のコマ。frames と path の番号も、リリースを 0 としたフレーム数。"""
     if not path:
-        return Seen(None, None)
+        return None
     x, y, w, h = view
     left, top, step, people = max(0, x - w // 4), max(0, y - h // 3), max(1, round(fps / 30)), {}
     height = 0
@@ -149,10 +128,9 @@ def observe(frames: Mapping[int, np.ndarray], view: View, path: Mapping[int, Poi
             height, people[k] = image.shape[0], pose.infer(image)
     catcher = {k: Person(p.box, p.box_score, p.keypoints + (left, top), p.scores)
                for k, p in follow_catcher(people, (w, h), height).items()}
-    return Seen(catch_offset(path, {k: _hands_of(p) for k, p in catcher.items()}, w, step), behind_of(catcher, camera, step))
+    return catch_offset(path, {k: _hands_of(p) for k, p in catcher.items()}, w, step)
 
 
-def write_catches(ws: Workspace, frames: Mapping[str, int], behind: Sequence[float]) -> None:
-    """frames は、元の動画の番号。足が隠れると大きく外れるので、距離は映像ごとの中央値を使う。"""
-    write_json(ws.reports / CATCH_FILE, {"version": CATCH_VERSION, "behind_m": round(float(np.median(behind)), 2) if behind else None,
-                                         "frames": dict(sorted(frames.items()))})
+def write_catches(ws: Workspace, frames: Mapping[str, int]) -> None:
+    """frames は、元の動画の番号。"""
+    write_json(ws.reports / CATCH_FILE, {"version": CATCH_VERSION, "frames": dict(sorted(frames.items()))})
