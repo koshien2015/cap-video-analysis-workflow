@@ -5,6 +5,9 @@ CREATE TABLE cap_points (
   game_id TEXT NOT NULL, pitch_id TEXT NOT NULL, frame_index INTEGER NOT NULL, x REAL NOT NULL, y REAL NOT NULL,
   bounced INTEGER NOT NULL, PRIMARY KEY (game_id, pitch_id, frame_index)
 );
+CREATE TABLE catch_fixes (
+  game_id TEXT NOT NULL, pitch_id TEXT NOT NULL, catch_frame INTEGER, PRIMARY KEY (game_id, pitch_id)
+);
 CREATE TABLE imports (
   game_id TEXT NOT NULL, name TEXT NOT NULL, file_hash TEXT NOT NULL, rows_hash TEXT NOT NULL, imported_at TEXT NOT NULL,
   PRIMARY KEY (game_id, name)
@@ -35,4 +38,4 @@ CREATE TABLE videos (
   game_id TEXT PRIMARY KEY, path TEXT NOT NULL, video_id TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL,
   duration_sec REAL NOT NULL
 );
-PRAGMA user_version = 6;
+PRAGMA user_version = 7;

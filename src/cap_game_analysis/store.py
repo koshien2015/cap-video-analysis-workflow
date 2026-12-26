@@ -19,6 +19,7 @@ from .course import COURSE_VERSION
 from .course_rows import PRACTICE
 from .evaluate import TruthError, read_events
 from .matches import match_of
+from .mean_speed import load_catches
 from .measures import Flight, measures
 from .pitches import game_config, iter_throws
 from .workspace import Workspace
@@ -35,7 +36,8 @@ CREATE TABLE pitches (
   pitch_key TEXT PRIMARY KEY, game_id TEXT NOT NULL REFERENCES games, pitcher_id TEXT NOT NULL REFERENCES pitchers,
   pitch_id TEXT NOT NULL, seq INTEGER NOT NULL, pitch_type TEXT, outcome TEXT, outcome_group TEXT NOT NULL,
   release_sec REAL, throwing_hand TEXT, note TEXT, label_source TEXT, at_bat_key TEXT REFERENCES at_bats, at_bat_pitch INTEGER,
-  balls INTEGER, strikes INTEGER, speed_kmh REAL, UNIQUE (game_id, pitch_id)
+  balls INTEGER, strikes INTEGER, speed_kmh REAL,
+  catch_frame INTEGER, catch_source TEXT, mean_kmh REAL, UNIQUE (game_id, pitch_id)
 );
 CREATE TABLE at_bats (
   at_bat_key TEXT PRIMARY KEY, game_id TEXT NOT NULL REFERENCES games, seq INTEGER NOT NULL, inning INTEGER, half TEXT,
@@ -56,7 +58,9 @@ CREATE TABLE trajectory (
 );
 """
 """balls と strikes は、投げる前のカウント。確かに言えない球は NULL。label_source は結果と球種の出どころ。
-speed_kmh はスピードガンの表示を手で入れた値。測っていない球は NULL。
+speed_kmh はスピードガンの表示を手で入れた値。測っていない球は NULL。初速なので、mean_kmh とは比べない。
+catch_frame は捕手が捕ったコマ（元の動画の番号）で、catch_source は auto か human。human で NULL なら、人が「捕球なし」とした球。
+mean_kmh はリリースから捕球までの平均の推定。
 metrics の at_sec はリリースからの秒。1球に1つの値は NULL。
 release_error は、リリースを1フレームずらしたときに値が変わる大きさ。
 courses と trajectory の位置は m。カメラが1台なので、奥行きを仮定した推定。"""
@@ -125,6 +129,7 @@ def _add_pitches(db: sqlite3.Connection, ws: Workspace, places: dict[tuple[str, 
     game, config, fps = ws.root.name, game_config(ws), read_events(ws)["fps"]
     people = {s.name: s.person or f"{game}_{s.name}" for s in config.pitchers}
     order: dict[str, int] = {}
+    catches = load_catches(ws)
     with measures(ws) as measured:
         for original in iter_throws(ws):
             at_bat, _, place = places.get((game, original.pitch_id), (None, None, None))
@@ -133,12 +138,14 @@ def _add_pitches(db: sqlite3.Connection, ws: Workspace, places: dict[tuple[str, 
             pitcher = people.get(name, f"{game}_{name}")
             order[pitcher] = order.get(pitcher, 0) + 1
             key, body = f"{game}/{pid}", measured.body(original)
+            caught = catches.of(pid, body.release, body.fps, pitch.outcome)
             db.execute("INSERT OR IGNORE INTO pitchers VALUES (?,?,?)", (pitcher, name, ""))
-            db.execute("INSERT INTO pitches VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+            db.execute("INSERT INTO pitches VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
                 key, game, pitcher, pid, order[pitcher], pitch.pitch_type or None, pitch.outcome or None, pitch.group,
                 None if body.release is None else body.release / fps, body.hand,
                 "・".join(v for v in (body.reason, pitch.memo) if v) or None,
-                source, at_bat, place and place.number, *(place.count if place and place.count else (None, None)), pitch.speed_kmh))
+                source, at_bat, place and place.number, *(place.count if place and place.count else (None, None)), pitch.speed_kmh,
+                caught.frame, caught.source, caught.kmh))
             db.executemany("INSERT INTO metrics VALUES (?,?,?,?,?,?)", (
                 (key, m.name, m.at_sec, m.value, m.release_error, m.version) for m in body.metrics))
             if config.marks and body.release is not None and pitch.outcome != PRACTICE:

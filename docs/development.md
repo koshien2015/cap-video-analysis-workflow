@@ -83,6 +83,7 @@ pitcher-report --workspace analysis-workspace     # 全試合のSQLiteと投手�
 - `better-sqlite3` は版12を使う。版13は出来合いの部品が付かず、開発の道具が無い PC では入らない。
 - 割合の式は `dashboard_stats.js` だけに書く。アプリと、ファイル1つの HTML の両方が読む。
 - 分析が古いかは、`dashboard.py` の `_source` が、設定、解析の結果、入力、プログラムから決める。
+- 捕球のコマは `catch.py` が決め、平均球速は `mean_speed.py` が計算する。軌道と同じ工程（`stages/cap.json`）なので、規則を変えたら `CATCH_VERSION` を上げる。スピードガンの初速とは別の数値で、同じ欄や同じ平均に混ぜない。
 
 ```bash
 yarn --cwd app dev:api      # API。変更すると再起動する

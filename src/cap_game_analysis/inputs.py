@@ -1,4 +1,4 @@
-"""人が入力したもの（投球かどうか、結果、球種、球速、リリースの直し、キャップの位置、打席の区切り）と動画の場所を inputs.sqlite に置く。
+"""人が入力したもの（投球かどうか、結果、球種、球速、リリースの直し、キャップの位置、打席の区切り、捕球の直し）と動画の場所を inputs.sqlite に置く。
 
     inputs --workspace analysis-workspace                    # 入力の件数を見る
     inputs --workspace analysis-workspace --export 控え       # 試合ごとの CSV に書き出す
@@ -29,7 +29,7 @@ from .labels import OUTCOME_LABELS, PITCH_TYPES, SPEED_KMH
 from .workspace import Workspace, read_json
 
 FILE = "inputs.sqlite"
-VERSION = 6
+VERSION = 7
 """上げたら、app/shared/inputs.ts の INPUTS_VERSION も合わせる"""
 SCHEMAS = {1: """
 CREATE TABLE pitch_truth (
@@ -74,11 +74,16 @@ CREATE TABLE matches (match_id INTEGER PRIMARY KEY, name TEXT NOT NULL, played_o
 CREATE TABLE match_videos (
   game_id TEXT PRIMARY KEY, match_id INTEGER NOT NULL REFERENCES matches, position INTEGER NOT NULL
 );
+""", 7: """
+CREATE TABLE catch_fixes (
+  game_id TEXT NOT NULL, pitch_id TEXT NOT NULL, catch_frame INTEGER, PRIMARY KEY (game_id, pitch_id)
+);
 """}
 """版ごとに足す表。前の版の SQLite には、足りない版の分だけを順に足す。"""
 """game_id は映像1本（games の下のフォルダ）。何本かをまとめた試合は matches で、読み書きは matches.py が行う。
 is_pitch と pitch_type の NULL、outcome の空文字は「まだ選んでいない」。
 at_bat_fixes は打席の最初の球で、book_order はスコアブックのその攻撃の何番目の打席か（0始まり）。NULL は区切りだけを決めたもの。
+catch_fixes は人が決めた捕球のコマ。NULL は「捕球なし」で、行が無ければ自動の判定を使う。
 pitch_speeds は、球速が分かる球だけ。pitch_results の列にすると、球速の無い CSV を取り込んだときに消える。
 imports の rows_hash は、取り込んだ直後の表の中身。今の中身と違えば、CSV 以外から直されている。"""
 
@@ -105,6 +110,8 @@ class Inputs:
     """スピードガンの表示（km/h）。分かる球だけ"""
     at_bats: dict[str, int | None]
     """人が決めた打席の最初の球 → スコアブックの何番目の打席か"""
+    catch_fixes: dict[str, int | None]
+    """人が決めた捕球のコマ。None は「捕球なし」"""
 
 
 def _truth_rows(path: Path) -> list[Row]:
@@ -154,6 +161,15 @@ def _at_bat_rows(path: Path) -> list[Row]:
     return [(pid, int(order) if order else None) for pid, order in rows.items()]
 
 
+def _catch_rows(path: Path) -> list[Row]:
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        rows = {r["pitch_id"]: (r["catch_frame"] or "").strip() for r in csv.DictReader(f)}
+    for pid, frame in rows.items():
+        if frame and not frame.isdigit():
+            raise TruthError(f"{pid} の捕球のコマが分かりません: {frame}")
+    return [(pid, int(frame) if frame else None) for pid, frame in rows.items()]
+
+
 def _point_rows(path: Path) -> list[Row]:
     bounces = read_bounces(path)
     return [(pid, frame, x, y, int(pid in bounces and frame >= bounces[pid]))
@@ -175,6 +191,7 @@ SOURCES = {
     READ_POINTS: _Source("cap_points", (*FIELDS, BOUNCED), _point_rows),
     "pitch-speeds.csv": _Source("pitch_speeds", ("pitch_id", "kmh"), _speed_rows),
     "at-bat-fixes.csv": _Source("at_bat_fixes", ("pitch_id", "book_order"), _at_bat_rows),
+    "catch-fixes.csv": _Source("catch_fixes", ("pitch_id", "catch_frame"), _catch_rows),
 }
 
 
@@ -251,10 +268,10 @@ def prepare_inputs(ws: Workspace) -> None:
 def load_inputs(ws: Workspace, force: bool = False) -> Inputs:
     path = inputs_path(ws)
     if not path.is_file() and not any((ws.reports / name).is_file() for name in SOURCES):
-        return Inputs(None, {}, {}, {}, {}, {}, {})
+        return Inputs(None, {}, {}, {}, {}, {}, {}, {})
     with open_inputs(path) as db:
         _import_changed(db, ws, force)
-        truth, results, fixes, caps, speeds, at_bats = (_rows(db, s.table, ws.root.name) for s in SOURCES.values())
+        truth, results, fixes, caps, speeds, at_bats, catches = (_rows(db, s.table, ws.root.name) for s in SOURCES.values())
     points: dict[str, dict[int, Point]] = {}
     bounces: dict[str, int] = {}
     for pid, frame, x, y, bounced in caps:
@@ -262,7 +279,7 @@ def load_inputs(ws: Workspace, force: bool = False) -> Inputs:
         if bounced:
             bounces.setdefault(pid, frame)
     return Inputs({pid: None if v is None else bool(v) for pid, v, _ in truth} or None,
-                  {pid: Result(*r) for pid, *r in results}, dict(fixes), points, bounces, dict(speeds), dict(at_bats))
+                  {pid: Result(*r) for pid, *r in results}, dict(fixes), points, bounces, dict(speeds), dict(at_bats), dict(catches))
 
 
 @dataclass(frozen=True)
@@ -416,7 +433,7 @@ def main(argv: list[str] | None = None) -> int:
             own = load_inputs(ws)
             print(f"{ws.root.name}: 投球 {sum(v is True for v in (own.truth or {}).values())}、結果 {sum(bool(r.outcome) for r in own.results.values())}、"
                   f"球種 {sum(r.pitch_type is not None for r in own.results.values())}、球速 {len(own.speeds)}、リリースの直し {len(own.release_fixes)}、"
-                  f"キャップの位置 {len(own.points)}球、打席の直し {len(own.at_bats)}")
+                  f"キャップの位置 {len(own.points)}球、打席の直し {len(own.at_bats)}、捕球の直し {len(own.catch_fixes)}")
         return 0
     except TruthError as exc:
         print(f"エラー: {exc}", file=sys.stderr)

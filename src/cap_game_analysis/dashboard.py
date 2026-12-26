@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .catch import CATCH_FILE
 from .config import ConfigError
 from .console import tolerate_unprintable
 from .course import AUTO_POINTS, METRICS
@@ -162,7 +163,8 @@ def _source(workspace: Path) -> str:
     if (workspace / FILE).is_file():
         found.update((workspace / FILE).read_bytes())
     files = [f for d in games for f in (d / "config.json", d / "config.used.json", d / "detection" / "pitch-events.json",
-                                        d / "reports" / AUTO_POINTS, *sorted((d / "pitches").glob("*/*.pose.json")))]
+                                        d / "reports" / AUTO_POINTS, d / "reports" / CATCH_FILE,
+                                        *sorted((d / "pitches").glob("*/*.pose.json")))]
     for f in (*files, *sorted(p for p in Path(__file__).parent.iterdir() if p.is_file())):
         if f.is_file():
             stat = f.stat()

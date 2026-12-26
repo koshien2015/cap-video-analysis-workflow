@@ -4,6 +4,7 @@
     track-cap --out analysis-workspace/games/c1516 --evaluate          # reports/cap-truth.csv を集計する
 
 --detector に学習したモデル（ONNX）を渡すと、ホームベース付近はモデルで求め、位置を reports/cap-auto.csv に書く。
+捕手が捕ったコマも求め、reports/catch.json に書く。
 軌道が決まらない球は書かずに知らせる。その球だけ、cap-sheet --missing で画像にして人か AI が読む。
 
 元の試合動画が要る（1球ごとの動画は圧縮し直していて、小さなキャップがつぶれるため）。
@@ -22,11 +23,13 @@ from pathlib import Path
 
 import numpy as np
 
-from .backends import BackendError
+from .backends import BackendError, PoseBackend, build_backend
+from .camera import solve_camera
 from .cap_dataset import region_of
-from .cap_detector import DETECTOR_VERSION, Detector, YoloxCapDetector, locate
+from .cap_detector import DETECTOR_VERSION, Detector, YoloxCapDetector, candidates, locate, plate_path
 from .cap_review import view_of, write_frames, write_index
 from .captrack import AFTER, BEFORE, CAPTRACK_VERSION, CapPoint, CapTrack, composite, foreground, track_cap
+from .catch import CATCH_VERSION, SEARCH_LAST, extend, observe, write_catches
 from .config import ConfigError, RuntimeConfig, digest, parse_config
 from .console import tolerate_unprintable
 from .course import AUTO_POINTS, FIELDS
@@ -143,7 +146,8 @@ def _write_points(path: Path, points: dict[str, dict[int, tuple[float, float]]])
         csv.writer(f).writerows([FIELDS, *((pid, frame, x, y) for pid, own in sorted(points.items()) for frame, (x, y) in sorted(own.items()))])
 
 
-def run(ws: Workspace, video: Path, log, detector: Detector | None = None, tick: Tick = no_tick) -> Path:
+def run(ws: Workspace, video: Path, log, detector: Detector | None = None, tick: Tick = no_tick, pose: PoseBackend | None = None) -> Path:
+    """pose を渡すと、捕球のコマも求める。"""
     data = read_events(ws)
     if fingerprint(video) != data["video_id"]:
         raise VideoError(f"解析したときと違う動画です: {video}")
@@ -159,6 +163,11 @@ def run(ws: Workspace, video: Path, log, detector: Detector | None = None, tick:
     view = marks and view_of(marks, info.width, info.height)
     found: dict[str, dict[int, tuple[float, float]]] = {}
     cut: dict[str, dict] = {}
+    catches: dict[str, int] = {}
+    behind: list[float] = []
+    camera = solve_camera(marks, (info.width, info.height)) if marks and detector and pose else None
+    pace = info.fps / 30
+    after = max(AFTER, round(SEARCH_LAST * pace) + max(1, round(pace))) if camera else AFTER
     finished = 0
 
     def process(window: dict, frames: dict[int, np.ndarray]) -> None:
@@ -166,10 +175,21 @@ def run(ws: Workspace, video: Path, log, detector: Detector | None = None, tick:
         if view:
             pid, release = window["pid"], window["release"]
             cut[pid] = {"release": release, "frames": write_frames(ws, pid, release, frames, view, info.fps)}
-        plate = None if detector is None or region is None else locate(frames, region, info.fps, detector)
+        plate = None
+        if detector and region:
+            if camera and pose and view:
+                seen = candidates(frames, region, info.fps, detector, SEARCH_LAST)
+                plate = plate_path(seen, info.fps)
+                caught = observe(frames, view, extend(plate, seen, max(1, round(pace))), info.fps, pose, camera)
+                if caught.offset is not None:
+                    catches[window["pid"]] = window["release"] + caught.offset
+                if caught.behind_m is not None:
+                    behind.append(caught.behind_m)
+            else:
+                plate = locate(frames, region, info.fps, detector)
         if plate:
             found[window["pid"]] = {window["release"] + k: at for k, at in plate.items()}
-        _process(ws, window, frames, direction, plate)
+        _process(ws, window, {k: f for k, f in frames.items() if k <= AFTER}, direction, plate)
         log(f"cap: {window['pid']}")
         finished += 1
         tick("cap", finished, len(done))
@@ -177,13 +197,13 @@ def run(ws: Workspace, video: Path, log, detector: Detector | None = None, tick:
     waiting, active = _windows(ws, data, direction), []
     done = [w["pid"] for w in waiting]
     tick("cap", 0, len(done))
-    wanted = {w["release"] + k for w in waiting for k in range(-BEFORE, AFTER + 1)}
+    wanted = {w["release"] + k for w in waiting for k in range(-BEFORE, after + 1)}
     for index, frame in iter_picked(info, wanted, config.runtime.ffmpeg_threads):
         while waiting and index >= waiting[0]["release"] - BEFORE:
             active.append((waiting.pop(0), {}))
         for window, frames in active:
             frames[index - window["release"]] = frame
-        while active and index >= active[0][0]["release"] + AFTER:
+        while active and index >= active[0][0]["release"] + after:
             window, frames = active.pop(0)
             process(window, frames)
         if not waiting and not active:
@@ -197,12 +217,15 @@ def run(ws: Workspace, video: Path, log, detector: Detector | None = None, tick:
         _write_points(ws.reports / AUTO_POINTS, found)
         unknown = [pid for pid in done if pid not in found]
         log(f"ベース付近の軌道: {len(found)}/{len(done)}球" + (f"。決まらなかった球: {', '.join(unknown)}" if unknown else ""))
+    if camera:
+        write_catches(ws, catches, behind)
+        log(f"捕球のコマ: {len(catches)}/{len(done)}球")
     return _write_page(ws, data, [pid for pid in done if (ws.reports / "cap-tracks" / f"{pid}.jpg").is_file()])
 
 
 def _tracked_key(ws: Workspace, model: Path) -> str:
     found = model.stat() if model.is_file() else None
-    return digest([CAPTRACK_VERSION, DETECTOR_VERSION, ws.stage_digest("verify"), game_config(ws).marks,
+    return digest([CAPTRACK_VERSION, DETECTOR_VERSION, CATCH_VERSION, ws.stage_digest("verify"), game_config(ws).marks,
                    found and [found.st_size, found.st_mtime_ns]])
 
 
@@ -218,7 +241,9 @@ def track_game(ws: Workspace, model: Path, log, tick: Tick) -> Path:
         raise VideoError(f"{ws.root.name} の動画が見つかりません。設定の画面で選び直してください")
     marks_of(ws)
     key, started = _tracked_key(ws, model), time.perf_counter()
-    page = run(ws, Path(video.path), log, YoloxCapDetector(model, game_config(ws).runtime) if model.is_file() else None, tick)
+    config, found = game_config(ws), model.is_file()
+    page = run(ws, Path(video.path), log, YoloxCapDetector(model, config.runtime) if found else None, tick,
+               build_backend(config.models, config.runtime) if found else None)
     ws.mark_stage(STAGE, key, {"seconds": round(time.perf_counter() - started, 2)})
     return page
 
@@ -272,8 +297,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.evaluate:
             print(evaluate(ws))
             return 0
-        detector = YoloxCapDetector(args.detector, RuntimeConfig(device=args.device)) if args.detector else None
-        print(run(ws, args.video, lambda m: print(m, file=sys.stderr, flush=True), detector))
+        runtime = RuntimeConfig(device=args.device)
+        detector = YoloxCapDetector(args.detector, runtime) if args.detector else None
+        pose = build_backend(game_config(ws).models, runtime) if detector else None
+        print(run(ws, args.video, lambda m: print(m, file=sys.stderr, flush=True), detector, pose=pose))
         return 0
     except (TruthError, ConfigError, VideoError, BackendError) as exc:
         print(f"エラー: {exc}", file=sys.stderr)

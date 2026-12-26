@@ -1,0 +1,116 @@
+import sqlite3
+from contextlib import closing
+
+import pytest
+
+from cap_game_analysis.catch import CATCH_FILE
+from cap_game_analysis.evaluate import TruthError, read_events
+from cap_game_analysis.inputs import inputs_path, load_inputs
+from cap_game_analysis.mean_speed import average_kmh, load_catches
+from cap_game_analysis.store import build_database
+from cap_game_analysis.dashboard import _source
+from cap_game_analysis.workspace import write_json
+from test_dashboard import _marked, _points
+
+KEY = "pitch-0002"
+
+
+def test_飛んだ距離と時間から平均を出す():
+    # 9.22 - 1.0 + 2.0 - 0.5 = 9.72m を 0.6秒
+    assert average_kmh(100, 118, 30, 9.22, 2.0) == pytest.approx(58.3, abs=0.05)
+    assert average_kmh(200, 236, 60, 9.22, 2.0) == pytest.approx(58.3, abs=0.05)
+
+
+@pytest.mark.parametrize("catch", [100, 90, 101, 400])
+def test_リリースより前や有り得ない速さは出さない(catch):
+    assert average_kmh(100, catch, 30, 9.22, 2.0) is None
+
+
+@pytest.fixture
+def ws(tmp_path):
+    ws = _marked(tmp_path, "g1", count=4)
+    _points(ws)
+    load_inputs(ws)
+    return ws
+
+
+def _auto(ws, frame, behind=2.0):
+    write_json(ws.reports / CATCH_FILE, {"version": "x", "behind_m": behind, "frames": {KEY: frame}})
+
+
+def _set(ws, sql, *values):
+    with closing(sqlite3.connect(inputs_path(ws))) as db, db:
+        db.execute(sql, values)
+
+
+def _fix(ws, frame):
+    _set(ws, "INSERT OR REPLACE INTO catch_fixes VALUES ('g1', ?, ?)", KEY, frame)
+
+
+def _row(tmp_path):
+    build_database(tmp_path / "games", tmp_path / "cap.sqlite")
+    with closing(sqlite3.connect(tmp_path / "cap.sqlite")) as db:
+        return db.execute("SELECT release_sec, catch_frame, catch_source, mean_kmh, speed_kmh FROM pitches WHERE pitch_id = ?", (KEY,)).fetchone()
+
+
+def _outcome(ws, outcome):
+    _set(ws, "INSERT OR REPLACE INTO pitch_results VALUES ('g1', ?, ?, 0, '')", KEY, outcome)
+
+
+def test_自動の捕球から平均を出しスピードガンの値とは別に入れる(tmp_path, ws):
+    _outcome(ws, "ball")
+    assert _row(tmp_path)[1:] == (None, None, None, None)
+    release = round(_row(tmp_path)[0] * read_events(ws)["fps"])
+    _auto(ws, release + 18)
+    _set(ws, "INSERT INTO pitch_speeds VALUES ('g1', ?, 92)", KEY)
+    assert _row(tmp_path)[1:] == (release + 18, "auto", pytest.approx(58.3, abs=0.1), 92)
+
+
+def test_人の直しを優先し捕球なしなら平均を出さない(tmp_path, ws):
+    _outcome(ws, "swinging_strike")
+    release = round(_row(tmp_path)[0] * read_events(ws)["fps"])
+    _auto(ws, release + 15)
+    _fix(ws, release + 18)
+    assert _row(tmp_path)[1:4] == (release + 18, "human", pytest.approx(58.3, abs=0.1))
+    _fix(ws, None)
+    assert _row(tmp_path)[1:4] == (None, "human", None)
+
+
+@pytest.mark.parametrize("outcome", ["foul", "in_play_out", "in_play_hit", "hit_by_pitch"])
+def test_捕手まで届いていない球は自動の捕球を使わない(tmp_path, ws, outcome):
+    _outcome(ws, "ball")
+    release = round(_row(tmp_path)[0] * read_events(ws)["fps"])
+    _auto(ws, release + 18)
+    _outcome(ws, outcome)
+    assert _row(tmp_path)[1:4] == (None, None, None)
+
+
+def test_捕球の前に床に着いた球と捕手の位置が分からない映像は平均を出さない(tmp_path, ws):
+    _outcome(ws, "ball")
+    release = round(_row(tmp_path)[0] * read_events(ws)["fps"])
+    _auto(ws, release + 18, behind=None)
+    assert _row(tmp_path)[1:4] == (release + 18, "auto", None)
+    _auto(ws, release + 18)
+    _set(ws, "UPDATE cap_points SET bounced = 1 WHERE pitch_id = ? AND frame_index = "
+             "(SELECT max(frame_index) FROM cap_points WHERE pitch_id = ? AND frame_index < ?)", KEY, KEY, release + 18)
+    assert _row(tmp_path)[1:4] == (release + 18, "auto", None)
+
+
+def test_区間の外の直しは知らせる(ws):
+    _fix(ws, 10 ** 6)
+    with pytest.raises(TruthError, match=KEY):
+        load_catches(ws)
+
+
+def test_捕球が変わればページを作り直す(tmp_path, ws):
+    before = _source(tmp_path)
+    _auto(ws, 60)
+    assert _source(tmp_path) != before
+
+
+def test_捕球の直しをCSVで取り込める(ws):
+    (ws.reports / "catch-fixes.csv").write_text(f"pitch_id,catch_frame\n{KEY},55\npitch-0003,\n", encoding="utf-8")
+    assert load_inputs(ws).catch_fixes == {KEY: 55, "pitch-0003": None}
+    (ws.reports / "catch-fixes.csv").write_text(f"pitch_id,catch_frame\n{KEY},x\n", encoding="utf-8")
+    with pytest.raises(TruthError, match="捕球"):
+        load_inputs(ws)
