@@ -79,7 +79,7 @@ def test_アプリと取り決めたJSONの見本と同じ形で出す(tmp_path,
 def test_入力の画面に要るものを見本と同じ形で出す(tmp_path, capsys):
     ws = _analyzed(tmp_path, "g1", pitchers=[])
     (ws.pitch_dir("pitch-0003") / "pitcher.pose.json").unlink()
-    write_json(ws.reports / CATCH_FILE, {"version": "x", "behind_m": 2.0, "frames": {"pitch-0002": 58}})
+    write_json(ws.reports / CATCH_FILE, {"version": "x", "frames": {"pitch-0002": 58}})
     assert main(["pitches", "--game", "g1", "--workspace", str(tmp_path)]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out == _sample("pitches.json", out)

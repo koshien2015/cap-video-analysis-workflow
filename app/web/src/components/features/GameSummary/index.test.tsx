@@ -99,7 +99,7 @@ test("映像の平均球速は初速と別の列に、推定できた球の数�
   const pitches = [first, { ...second, type: first.type }];
   render(<GameSummary data={{ ...dashboard, pitches }} gameId="g1" />);
   expect(screen.getByRole("columnheader", { name: /^平均球速/ })).toBeTruthy();
-  expect(screen.getByText("約58").closest("td")?.textContent).toBe("約581/2球で推定");
+  expect(screen.getByText("約55").closest("td")?.textContent).toBe("約551/2球で推定");
   cleanup();
   render(<GameSummary data={{ ...dashboard, pitches: pitches.map((p) => ({ ...p, meanSpeed: null })) }} gameId="g1" />);
   expect(screen.queryByText(/平均球速/)).toBeNull();

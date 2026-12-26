@@ -9,22 +9,20 @@ from dataclasses import dataclass
 
 from .catch import CATCH_FILE
 from .config import MarksConfig
-from .course import HIP_FORWARD_M
 from .evaluate import TruthError, read_events
 from .inputs import load_inputs
 from .labels import OUTCOME_LABELS, SPEED_KMH, UNCAUGHT
 from .pitches import game_config
 from .workspace import Workspace, read_json
 
-REACH_M = 0.5
-"""捕手の足から、捕った手までの距離とみなす値"""
 UNCAUGHT_LABELS = {OUTCOME_LABELS[key] for key in UNCAUGHT}
 
 
-def average_kmh(release: int, catch: int, fps: float, distance_m: float, behind_m: float) -> float | None:
+def average_kmh(release: int, catch: int, fps: float, distance_m: float) -> float | None:
+    """リリースから捕球までに、投捕間の長さをちょうど飛んだとみなす。"""
     if catch <= release:
         return None
-    kmh = (distance_m - HIP_FORWARD_M + behind_m - REACH_M) / ((catch - release) / fps) * 3.6
+    kmh = distance_m / ((catch - release) / fps) * 3.6
     low, high = SPEED_KMH
     return round(kmh, 1) if low <= kmh <= high else None
 
@@ -43,10 +41,9 @@ class Catches:
     """1本の映像の分。"""
 
     auto: dict[str, int]
-    behind_m: float | None
     fixes: dict[str, int | None]
     bounces: dict[str, int]
-    marks: MarksConfig | None
+    distance_m: float
 
     def of(self, pitch_id: str, release: int | None, fps: float, outcome: str) -> Caught:
         if pitch_id in self.fixes:
@@ -58,10 +55,9 @@ class Catches:
         if outcome in UNCAUGHT_LABELS:
             return Caught(frame, source) if source == "human" else Caught()
         bounce = self.bounces.get(pitch_id)
-        if (frame is None or release is None or self.marks is None or self.behind_m is None
-                or (bounce is not None and bounce <= frame)):
+        if frame is None or release is None or (bounce is not None and bounce <= frame):
             return Caught(frame, source)
-        return Caught(frame, source, average_kmh(release, frame, fps, self.marks.distance_m, self.behind_m))
+        return Caught(frame, source, average_kmh(release, frame, fps, self.distance_m))
 
 
 def load_catches(ws: Workspace) -> Catches:
@@ -71,4 +67,5 @@ def load_catches(ws: Workspace) -> Catches:
         first, end = ranges.get(pid, (0, 0))
         if frame is not None and not first <= frame < end:
             raise TruthError(f"{pid} の捕球 {frame} が、その球の区間の外にあります")
-    return Catches(found.get("frames", {}), found.get("behind_m"), own.catch_fixes, own.bounces, game_config(ws).marks)
+    marks = game_config(ws).marks
+    return Catches(found.get("frames", {}), own.catch_fixes, own.bounces, marks.distance_m if marks else MarksConfig.distance_m)

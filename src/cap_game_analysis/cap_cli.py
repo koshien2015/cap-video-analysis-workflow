@@ -24,7 +24,6 @@ from pathlib import Path
 import numpy as np
 
 from .backends import BackendError, PoseBackend, build_backend
-from .camera import solve_camera
 from .cap_dataset import region_of
 from .cap_detector import DETECTOR_VERSION, Detector, YoloxCapDetector, candidates, locate, plate_path
 from .cap_review import view_of, write_frames, write_index
@@ -164,10 +163,9 @@ def run(ws: Workspace, video: Path, log, detector: Detector | None = None, tick:
     found: dict[str, dict[int, tuple[float, float]]] = {}
     cut: dict[str, dict] = {}
     catches: dict[str, int] = {}
-    behind: list[float] = []
-    camera = solve_camera(marks, (info.width, info.height)) if marks and detector and pose else None
+    catching = view is not None and detector is not None and pose is not None
     pace = info.fps / 30
-    after = max(AFTER, round(SEARCH_LAST * pace) + max(1, round(pace))) if camera else AFTER
+    after = max(AFTER, round(SEARCH_LAST * pace) + max(1, round(pace))) if catching else AFTER
     finished = 0
 
     def process(window: dict, frames: dict[int, np.ndarray]) -> None:
@@ -177,14 +175,12 @@ def run(ws: Workspace, video: Path, log, detector: Detector | None = None, tick:
             cut[pid] = {"release": release, "frames": write_frames(ws, pid, release, frames, view, info.fps)}
         plate = None
         if detector and region:
-            if camera and pose and view:
+            if pose and view:
                 seen = candidates(frames, region, info.fps, detector, SEARCH_LAST)
                 plate = plate_path(seen, info.fps)
-                caught = observe(frames, view, extend(plate, seen, max(1, round(pace))), info.fps, pose, camera)
-                if caught.offset is not None:
-                    catches[window["pid"]] = window["release"] + caught.offset
-                if caught.behind_m is not None:
-                    behind.append(caught.behind_m)
+                caught = observe(frames, view, extend(plate, seen, max(1, round(pace))), info.fps, pose)
+                if caught is not None:
+                    catches[window["pid"]] = window["release"] + caught
             else:
                 plate = locate(frames, region, info.fps, detector)
         if plate:
@@ -217,8 +213,8 @@ def run(ws: Workspace, video: Path, log, detector: Detector | None = None, tick:
         _write_points(ws.reports / AUTO_POINTS, found)
         unknown = [pid for pid in done if pid not in found]
         log(f"ベース付近の軌道: {len(found)}/{len(done)}球" + (f"。決まらなかった球: {', '.join(unknown)}" if unknown else ""))
-    if camera:
-        write_catches(ws, catches, behind)
+    if catching:
+        write_catches(ws, catches)
         log(f"捕球のコマ: {len(catches)}/{len(done)}球")
     return _write_page(ws, data, [pid for pid in done if (ws.reports / "cap-tracks" / f"{pid}.jpg").is_file()])
 

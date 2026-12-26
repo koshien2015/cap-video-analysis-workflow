@@ -9,21 +9,22 @@ from cap_game_analysis.inputs import inputs_path, load_inputs
 from cap_game_analysis.mean_speed import average_kmh, load_catches
 from cap_game_analysis.store import build_database
 from cap_game_analysis.dashboard import _source
-from cap_game_analysis.workspace import write_json
+from cap_game_analysis.workspace import read_json, write_json
 from test_dashboard import _marked, _points
 
 KEY = "pitch-0002"
 
 
-def test_飛んだ距離と時間から平均を出す():
-    # 9.22 - 1.0 + 2.0 - 0.5 = 9.72m を 0.6秒
-    assert average_kmh(100, 118, 30, 9.22, 2.0) == pytest.approx(58.3, abs=0.05)
-    assert average_kmh(200, 236, 60, 9.22, 2.0) == pytest.approx(58.3, abs=0.05)
+def test_投捕間とコマ数から平均を出す():
+    # 9.22m を 0.6秒
+    assert average_kmh(100, 118, 30, 9.22) == pytest.approx(55.3, abs=0.05)
+    assert average_kmh(200, 236, 60, 9.22) == pytest.approx(55.3, abs=0.05)
+    assert average_kmh(100, 118, 30, 10.0) == 60
 
 
 @pytest.mark.parametrize("catch", [100, 90, 101, 400])
 def test_リリースより前や有り得ない速さは出さない(catch):
-    assert average_kmh(100, catch, 30, 9.22, 2.0) is None
+    assert average_kmh(100, catch, 30, 9.22) is None
 
 
 @pytest.fixture
@@ -34,8 +35,8 @@ def ws(tmp_path):
     return ws
 
 
-def _auto(ws, frame, behind=2.0):
-    write_json(ws.reports / CATCH_FILE, {"version": "x", "behind_m": behind, "frames": {KEY: frame}})
+def _auto(ws, frame):
+    write_json(ws.reports / CATCH_FILE, {"version": "x", "frames": {KEY: frame}})
 
 
 def _set(ws, sql, *values):
@@ -63,7 +64,7 @@ def test_自動の捕球から平均を出しスピードガンの値とは別�
     release = round(_row(tmp_path)[0] * read_events(ws)["fps"])
     _auto(ws, release + 18)
     _set(ws, "INSERT INTO pitch_speeds VALUES ('g1', ?, 92)", KEY)
-    assert _row(tmp_path)[1:] == (release + 18, "auto", pytest.approx(58.3, abs=0.1), 92)
+    assert _row(tmp_path)[1:] == (release + 18, "auto", pytest.approx(55.3, abs=0.1), 92)
 
 
 def test_人の直しを優先し捕球なしなら平均を出さない(tmp_path, ws):
@@ -71,7 +72,7 @@ def test_人の直しを優先し捕球なしなら平均を出さない(tmp_pat
     release = round(_row(tmp_path)[0] * read_events(ws)["fps"])
     _auto(ws, release + 15)
     _fix(ws, release + 18)
-    assert _row(tmp_path)[1:4] == (release + 18, "human", pytest.approx(58.3, abs=0.1))
+    assert _row(tmp_path)[1:4] == (release + 18, "human", pytest.approx(55.3, abs=0.1))
     _fix(ws, None)
     assert _row(tmp_path)[1:4] == (None, "human", None)
 
@@ -85,15 +86,22 @@ def test_捕手まで届いていない球は自動の捕球を使わない(tmp_
     assert _row(tmp_path)[1:4] == (None, None, None)
 
 
-def test_捕球の前に床に着いた球と捕手の位置が分からない映像は平均を出さない(tmp_path, ws):
+def test_捕球の前に床に着いた球は平均を出さない(tmp_path, ws):
     _outcome(ws, "ball")
     release = round(_row(tmp_path)[0] * read_events(ws)["fps"])
-    _auto(ws, release + 18, behind=None)
-    assert _row(tmp_path)[1:4] == (release + 18, "auto", None)
     _auto(ws, release + 18)
     _set(ws, "UPDATE cap_points SET bounced = 1 WHERE pitch_id = ? AND frame_index = "
              "(SELECT max(frame_index) FROM cap_points WHERE pitch_id = ? AND frame_index < ?)", KEY, KEY, release + 18)
     assert _row(tmp_path)[1:4] == (release + 18, "auto", None)
+
+
+def test_投捕間は設定の値を使い印が無ければ標準の長さとみなす(ws):
+    _fix(ws, 58)
+    config = read_json(ws.root / "config.json")
+    write_json(ws.root / "config.json", {**config, "marks": {**config["marks"], "distance_m": 10.0}})
+    assert load_catches(ws).of(KEY, 40, 30, "").kmh == 60
+    write_json(ws.root / "config.json", {k: v for k, v in config.items() if k != "marks"})
+    assert load_catches(ws).of(KEY, 40, 30, "").kmh == pytest.approx(55.3, abs=0.05)
 
 
 def test_区間の外の直しは知らせる(ws):
