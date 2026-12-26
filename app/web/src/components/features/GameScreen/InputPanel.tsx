@@ -46,7 +46,15 @@ function Text({ id, label, value, disabled, numeric, error, onCommit }: TextProp
   );
 }
 
-export function InputPanel({ model, sheet, children }: { model: ScreenModel; sheet: Sheet; children: ReactNode }) {
+interface PanelProps {
+  model: ScreenModel;
+  sheet: Sheet;
+  /** 映像から求めた平均球速の表示 */
+  mean: string;
+  children: ReactNode;
+}
+
+export function InputPanel({ model, sheet, mean, children }: PanelProps) {
   const { input, ball } = model;
   const off = input.isPitch === false;
   return (
@@ -94,13 +102,19 @@ export function InputPanel({ model, sheet, children }: { model: ScreenModel; she
         <Text
           key={`speed ${ball?.key} ${input.speed}`}
           id="speed"
-          label="球速 km/h（測った球だけ）"
+          label="初速 km/h（ガンで測った球）"
           value={input.speed === null ? "" : String(input.speed)}
           disabled={off}
           numeric
           error={model.speedError}
           onCommit={model.setSpeed}
         />
+        <div className={styles.field}>
+          <label htmlFor="mean-speed">平均 km/h（映像から）</label>
+          <output id="mean-speed" className={styles.mean}>
+            {mean}
+          </output>
+        </div>
         <Text
           key={`memo ${ball?.key} ${input.memo}`}
           id="memo"

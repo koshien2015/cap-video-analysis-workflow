@@ -20,6 +20,7 @@ from .at_bat_rows import at_bats_of, own_rows
 from .at_bats import CHECK
 from .backends import BackendError
 from .cap_cli import needs_tracking, track_game
+from .catch import CATCH_FILE
 from .config import ConfigError
 from .console import tolerate_unprintable
 from .dashboard import is_stale, page_path
@@ -27,7 +28,7 @@ from .evaluate import TruthError, read_events
 from .inputs import VERSION as INPUTS_VERSION
 from .inputs import all_points, load_inputs, load_links, prepare_inputs, true_pitch_ids
 from .keyframes import find_release, home_direction
-from .labels import OUTCOMES, PITCH_TYPES, SPEED_KMH
+from .labels import OUTCOMES, PITCH_TYPES, SPEED_KMH, UNCAUGHT
 from .matches import Match, load_matches, save_match
 from .pitch_label import zoom_center
 from .measures import prepare
@@ -36,7 +37,7 @@ from .posetrack import from_pose_json
 from .video import VideoError
 from .workspace import Workspace, read_json
 
-VERSION = "engine/0.7"
+VERSION = "engine/0.8"
 
 
 @dataclass(frozen=True)
@@ -118,14 +119,15 @@ def pitches(workspace: Path, game: str) -> dict:
         pose = read_json(ws.pitch_dir(pid) / f"{role}.pose.json")
         return pose and from_pose_json(pose)
 
-    found = []
+    catches, found = (read_json(ws.reports / CATCH_FILE) or {}).get("frames", {}), []
     for e in data["events"]:
         pid, pitcher = e["pitch_id"], track(e["pitch_id"], "pitcher")
         found.append({"id": pid, "startFrame": e["start_frame"], "endFrame": e["end_frame"],
-                      "release": find_release(pitcher, direction).frame if pitcher else None,
+                      "release": find_release(pitcher, direction).frame if pitcher else None, "caught": catches.get(pid),
                       "zoom": zoom_center(track(pid, "batter"), roles, size)})
     return {"version": VERSION, "inputsVersion": INPUTS_VERSION, "game": game, "fps": data["fps"],
-            "outcomes": [{"key": key, "label": label} for key, label, _ in OUTCOMES], "pitchTypes": list(PITCH_TYPES),
+            "outcomes": [{"key": key, "label": label, "reaches": key not in UNCAUGHT} for key, label, _ in OUTCOMES],
+            "pitchTypes": list(PITCH_TYPES),
             "speedKmh": list(SPEED_KMH), "pitches": found}
 
 

@@ -52,15 +52,19 @@ export function useGameScreen(game: string, pitchId: string | null, { fixing: as
   const [all, setAll] = useState(false);
   const [fixing, setFixing] = useState(asksFixing);
   const [askedFixing, setAskedFixing] = useState(asksFixing);
-  /** リリースを直してから、コースと姿勢をまだ計算し直していない */
+  /** リリースか捕球を直してから、コース、姿勢、平均球速をまだ計算し直していない */
   const [moved, setMoved] = useState(false);
+  /** 開いてから、平均球速の変わる直しをした球 */
+  const [retimed, setRetimed] = useState<ReadonlySet<string>>(new Set());
   const [speedError, setSpeedError] = useState<string | null>(null);
+  const [catchError, setCatchError] = useState<string | null>(null);
 
   // URL が変わったら（戻る、別の画面から来たなど）、その球にする
   if (asked !== wanted) {
     setAsked(wanted);
     setCurrent(wanted);
     setSpeedError(null);
+    setCatchError(null);
   }
   if (askedFixing !== asksFixing) {
     setAskedFixing(asksFixing);
@@ -106,11 +110,21 @@ export function useGameScreen(game: string, pitchId: string | null, { fixing: as
   const open = (next: Ball | undefined) => {
     if (!next || blocked) return;
     setCurrent(next.key);
+    setCatchError(null);
     replaceHref(gameHref(next.video, next.id));
   };
   const change = (patch: Partial<PitchInput>) => {
     if (ball) edit(ball.key, (old) => ({ ...old, ...patch }));
   };
+  /** 平均球速が変わる直し */
+  const retime = (patch: Partial<PitchInput>) => {
+    if (!ball) return;
+    setMoved(true);
+    setRetimed((old) => new Set(old).add(ball.key));
+    change(patch);
+  };
+  const reaches = (outcome: string) => sheet?.outcomes.find((o) => o.key === outcome)?.reaches ?? true;
+  const release = input.release ?? pitch?.release ?? null;
 
   return {
     ...saving,
@@ -142,6 +156,12 @@ export function useGameScreen(game: string, pitchId: string | null, { fixing: as
     setAll,
     blocked,
     speedError,
+    catchError,
+    /** 直しに合わせた平均球速を、まだ計算し終えていないか */
+    retiming: (ready: boolean) => ball !== null && retimed.has(ball.key) && (moved || !ready),
+    release,
+    /** 捕手まで届く結果か */
+    reaches: reaches(input.outcome),
     open,
     pick: (key: string) => open(balls.find((b) => b.key === key)),
     previous: order[at - 1],
@@ -154,7 +174,10 @@ export function useGameScreen(game: string, pitchId: string | null, { fixing: as
     /** 結果を選べば、投球だと確かめたことになる */
     setOutcome: (outcome: string) => {
       if (input.isPitch === false) return;
-      change(input.isPitch && input.outcome === outcome ? { outcome: "" } : { outcome, isPitch: true });
+      const next = input.isPitch && input.outcome === outcome ? "" : outcome;
+      (reaches(input.outcome) === reaches(next) ? change : retime)(
+        next ? { outcome: next, isPitch: true } : { outcome: "" },
+      );
     },
     setType: (value: string) => change({ pitchType: value === "" ? null : Number(value) }),
     setMemo: (memo: string) => change({ memo: memo.trim() }),
@@ -164,9 +187,13 @@ export function useGameScreen(game: string, pitchId: string | null, { fixing: as
       setSpeedError(speed === undefined ? `${sheet.speedKmh.join("〜")} の数で入れてください` : null);
       if (speed !== undefined) change({ speed });
     },
-    setRelease: (release: number | null) => {
-      setMoved(true);
-      change({ release });
+    setRelease: (release: number | null) => retime({ release }),
+    setCaught: (caught: PitchInput["caught"]) => {
+      // 練習と投球ではない区間は、分析に使わない
+      if (!ball || isAside(ball)) return;
+      const early = typeof caught === "number" && release !== null && caught <= release;
+      setCatchError(early ? "捕球は、リリースより後のコマで決めてください" : null);
+      if (!early) retime({ caught });
     },
   };
 }

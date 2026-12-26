@@ -47,6 +47,19 @@ function Share({ ratio: [a, n] }: { ratio: Ratio }) {
   );
 }
 
+/** 1コマで約3km/h 変わる推定なので、最高は出さず、整数にする。 */
+function MeanSpeed({ pitches }: { pitches: Pitch[] }) {
+  const { of, mean } = Stats.speeds(pitches, "meanSpeed");
+  if (mean === null) return <span className={ui.sub}>なし</span>;
+  return (
+    <>
+      <b>約{Math.round(mean)}</b>
+      <br />
+      <span className={ui.sub}>{of.join("/")}球で推定</span>
+    </>
+  );
+}
+
 function Speed({ pitches }: { pitches: Pitch[] }) {
   const { of, mean, max } = Stats.speeds(pitches);
   if (mean === null || max === null) return <span className={ui.sub}>未入力</span>;
@@ -78,6 +91,7 @@ export function RateCells({ pitches }: { pitches: Pitch[] }) {
 export function TypeRates({ pitches, types }: { pitches: Pitch[]; types: Map<string, MarkStyle> }) {
   const typed = pitches.filter((p) => p.type).length;
   const hasSpeed = pitches.some((p) => p.speed !== null);
+  const hasMean = pitches.some((p) => p.meanSpeed !== null);
   return (
     <section className={ui.card}>
       <h2>球種ごとの結果</h2>
@@ -88,7 +102,8 @@ export function TypeRates({ pitches, types }: { pitches: Pitch[]; types: Map<str
               <th scope="col">球種</th>
               <th scope="col">投げた割合</th>
               <RateHeads />
-              {hasSpeed && <th scope="col">球速（km/h）</th>}
+              {hasSpeed && <th scope="col">初速（ガン、km/h）</th>}
+              {hasMean && <th scope="col">平均球速（映像、km/h）</th>}
             </tr>
           </thead>
           <tbody>
@@ -115,12 +130,22 @@ export function TypeRates({ pitches, types }: { pitches: Pitch[]; types: Map<str
                     <Speed pitches={own} />
                   </td>
                 )}
+                {hasMean && (
+                  <td>
+                    <MeanSpeed pitches={own} />
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
       <p className={ui.sub}>横線は95%の範囲で、短いほど確か。分母が10球未満のものは判断できない。ゾーン率は推定。</p>
+      {hasMean && (
+        <p className={ui.sub}>
+          平均球速はリリースから捕球までの推定で、ファウルや打球は除く。スピードガンの初速とは別の数値なので、比べない。
+        </p>
+      )}
     </section>
   );
 }

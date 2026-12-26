@@ -189,6 +189,12 @@ def test_入力のある試合では投球の番号がずれる変更を断る(a
     assert settings(analyzed.root, "g1")["values"]["pitchers"][0]["name"] == "a"
 
 
+def test_捕球の直しだけの試合でも投球の番号がずれる変更を断る(analyzed):
+    (analyzed.ws.reports / "catch-fixes.csv").write_text("pitch_id,catch_frame\npitch-0001,\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="番号がずれ"):
+        _save(analyzed.root, activityRoi=None)
+
+
 def test_コマンドで解析した試合も動画の場所が分かる(analyzed):
     from contextlib import closing
     import sqlite3

@@ -33,7 +33,7 @@ from .store import build_database
 from .trajectory import Spot, fit
 from .workspace import Workspace, read_json, write_json
 
-VERSION = "dashboard/0.4"
+VERSION = "dashboard/0.5"
 """形を変えたら上げ、app/shared/analysis.ts と app/shared/samples/dashboard.json も合わせて直す"""
 SWUNG = {label: swung for _, label, swung in OUTCOMES}
 LABELS = {key: label for key, label, _ in OUTCOMES}
@@ -79,7 +79,7 @@ def _pitch(row: sqlite3.Row, form: dict[str, float], spots: list[Spot]) -> dict:
         "inZone": None if row["in_zone"] is None else bool(row["in_zone"]),
         "form": {key: form.get(key) for key, _, _ in METRICS}, "curve": fit(spots),
         "atBat": row["at_bat_key"], "atBatPitch": row["at_bat_pitch"], "count": None if row["balls"] is None else [row["balls"], row["strikes"]],
-        "speed": row["speed_kmh"],
+        "speed": row["speed_kmh"], "meanSpeed": row["mean_kmh"],
     }
 
 

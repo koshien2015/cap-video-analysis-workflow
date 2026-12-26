@@ -32,18 +32,24 @@ interface Row {
   memo: string | null;
   kmh: number | null;
   release_frame: number | null;
+  /** 捕球の直しの行があるか。行があって catch_frame が NULL なら「捕球なし」 */
+  catch_fixed: number;
+  catch_frame: number | null;
 }
 
 const READ = `
 WITH ids AS (
   SELECT pitch_id FROM pitch_truth WHERE game_id = $game UNION SELECT pitch_id FROM pitch_results WHERE game_id = $game
   UNION SELECT pitch_id FROM pitch_speeds WHERE game_id = $game UNION SELECT pitch_id FROM release_fixes WHERE game_id = $game
+  UNION SELECT pitch_id FROM catch_fixes WHERE game_id = $game
 )
-SELECT ids.pitch_id, t.is_pitch, r.outcome, r.pitch_type, r.memo, s.kmh, f.release_frame FROM ids
+SELECT ids.pitch_id, t.is_pitch, r.outcome, r.pitch_type, r.memo, s.kmh, f.release_frame,
+  c.pitch_id IS NOT NULL AS catch_fixed, c.catch_frame FROM ids
 LEFT JOIN pitch_truth t ON t.game_id = $game AND t.pitch_id = ids.pitch_id
 LEFT JOIN pitch_results r ON r.game_id = $game AND r.pitch_id = ids.pitch_id
 LEFT JOIN pitch_speeds s ON s.game_id = $game AND s.pitch_id = ids.pitch_id
-LEFT JOIN release_fixes f ON f.game_id = $game AND f.pitch_id = ids.pitch_id`;
+LEFT JOIN release_fixes f ON f.game_id = $game AND f.pitch_id = ids.pitch_id
+LEFT JOIN catch_fixes c ON c.game_id = $game AND c.pitch_id = ids.pitch_id`;
 
 const toInput = (row: Row): PitchInput => ({
   isPitch: row.is_pitch === null ? null : row.is_pitch === 1,
@@ -52,6 +58,7 @@ const toInput = (row: Row): PitchInput => ({
   memo: row.memo ?? "",
   speed: row.kmh,
   release: row.release_frame,
+  caught: row.catch_fixed ? (row.catch_frame ?? "none") : null,
 });
 
 /** 表を作るのは Python だけ。毎回開いて閉じ、コマンドの取り込みや版上げの邪魔をしない。 */
@@ -86,8 +93,12 @@ export function checkInput(sheet: Sheet, pitch: SheetPitch, input: PitchInput): 
   if (input.speed !== null && (input.speed < low || input.speed > high)) {
     throw new InputError(400, `球速は ${low}〜${high} km/h で入れてください`);
   }
-  if (input.release !== null && (input.release < pitch.startFrame || input.release >= pitch.endFrame)) {
+  const outside = (frame: number) => frame < pitch.startFrame || frame >= pitch.endFrame;
+  if (input.release !== null && outside(input.release)) {
     throw new InputError(400, "リリースのコマが、この球の区間の外にあります");
+  }
+  if (typeof input.caught === "number" && outside(input.caught)) {
+    throw new InputError(400, "捕球のコマが、この球の区間の外にあります");
   }
 }
 
@@ -112,6 +123,10 @@ function write(db: Database.Database, game: string, pitch: string, old: PitchInp
   if (old.release !== next.release) {
     if (next.release === null) run("DELETE FROM release_fixes WHERE game_id = ? AND pitch_id = ?");
     else run("INSERT OR REPLACE INTO release_fixes VALUES (?, ?, ?)", next.release);
+  }
+  if (old.caught !== next.caught) {
+    if (next.caught === null) run("DELETE FROM catch_fixes WHERE game_id = ? AND pitch_id = ?");
+    else run("INSERT OR REPLACE INTO catch_fixes VALUES (?, ?, ?)", next.caught === "none" ? null : next.caught);
   }
 }
 

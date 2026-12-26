@@ -7,9 +7,10 @@ import { useDashboardData } from "../DashboardData/useDashboardData";
 import { Course, Facts, Pose } from "./Analysis";
 import { AtBatFix } from "./AtBatFix";
 import { CapFix } from "./CapFix";
+import { Catch, meanText } from "./Catch";
 import styles from "./index.module.css";
 import { InputPanel } from "./InputPanel";
-import type { Ball } from "./list";
+import { isAside, type Ball } from "./list";
 import { batterOf, inningOf, PitchList } from "./PitchList";
 import { useBallView } from "./useBallView";
 import { useClip, useClipView, type ClipView } from "./useClip";
@@ -52,12 +53,14 @@ interface StageProps {
   clipView: ClipView;
   /** コースと姿勢が無いときの理由 */
   lack: string | null;
+  /** 分析が今の入力に追い付いているか */
+  phase: "checking" | "building" | "ready" | "failed";
 }
 
 /** 1球分の映像、入力、コース、姿勢。球を変えるときは key で作り直す。 */
-function Stage({ model, data, ball, sheet, pitch, clipView, lack }: StageProps) {
+function Stage({ model, data, ball, sheet, pitch, clipView, lack, phase }: StageProps) {
   const video = useRef<HTMLVideoElement>(null);
-  const release = model.input.release ?? pitch.release;
+  const { release } = model;
   const clip = useClip(video, pitch, sheet.fps, release, clipView);
   const view = useBallView(data, ball, model.mates);
   return (
@@ -76,9 +79,15 @@ function Stage({ model, data, ball, sheet, pitch, clipView, lack }: StageProps) 
             view={clipView}
             release={release}
             onFix={model.toggleFixing}
+            onCatch={() => model.setCaught(clip.now())}
           />
         )}
-        <InputPanel model={model} sheet={sheet}>
+        <InputPanel
+          model={model}
+          sheet={sheet}
+          mean={meanText(view.found?.meanSpeed ?? null, model.retiming(phase === "ready"), phase === "failed")}
+        >
+          {!model.fixing && !isAside(ball) && <Catch model={model} clip={clip} auto={pitch.caught} />}
           {model.match && <AtBatFix model={model} match={model.match} ball={ball} />}
           {!model.fixing && <Release clip={clip} input={model.input} release={release} onRelease={model.setRelease} />}
         </InputPanel>
@@ -213,6 +222,7 @@ export function GameScreen({ gameId, pitchId, fixing = false }: Props) {
               pitch={pitch}
               clipView={clipView}
               lack={lack}
+              phase={analysis.phase}
             />
           ) : (
             <p>まだ見られる球がありません。</p>

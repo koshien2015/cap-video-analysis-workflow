@@ -65,12 +65,20 @@ test("入力の材料と、今の入力を返す", async () => {
 
 test("1球を保存し、消すこともできる。Python は最初の1回だけ呼ぶ", async () => {
   const app = start();
-  const full = { isPitch: true, outcome: "foul", pitchType: 0, memo: "'; DROP TABLE", speed: 78.5, release: 41 };
+  const full = {
+    isPitch: true,
+    outcome: "foul",
+    pitchType: 0,
+    memo: "'; DROP TABLE",
+    speed: 78.5,
+    release: 41,
+    caught: 58,
+  };
   expect((await put(app, change(full))).body).toEqual(full);
   expect((await read(app)).body.inputs["pitch-0001"]).toEqual(full);
   const cleared = await put(app, { before: full, after: EMPTY_INPUT });
   expect([cleared.status, cleared.body]).toEqual([200, EMPTY_INPUT]);
-  for (const table of ["pitch_truth", "pitch_speeds", "release_fixes"])
+  for (const table of ["pitch_truth", "pitch_speeds", "release_fixes", "catch_fixes"])
     expect(sql(`SELECT * FROM ${table}`)).toEqual([]);
   expect(pitches).toHaveBeenCalledTimes(2); // 保存の前に1回と、画面を開いた1回
 });
@@ -84,6 +92,15 @@ test("変えた項目だけを書き、確認していない球と前からの�
   const before = { ...EMPTY_INPUT, isPitch: true };
   await put(app, change({ isPitch: null }, before), "pitch-0002");
   expect(sql("SELECT is_pitch, memo FROM pitch_truth")).toEqual([[null, "牽制かも"]]);
+});
+
+test("「捕球なし」と、まだ直していない球を区別する", async () => {
+  const app = start();
+  expect((await put(app, change({ caught: "none" }))).body.caught).toBe("none");
+  expect(sql("SELECT pitch_id, catch_frame FROM catch_fixes")).toEqual([["pitch-0001", null]]);
+  expect((await read(app)).body.inputs["pitch-0001"].caught).toBe("none");
+  await put(app, change({ caught: null }, { ...EMPTY_INPUT, caught: "none" }));
+  expect(sql("SELECT * FROM catch_fixes")).toEqual([]);
 });
 
 test("ほかで先に変わっていたら、上書きせずに知らせる", async () => {
@@ -100,6 +117,8 @@ test.each([
   ["速すぎる球", { speed: 780 }],
   ["遅すぎる球", { speed: 7.8 }],
   ["区間の外のリリース", { release: 70 }],
+  ["区間の外の捕球", { caught: 70 }],
+  ["知らない捕球", { caught: "auto" }],
   ["数でない球速", { speed: "78" }],
   ["知らない項目", { game_id: "g2" }],
 ])("保存しない: %s", async (_name, after) => {

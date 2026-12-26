@@ -67,7 +67,7 @@ export function useClip(
     },
     replay: () => replay(),
     step: (by: number) => show(now() + by),
-    showRelease: () => release !== null && show(release),
+    show,
     setSpeed: (rate: number) => {
       view.setSpeed(rate);
       replay(rate);
