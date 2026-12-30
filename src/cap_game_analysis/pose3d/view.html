@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3D骨格の見比べ: __TITLE__</title>
+<style>
+:root { color-scheme: light; --page: #f5f5f5; --surface: #fff; --text: #191919; --sub: #5f5f5f; --line: #d5d5d5; --a: #257de0; --b: #d95a17; --left: #1b86c9; --right: #cf3434; --body: #555; --warn: #a86800; --bad: #c22; }
+@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --page: #101010; --surface: #191919; --text: #efefef; --sub: #a5a5a5; --line: #3c3c3c; --a: #4b9cf5; --b: #f08142; --left: #54b4ee; --right: #f26d6d; --body: #bbb; --warn: #e6a93a; --bad: #ff7b7b; } }
+* { box-sizing: border-box; }
+body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 1400px; padding: 16px; background: var(--page); color: var(--text); }
+h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 15px; margin: 0; }
+p { color: var(--sub); font-size: 13px; line-height: 1.6; margin: 4px 0; }
+select, button { font: inherit; font-size: 14px; min-height: 34px; padding: 4px 10px; max-width: 100%; }
+button[aria-pressed=true] { background: var(--text); color: var(--page); border: 1px solid var(--text); border-radius: 4px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: 14px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.card { background: var(--surface); border-radius: 8px; padding: 12px; min-width: 0; }
+.a { border-top: 4px solid var(--a); } .b { border-top: 4px solid var(--b); }
+.film { position: relative; margin-top: 8px; background: #000; aspect-ratio: 16 / 9; overflow: hidden; }
+.film video, .film canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.stage { margin-top: 12px; } .solids { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; } .solids.one { grid-template-columns: 1fr; }
+.solids canvas { display: block; width: 100%; height: 440px; touch-action: none; cursor: grab; background: var(--page); border-radius: 6px; }
+.solids canvas:focus-visible { outline: 2px solid var(--a); }
+.state { min-height: 3.2em; } .state b { font-weight: 600; } .state .warn { color: var(--warn); } .state .bad { color: var(--bad); }
+.time { position: sticky; bottom: 0; background: var(--page); padding: 10px 0; z-index: 2; margin-top: 8px; }
+.time input { flex: 1 0 100%; margin: 0; } #now { min-width: 15em; font-variant-numeric: tabular-nums; }
+#marks { display: block; width: 100%; height: 26px; margin-top: 6px; }
+i.key { display: inline-block; width: 16px; height: 4px; margin-right: 4px; vertical-align: middle; }
+@media (max-width: 820px) { .grid, .solids { grid-template-columns: 1fr; } .solids canvas { height: 340px; } }
+</style></head><body>
+<h1>3D骨格の見比べ: __TITLE__</h1>
+<p>単眼の映像から推定した3Dで、<strong>奥行きの正しさは確かめていない</strong>。モデルどうしの一致や見た目の滑らかさは、正しさを示さない。フォームの良し悪しの判定には使わない。</p>
+<main>
+<div class="grid" id="cards"></div>
+<section class="card stage" aria-label="3Dの骨格">
+<div class="row"><span role="group" aria-label="視点"><span id="views"></span></span>
+<button id="overlay" aria-pressed="false">AとBを重ねる</button>
+<label><input type="checkbox" id="scale"> 胴の長さをそろえる</label></div>
+<div class="solids" id="solids"><canvas id="s0" tabindex="0" role="img" aria-label="Aの3Dの骨格"></canvas><canvas id="s1" tabindex="0" role="img" aria-label="Bの3Dの骨格"></canvas></div>
+<p id="legend"></p><p id="align"></p>
+</section>
+<div class="time"><div class="row"><button id="play">再生</button><button id="prev" aria-label="1コマ戻す">−1</button><button id="next" aria-label="1コマ進める">＋1</button><button id="zero">リリース</button>
+<label>速さ <select id="rate"><option value="1">1倍</option><option value="0.5">0.5倍</option><option value="0.25" selected>0.25倍</option><option value="0.1">0.1倍</option></select></label>
+<span id="now"></span><input id="t" type="range" min="0" value="0" aria-label="Aの映像のコマ"></div>
+<canvas id="marks" role="img" aria-label="推定不能と補間のコマ"></canvas>
+<p><i class="key" style="background:var(--bad)"></i>推定不能の関節があるコマ　<i class="key" style="background:var(--warn)"></i>2Dの欠損を前後から補ったコマ（上がA、下がB）。縦線は今のコマとリリース</p></div>
+<p>3Dはドラッグか矢印キーで回し、ホイールか＋−キーで拡大する。映像の色の線は、2Dの骨格（細い線）と、3Dを映像に戻した位置（太い線）。</p>
+<p>縦の軸は画像の縦で、カメラの傾きは直していない。前後のコマを両方使う推定なので、リリース前の動きからの予測には使えない。</p>
+</main>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+"use strict";
+/*__MATH__*/
+const POSE3D = {}, D = JSON.parse(document.getElementById("data").textContent), $ = (id) => document.getElementById(id);
+const J = (n) => D.joints.indexOf(n), css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const WORD = { ok: "", stale: "古い", failed: "失敗", none: "未解析" };
+const JP = { pelvis: "骨盤", spine: "背骨", neck: "首", nose: "鼻", head: "頭", hip: "腰", knee: "膝", ankle: "足首", shoulder: "肩", elbow: "肘", wrist: "手首" };
+const jp = (n) => (n.startsWith("left_") ? "左" + JP[n.slice(5)] : n.startsWith("right_") ? "右" + JP[n.slice(6)] : JP[n]);
+const sideOf = (a, b) => (/^left/.test(a + " ") || /^left/.test(b) ? "left" : /^right/.test(a) || /^right/.test(b) ? "right" : "body");
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+let angle = { ...View3D.VIEWS.side }, zoom = 1, k = 0, playing = false;
+
+const slots = ["a", "b"].map((name) => {
+  const s = { name, data: null, k: null, pitch: el("select"), run: el("select"), layer2: el("input", { type: "checkbox", checked: true }), layer3: el("input", { type: "checkbox", checked: true }),
+    video: el("video", { muted: true, playsInline: true, preload: "auto" }), canvas: el("canvas"), note: el("p", { className: "state" }), error: "" };
+  const up = name.toUpperCase();
+  s.note.setAttribute("aria-live", "off");
+  s.canvas.setAttribute("aria-hidden", "true");
+  s.video.setAttribute("aria-label", up + "の映像");
+  s.pitch.id = "pitch-" + name; s.run.id = "run-" + name;
+  $("cards").append(el("section", { className: "card " + name, ariaLabel: up }, el("div", { className: "row" }, el("h2", { textContent: up }),
+    el("label", {}, "投球 ", s.pitch), el("label", {}, "推定 ", s.run), el("label", {}, s.layer2, " 2D"), el("label", {}, s.layer3, " 3D")), el("div", { className: "film" }, s.video, s.canvas), s.note));
+  s.pitch.replaceChildren(...D.pitches.map((p) => new Option(p.id + (p.label ? "　" + p.label : ""), p.id)));
+  s.pitch.onchange = () => choose(s); s.run.onchange = draw; s.layer2.onchange = draw; s.layer3.onchange = draw;
+  s.video.onerror = () => { s.error = "映像を読めません: " + s.pitch.value + " の clip.mp4"; draw(); };
+  return s;
+});
+const [A, B] = slots;
+const runOf = (s) => (s.data && s.data.runs[s.run.value]) || { status: "none", message: "" };
+const usable = (r) => r.status === "ok" || r.status === "stale";
+/** 映像の k 番目のコマの骨格。推定の始まりが映像と違っても、コマの番号で合わせる */
+const at = (s, i) => { const r = runOf(s), n = i === null || !s.data || !usable(r) ? -1 : i + s.data.first - r.first; return r.joints && r.joints[n] ? { joints: r.joints[n], root: r.roots[n], state: r.state[n] } : null; };
+
+function load(id) {
+  if (POSE3D[id]) return Promise.resolve(POSE3D[id]);
+  return new Promise((done, fail) => document.head.append(el("script", { src: "pose3d-view/" + encodeURIComponent(id) + ".js", onload: () => done(POSE3D[id]), onerror: () => fail(new Error("骨格を読めません: " + id)) })));
+}
+async function choose(s, run) {
+  const id = s.pitch.value, row = D.pitches.find((p) => p.id === id), keep = run || s.run.value;
+  stop(); s.error = "";
+  s.run.replaceChildren(...D.runs.map((n) => new Option(n + (WORD[row.runs[n]] ? "（" + WORD[row.runs[n]] + "）" : ""), n)));
+  if (D.runs.includes(keep)) s.run.value = keep;
+  s.data = null; draw();
+  try {
+    const data = await load(id);
+    if (s.pitch.value !== id) return; // 待つ間に別の球を選んだ
+    s.data = data; s.video.src = data.video;
+  } catch (e) { s.error = e.message; }
+  if (s === A && s.data) { $("t").max = s.data.count - 1; k = s.data.release === null ? 0 : s.data.release - s.data.first; }
+  go(k);
+}
+function show(s, i) { if (s.data && i !== null) s.video.currentTime = View3D.seekTime(i, s.data.fps); }
+function go(i) {
+  if (A.data) k = Math.min(A.data.count - 1, Math.max(0, i));
+  A.k = k; B.k = A.data && B.data ? View3D.paired(k, A.data, B.data) : null;
+  show(A, A.k); show(B, B.k); draw();
+}
+function stop() { playing = false; slots.forEach((s) => s.video.pause()); $("play").textContent = "再生"; }
+function play() {
+  if (playing) { stop(); go(k); return; }
+  if (!A.data) return;
+  if (k >= A.data.count - 1) go(0);
+  playing = true; $("play").textContent = "止める";
+  slots.forEach((s) => { if (s.data && s.k !== null) { s.video.playbackRate = +$("rate").value; s.video.play().catch(() => {}); } });
+}
+// 重ねるコマは、実際に映ったコマの時刻で決める。currentTime は映像より先に進むことがある
+function shown(s, time) {
+  if (!playing || !s.data) return;
+  s.k = View3D.frameAt(time, s.data.fps, s.data.count);
+  if (s === A) {
+    k = s.k;
+    const want = B.data ? View3D.paired(k, A.data, B.data) : null;
+    if (want === null) { B.video.pause(); B.k = null; }
+    else if (B.k === null || Math.abs(B.k - want) > 2) { B.k = want; show(B, want); B.video.playbackRate = A.video.playbackRate; B.video.play().catch(() => {}); }
+  }
+  draw();
+}
+slots.forEach((s) => {
+  if ("requestVideoFrameCallback" in s.video) s.video.requestVideoFrameCallback(function next(_n, m) { shown(s, m.mediaTime); s.video.requestVideoFrameCallback(next); });
+  else s.video.ontimeupdate = () => shown(s, s.video.currentTime);
+});
+A.video.onended = () => { stop(); go(k); };
+
+function fit(canvas) {
+  const r = window.devicePixelRatio || 1, w = Math.round(canvas.clientWidth * r), h = Math.round(canvas.clientHeight * r);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  const c = canvas.getContext("2d"); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, w, h); c.lineCap = "round"; return [c, w, h, r];
+}
+function lines(c, bones, points, width, colour) {
+  for (const [a, b] of bones) { const p = points[a], q = points[b]; if (!p || !q) continue; c.lineWidth = width; c.strokeStyle = colour(a, b); c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(q[0], q[1]); c.stroke(); }
+}
+function film(s) {
+  const [c, w, , r] = fit(s.canvas), v = s.video.videoWidth, z = v ? w / v : 0, i = s.k;
+  s.video.style.visibility = i === null ? "hidden" : "visible";
+  if (!z || i === null || !s.data) return;
+  // 映像は元の大きさのまま切り出してあるとみなす（骨格の座標は元の画素）
+  if (s.layer2.checked && s.data.pose2d[i]) {
+    const p = {}; s.data.pose2d[i].forEach((q, n) => { if (q) p[D.joints2d[n]] = [q[0] * z, q[1] * z]; });
+    lines(c, D.bones2d, p, 1.5 * r, () => "#ffe45c");
+  }
+  const f = at(s, i), run = runOf(s);
+  if (s.layer3.checked && f && f.root) {
+    const [x, y, side] = run.crop, p = {};
+    f.joints.forEach((q, n) => { if (q) p[D.joints[n]] = [0, 1].map((m) => (((q[m] + f.root[m] + 1) / 2) * side + [x, y][m]) * z); });
+    lines(c, D.bones, p, 3 * r, (a, b) => ({ left: "#54b4ee", right: "#ff6b6b", body: "#eee" })[sideOf(a, b)]);
+  }
+}
+/** 骨格の1を何画素とみなすか。同じカメラなら画素のままで比べられる。そろえるときは A の胴に合わせる */
+function size(s) {
+  const r = runOf(s); if (!usable(r)) return null;
+  const px = r.crop[2] / 2; if (!$("scale").checked || s === A || !usable(runOf(A))) return px;
+  const own = View3D.torso(r.joints, J("neck")), base = View3D.torso(runOf(A).joints, J("neck"));
+  return own && base ? (px * (base * runOf(A).crop[2] / 2)) / (own * px) : px;
+}
+function solid(canvas, group, mixed) {
+  const [c, w, h, r] = fit(canvas), first = group.find((s) => usable(runOf(s)));
+  const unit = first ? (Math.min(w, h) / runOf(first).crop[2]) * 0.92 * zoom : 0, cx = w / 2, cy = h * 0.5;
+  c.strokeStyle = css("--line"); c.lineWidth = r; c.beginPath(); c.moveTo(cx, 0); c.lineTo(cx, h); c.moveTo(0, cy); c.lineTo(w, cy); c.stroke();
+  c.font = 13 * r + "px system-ui"; c.fillStyle = css("--sub"); let row = 0;
+  for (const s of group) {
+    const f = at(s, s.k), name = s.name.toUpperCase(), run = runOf(s);
+    if (!f || !f.root) { c.fillText(name + ": " + (!usable(run) ? WORD[run.status] || "読み込み中" : s.k === null ? "このコマは範囲の外" : "このコマは推定不能"), 10 * r, (20 + 20 * row++) * r); continue; }
+    const z = size(s) * unit, p = {};
+    f.joints.forEach((q, n) => { if (q) { const t = View3D.turn(q, angle); p[D.joints[n]] = [cx + t[0] * z, cy + t[1] * z, t[2]]; } });
+    const near = (b) => Math.max(...b.map((n) => (p[n] ? p[n][2] : -9)));
+    const order = [...D.bones].sort((a, b) => near(b) - near(a)), hand = s.data.hand;
+    for (const bone of order) {
+      const arm = hand && bone[1].startsWith(hand) && /elbow|wrist/.test(bone[1]);
+      lines(c, [bone], p, (mixed ? (arm ? 6 : 2.5) : 4) * r, (a, b) => css(mixed ? "--" + s.name : "--" + sideOf(a, b)));
+    }
+    c.fillStyle = css("--text"); for (const q of Object.values(p)) { c.beginPath(); c.arc(q[0], q[1], 2.2 * r, 0, 7); c.fill(); }
+  }
+}
+function note(s) {
+  const run = runOf(s), f = at(s, s.k), out = [];
+  if (s.error) out.push(["bad", s.error]);
+  if (!s.data) { if (!s.error) out.push(["", "読み込み中"]); }
+  else {
+    const rel = s.data.release;
+    out.push(["", s.k === null ? "Aの今のコマに対応するコマがありません" : "コマ " + (s.data.first + s.k) + (rel === null ? "（リリース不明）" : "　リリース " + rel + "（" + s.data.releaseBy + "）")]);
+    if (run.status !== "ok") out.push([run.status === "stale" ? "warn" : "bad", WORD[run.status] + ": " + (run.message || "pose3d.py infer で推定してください（モデルが無ければ先に fetch）")]);
+    if (usable(run) && s.k !== null) {
+      const names = (code) => D.joints.filter((_, n) => f && f.state[n] === code).map(jp).join("、");
+      if (f && !f.root) out.push(["bad", "骨盤が見えないので、このコマは推定不能"]); else if (names("2")) out.push(["bad", "推定不能: " + names("2")]);
+      if (names("1")) out.push(["warn", "2Dの欠損を補間: " + names("1")]);
+      if (run.fpsInference > s.data.fps + 1) out.push(["", "推定は " + run.fpsInference.toFixed(0) + "fps 相当に引き伸ばし、表示は実際のコマ（" + s.data.fps.toFixed(2) + "fps）だけ"]);
+    }
+  }
+  s.note.replaceChildren(...out.flatMap(([c, t], i) => (i ? [el("br")] : []).concat(el("span", { className: c, textContent: t }))));
+}
+function marks() {
+  const [c, w, h, r] = fit($("marks")); if (!A.data) return;
+  const step = w / A.data.count;
+  slots.forEach((s, n) => {
+    c.fillStyle = css("--line"); c.fillRect(0, (n ? h / 2 : 0) + r, w, h / 2 - 2 * r);
+    for (let i = 0; i < A.data.count; i++) {
+      const f = at(s, s === A ? i : s.data ? View3D.paired(i, A.data, s.data) : null), code = f ? f.state : "";
+      if (/[12]/.test(code)) { c.fillStyle = css(code.includes("2") ? "--bad" : "--warn"); c.fillRect(i * step, (n ? h / 2 : 0) + r, Math.max(step, r), h / 2 - 2 * r); }
+    }
+  });
+  const line = (i, colour, width) => { c.fillStyle = colour; c.fillRect((i + 0.5) * step - (width * r) / 2, 0, width * r, h); };
+  if (A.data.release !== null) line(A.data.release - A.data.first, css("--sub"), 1.5); line(k, css("--text"), 2.5);
+}
+function draw() {
+  const mixed = $("overlay").getAttribute("aria-pressed") === "true";
+  $("solids").classList.toggle("one", mixed); $("s1").hidden = mixed; $("s1").style.display = mixed ? "none" : "";
+  slots.forEach(film); slots.forEach(note);
+  solid($("s0"), mixed ? slots : [A], mixed); if (!mixed) solid($("s1"), [B], false);
+  marks();
+  $("t").value = k;
+  const rel = A.data && A.data.release !== null ? (k + A.data.first - A.data.release) / A.data.fps : null;
+  $("now").textContent = A.data ? (rel === null ? "リリース不明" : (rel >= 0 ? "+" : "−") + Math.abs(rel).toFixed(3) + "秒") + "　コマ " + (A.data.first + k) : "";
+  const key = (v, t) => [el("i", { className: "key", style: "background:var(" + v + ")" }), t + "　"];
+  $("legend").replaceChildren(...(mixed ? [...key("--a", "A"), ...key("--b", "B"), "太い線が投げる腕"] : [...key("--left", "左の手足"), ...key("--right", "右の手足")]));
+  const same = A.pitch.value === B.pitch.value;
+  $("align").textContent = "位置合わせ: 骨盤を原点に重ねる。向きは合わせない。" + ($("scale").checked ? "Bの大きさは、胴の長さ（球の中央値）がAと同じになるように変えている" + (usable(runOf(B)) && usable(runOf(A)) ? "（" + (size(B) / (runOf(B).crop[2] / 2)).toFixed(2) + "倍）。" : "。") : "大きさは映像の画素のまま変えない。") + (same ? "" : "2球の時刻は、リリースを0秒としてそろえる。");
+}
+const NAMES = { back: "背面（カメラ）", side: "側面", front: "正面", top: "上面", oblique: "斜め" };
+for (const [key, text] of Object.entries(NAMES)) $("views").append(el("button", { textContent: text, onclick: () => { angle = { ...View3D.VIEWS[key] }; zoom = 1; draw(); } }), " ");
+for (const c of [$("s0"), $("s1")]) {
+  c.onpointerdown = (e) => c.setPointerCapture(e.pointerId);
+  c.onpointermove = (e) => { if (c.hasPointerCapture(e.pointerId)) { angle.yaw += e.movementX / 120; angle.pitch = Math.max(-1.6, Math.min(1.6, angle.pitch + e.movementY / 120)); draw(); } };
+  c.addEventListener("wheel", (e) => { e.preventDefault(); zoom = Math.max(0.4, Math.min(5, zoom * Math.exp(-e.deltaY / 600))); draw(); }, { passive: false });
+  c.onkeydown = (e) => {
+    const turn = { ArrowLeft: [-0.1, 0], ArrowRight: [0.1, 0], ArrowUp: [0, -0.1], ArrowDown: [0, 0.1] }[e.key];
+    if (turn) { angle.yaw += turn[0]; angle.pitch = Math.max(-1.6, Math.min(1.6, angle.pitch + turn[1])); }
+    else if (e.key === "+" || e.key === "-") zoom = Math.max(0.4, Math.min(5, zoom * (e.key === "+" ? 1.15 : 0.87))); else return;
+    e.preventDefault(); draw();
+  };
+}
+$("overlay").onclick = (e) => { e.target.setAttribute("aria-pressed", e.target.getAttribute("aria-pressed") !== "true"); draw(); };
+$("scale").onchange = draw; $("play").onclick = play;
+const step = (n) => { stop(); go(k + n); };
+$("prev").onclick = () => step(-1); $("next").onclick = () => step(1);
+$("zero").onclick = () => { stop(); if (A.data && A.data.release !== null) go(A.data.release - A.data.first); };
+$("t").oninput = (e) => { stop(); go(+e.target.value); };
+$("rate").onchange = (e) => slots.forEach((s) => { s.video.playbackRate = +e.target.value; });
+slots.forEach((s) => s.video.addEventListener("loadeddata", () => { show(s, s.k); draw(); }));
+addEventListener("resize", draw); matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+if (D.pitches.length) {
+  const start = D.pitches.find((p) => Object.values(p.runs).filter((v) => v === "ok").length > 1) || D.pitches[0];
+  const ok = D.runs.filter((n) => start.runs[n] === "ok"), third = ok.find((n) => n.endsWith(" x3")) || ok[ok.length - 1];
+  A.pitch.value = B.pitch.value = start.id; choose(A, ok[0]); choose(B, third);
+} else $("now").textContent = "投球がありません";
+</script></body></html>
