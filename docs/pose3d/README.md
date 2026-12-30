@@ -12,12 +12,25 @@ uv run --no-sync --project experiments/pose3d python experiments/pose3d/pose3d.p
 uv run --no-sync --project experiments/pose3d python experiments/pose3d/pose3d.py check-env --device cuda
 uv run --no-sync --project experiments/pose3d python experiments/pose3d/pose3d.py infer --game c1516 --pitch pitch-0068 --stretch 3 --device cuda
 uv run --no-sync --project experiments/pose3d python experiments/pose3d/pose3d.py compare --game c1516 --stretch 1 2 3 --device cuda
+uv run --no-sync --project experiments/pose3d python experiments/pose3d/pose3d.py view --game c1516
 ```
 
 `--device` は必ず指定する。GPU が使えないときに CPU へ自動で切り替えることはない。`--pitch` には複数の球を並べられる。作業フォルダが別の場所にあるときは `--workspace` で指定する。
 
 - `--stretch`: コマの間を直線で埋めて、時間を引き伸ばす倍率。速い腕の動きが均されるのを減らす。既定は1（引き伸ばさない）。保存するのは元のコマだけで、埋めたコマは実測として扱わない。
 - `compare`: 人が投球とした球の全部を推定し、リリース付近の信頼性を `reports/pose3d-compare.json` に書く。
+
+## 見比べるページ
+
+`view` が `reports/pose3d-view.html` を作る。ブラウザで直接開く。アプリとは別のページで、外部との通信はしない。推定し直したら、`view` で作り直す。
+
+- A と B に、投球と推定（モデルと倍率）を選ぶ。同じ球なら推定どうし、違う球ならリリースを0秒としてそろえた2球の比較になる。
+- 3D は、背面（カメラ）、側面、正面、上面、斜めから見られる。ドラッグか矢印キーで回し、ホイールか＋−キーで拡大する。
+- 重ねるときは骨盤だけを合わせ、向きは合わせない。大きさは「胴の長さをそろえる」を選んだときだけ変え、倍率を表示する。
+- 映像には、2Dの骨格と、3Dを映像に戻した位置を重ねる。戻した位置が合っていても、奥行きが正しいとは限らない。
+- 「未解析」「失敗」「古い」（もとの骨格か前処理が変わった）と、コマごとの「推定不能」「補間」を分けて示す。
+
+ページと `reports/pose3d-view/` には選手の骨格と結果が入る。渡す相手に注意する。
 
 ## 出力
 
@@ -70,11 +83,12 @@ C1516（30fps、35球）で倍率を選び、DSC_1600（60fps、29球）は確�
 - モデルは50fpsで撮った日常の動作（Human3.6M）で微調整されている。投球のような速い動きは対象と違う。
 - 243コマを超える入力は、半分ずつ重ねた窓に分け、重なりを混ぜてつなぐ。
 - 確かめたのは右投げの2試合だけ。左投げは試していない。
-- ビューアーと、2つ目のモデルとの比較はまだ無い。
+- 2つ目のモデルとの比較はまだ無い。
 
 ## テスト
 
 ```bash
 uv run --no-sync pytest -q tests -k pose3d
 uv run --no-sync --project experiments/pose3d pytest -q experiments/pose3d   # 重みが無ければ、使う1件だけ飛ばす
+yarn --cwd app test web/src/lib/pose3d-view.test.ts   # ページの視点とコマの計算
 ```
