@@ -128,11 +128,19 @@ def test_モデルが数でない値を返したら保存しない(ws):
     assert not (ws.pitch_dir("pitch-0001") / "pose3d").exists()
 
 
-def test_モデルの上限より長い球は切り詰めずに断る(ws):
+def test_引き伸ばしは条件に含め保存するのは元のコマだけ(ws):
+    plain, slow = infer_pitch(ws, "pitch-0001", FakeLifter()), infer_pitch(ws, "pitch-0001", FakeLifter(), stretch=3)
+    assert plain.path != slow.path
+    assert (slow.document["fps_source"], slow.document["fps_inference"]) == (30.0, 90.0)
+    assert slow.document["inference"]["stretch"] == 3
+    assert [f["source_frame"] for f in slow.document["frames"]] == list(range(600, 607))
+
+
+def test_モデルの上限より長い球は窓に分ける(ws):
     lifter = FakeLifter()
     lifter.max_frames = 6
-    with pytest.raises(LiftError, match="7コマ.*6コマ"):
-        infer_pitch(ws, "pitch-0001", lifter)
+    got = infer_pitch(ws, "pitch-0001", lifter)
+    assert len(got.document["frames"]) == 7 and lifter.calls == 2
 
 
 @pytest.mark.parametrize("pitch_id", ["pitch-9999", "../g2/pitch-0001"])

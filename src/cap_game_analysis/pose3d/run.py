@@ -19,6 +19,7 @@ from ..posetrack import from_pose_json
 from ..workspace import Workspace, read_json, write_json
 from .lifting import INTERPOLATED, MAX_GAP_SEC, MIN_SCORE, MISSING, PREPARE_VERSION, LiftError, LiftInput, prepare
 from .skeleton import H36M_NAMES, RECIPE
+from .windows import infer_long
 
 SCHEMA_VERSION = "pose3d/0.1"
 
@@ -42,8 +43,13 @@ class Result:
     document: dict
 
 
-def _run_id(backend: dict, source_sha256: str) -> str:
-    key = json.dumps([SCHEMA_VERSION, PREPARE_VERSION, backend, source_sha256], sort_keys=True)
+def _inference(stretch: int) -> dict:
+    return {"stretch": stretch, "fill": "linear", "window_overlap": 0.5}
+
+
+def _run_id(backend: dict, stretch: int, source_sha256: str) -> str:
+    inference = _inference(stretch)
+    key = json.dumps([SCHEMA_VERSION, PREPARE_VERSION, backend, inference, source_sha256], sort_keys=True)
     return hashlib.sha256(key.encode()).hexdigest()[:12]
 
 
@@ -72,7 +78,7 @@ def _frame(lift: LiftInput, output: np.ndarray, i: int) -> dict:
     }
 
 
-def _document(ws: Workspace, pitch_id: str, fps: float, lift: LiftInput, output: np.ndarray, backend: dict, source: str) -> dict:
+def _document(ws: Workspace, pitch_id: str, fps: float, lift: LiftInput, output: np.ndarray, backend: dict, stretch: int, source: str) -> dict:
     return {
         "schema_version": SCHEMA_VERSION,
         "video_id": ws.root.name,
@@ -85,9 +91,10 @@ def _document(ws: Workspace, pitch_id: str, fps: float, lift: LiftInput, output:
             "crop_px": dict(zip(("x", "y", "side"), lift.crop)),
             "joint_sources": {k: list(v) for k, v in RECIPE.items()},
         },
+        "inference": _inference(stretch),
         "postprocess": "none",
         "fps_source": fps,
-        "fps_inference": fps,
+        "fps_inference": fps * stretch,
         "coordinate_system": {
             "space": "root_relative",
             "root": "pelvis。root はモデルの出力のままの骨盤の位置で、モデルは最初のコマの骨盤の奥行きが0に近くなるよう学習されている",
@@ -101,24 +108,23 @@ def _document(ws: Workspace, pitch_id: str, fps: float, lift: LiftInput, output:
     }
 
 
-def infer_pitch(ws: Workspace, pitch_id: str, lifter: Lifter) -> Result:
+def infer_pitch(ws: Workspace, pitch_id: str, lifter: Lifter, stretch: int = 1) -> Result:
+    """stretch は、コマの間を直線で埋めて時間を引き伸ばす倍率。結果には元のコマだけを残す。"""
     pose_file = ws.pitch_dir(pitch_id) / "pitcher.pose.json"
     if not re.fullmatch(r"pitch-\d+", pitch_id) or not pose_file.is_file():
         raise LiftError(f"投手の骨格がありません: {ws.root.name} の {pitch_id}")
     raw = pose_file.read_bytes()
     source, backend = hashlib.sha256(raw).hexdigest(), lifter.describe()
-    path = ws.pitch_dir(pitch_id) / "pose3d" / backend["id"] / _run_id(backend, source) / "pose3d.json"
+    path = ws.pitch_dir(pitch_id) / "pose3d" / backend["id"] / _run_id(backend, stretch, source) / "pose3d.json"
     if (saved := read_json(path)) is not None:
         return Result(path, True, saved)
 
     pose = json.loads(raw)
     fps = float(pose["meta"]["fps"])
     lift = prepare(from_pose_json(pose), fps)
-    if len(lift.frames) > lifter.max_frames:
-        raise LiftError(f"{pitch_id} は{len(lift.frames)}コマあり、モデルの上限の{lifter.max_frames}コマを超えます")
-    output = np.asarray(lifter.infer(lift.model_input), dtype=np.float64)
+    output = infer_long(lifter, lift.model_input, stretch)
     if output.shape != lift.model_input.shape or not np.isfinite(output).all():
         raise LiftError(f"{pitch_id} の推定結果の形が違うか、数でない値があります")
-    document = _document(ws, pitch_id, fps, lift, output, backend, source)
+    document = _document(ws, pitch_id, fps, lift, output, backend, stretch, source)
     write_json(path, document)
     return Result(path, False, document)
