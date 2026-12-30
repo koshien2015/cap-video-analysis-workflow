@@ -107,6 +107,8 @@ def test_引き伸ばしを変えて同じ球を比べ測れなかった数も�
     assert report["pitches"] == 2 and report["runs"][0]["failed"].keys() == {"pitch-0002"}
     assert report["runs"][0]["no_release"] == ["pitch-0001"]
     assert "3倍" in capsys.readouterr().out
+    assert pose3d.main(["view", "--workspace", str(workspace), "--game", "g1"]) == 0
+    assert '"runs":{"fake x1":"ok","fake x3":"ok"}' in (game / "reports" / "pose3d-view.html").read_text(encoding="utf-8")
 
 
 @pytest.mark.skipif(not all((DEFAULT / n).is_file() for n in motionbert.FILES), reason="重みが無い")

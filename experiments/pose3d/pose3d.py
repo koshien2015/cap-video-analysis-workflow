@@ -29,6 +29,7 @@ from cap_game_analysis.pose3d.lifting import LiftError  # noqa: E402
 from cap_game_analysis.pose3d.quality import METRICS, QUALITY_VERSION, measure, summarize  # noqa: E402
 from cap_game_analysis.pose3d.run import Lifter, Result, infer_pitch  # noqa: E402
 from cap_game_analysis.pose3d.targets import read_targets  # noqa: E402
+from cap_game_analysis.pose3d.viewer import record_failure, write_view  # noqa: E402
 from cap_game_analysis.posetrack import from_pose_json  # noqa: E402
 from cap_game_analysis.workspace import Workspace, read_json, write_json  # noqa: E402
 
@@ -55,7 +56,11 @@ def check_env(args: argparse.Namespace) -> int:
 def _infer(ws: Workspace, pitch_id: str, lifter: Lifter, stretch: int, device: str, load: float) -> tuple[Result, float]:
     if device.startswith("cuda"):
         torch.cuda.reset_peak_memory_stats()
-    result, seconds = _timed(lambda: infer_pitch(ws, pitch_id, lifter, stretch))
+    try:
+        result, seconds = _timed(lambda: infer_pitch(ws, pitch_id, lifter, stretch))
+    except LiftError as exc:
+        record_failure(ws, pitch_id, lifter.describe()["id"], stretch, str(exc))
+        raise
     if not result.cached:
         write_json(result.path.with_name("run.json"), {
             "device": device, "torch": torch.__version__, "frames": len(result.document["frames"]),
@@ -106,19 +111,26 @@ def compare(args: argparse.Namespace) -> int:
     return 1 if any(r["failed"] for r in runs) else 0
 
 
+def view(args: argparse.Namespace) -> int:
+    print(f"ブラウザで開いてください: {write_view(Workspace(args.workspace / 'games' / args.game))}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     tolerate_unprintable()
     p = argparse.ArgumentParser(prog="pose3d", description="単眼の映像からの3D姿勢推定を試す（研究・検証用）")
     sub = p.add_subparsers(dest="command", required=True)
     commands = {name: sub.add_parser(name, help=text) for name, text in (
         ("fetch", "モデルを取得する"), ("check-env", "モデルを動かせるかを確かめる"), ("infer", "投球を推定する"),
-        ("compare", "投球の全部を、引き伸ばしを変えて比べる"))}
+        ("compare", "投球の全部を、引き伸ばしを変えて比べる"),
+        ("view", "映像と見比べるページを作る"))}
     for name, q in commands.items():
-        q.add_argument("--backend", choices=sorted(BACKENDS), default="motionbert-lite")
-        q.add_argument("--models", type=Path, default=motionbert.default_folder(), help="モデルの置き場所")
-        if name != "fetch":
+        if name != "view":
+            q.add_argument("--backend", choices=sorted(BACKENDS), default="motionbert-lite")
+            q.add_argument("--models", type=Path, default=motionbert.default_folder(), help="モデルの置き場所")
+        if name not in ("fetch", "view"):
             q.add_argument("--device", required=True, help="cuda か cpu。自動では切り替えない")
-        if name in ("infer", "compare"):
+        if name in ("infer", "compare", "view"):
             q.add_argument("--workspace", type=Path, default=ROOT / "analysis-workspace")
             q.add_argument("--game", required=True, help="games の下の映像のフォルダ名")
     commands["infer"].add_argument("--pitch", nargs="+", required=True, metavar="pitch-NNNN")
@@ -130,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
             motionbert.fetch(args.models)
             print(f"モデルを置きました: {args.models}")
             return 0
-        return {"check-env": check_env, "infer": infer, "compare": compare}[args.command](args)
+        return {"check-env": check_env, "infer": infer, "compare": compare, "view": view}[args.command](args)
     except (motionbert.BackendError, ModelError) as exc:
         print(f"エラー: {exc}", file=sys.stderr)
         return 2
