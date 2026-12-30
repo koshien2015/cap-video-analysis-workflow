@@ -20,20 +20,27 @@ sys.path.insert(0, str(ROOT / "src"))
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
+import motionagformer  # noqa: E402
 import motionbert  # noqa: E402
+from backend import BackendError, fetch  # noqa: E402
 from cap_game_analysis.cap_model import ModelError  # noqa: E402
 from cap_game_analysis.console import tolerate_unprintable  # noqa: E402
 from cap_game_analysis.keyframes import find_release, fixed_release, home_direction  # noqa: E402
 from cap_game_analysis.pitches import game_config  # noqa: E402
 from cap_game_analysis.pose3d.lifting import LiftError  # noqa: E402
-from cap_game_analysis.pose3d.quality import METRICS, QUALITY_VERSION, measure, summarize  # noqa: E402
+from cap_game_analysis.pose3d.quality import FEATURES, METRICS, QUALITY_VERSION, agreement, measure, summarize, usable  # noqa: E402
 from cap_game_analysis.pose3d.run import Lifter, Result, infer_pitch  # noqa: E402
 from cap_game_analysis.pose3d.targets import read_targets  # noqa: E402
 from cap_game_analysis.pose3d.viewer import record_failure, write_view  # noqa: E402
 from cap_game_analysis.posetrack import from_pose_json  # noqa: E402
 from cap_game_analysis.workspace import Workspace, read_json, write_json  # noqa: E402
 
-BACKENDS: dict[str, Callable[[Path, str], Lifter]] = {"motionbert-lite": motionbert.MotionBertLite}
+MODELS = {m.ID: m for m in (motionbert.MotionBertLite, motionagformer.MotionAGFormerB)}
+BACKENDS: dict[str, Callable[[Path, str], Lifter]] = dict(MODELS)
+
+
+def _load(args: argparse.Namespace, backend: str) -> tuple[Lifter, float]:
+    return _timed(lambda: BACKENDS[backend](args.models / backend, args.device))
 
 
 def _timed(action):
@@ -47,7 +54,7 @@ def _peak_mb(device: str) -> float | None:
 
 
 def check_env(args: argparse.Namespace) -> int:
-    lifter, load = _timed(lambda: BACKENDS[args.backend](args.models, args.device))
+    lifter, load = _load(args, args.backend)
     lifter.infer(np.zeros((8, 17, 3), np.float32))
     print(f"{args.backend} を {args.device} で動かせます（torch {torch.__version__}、読み込み {load:.1f}秒）")
     return 0
@@ -70,7 +77,7 @@ def _infer(ws: Workspace, pitch_id: str, lifter: Lifter, stretch: int, device: s
 
 
 def infer(args: argparse.Namespace) -> int:
-    lifter, load = _timed(lambda: BACKENDS[args.backend](args.models, args.device))
+    lifter, load = _load(args, args.backend)
     ws, failed = Workspace(args.workspace / "games" / args.game), 0
     for pitch_id in args.pitch:
         try:
@@ -83,11 +90,9 @@ def infer(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
-def compare(args: argparse.Namespace) -> int:
-    """投球の全部を、引き伸ばしを変えて推定し、リリース付近の信頼性を並べる。"""
-    lifter, load = _timed(lambda: BACKENDS[args.backend](args.models, args.device))
-    ws = Workspace(args.workspace / "games" / args.game)
-    targets, direction, runs = read_targets(ws), home_direction(game_config(ws).roles), []
+def _compare_one(args: argparse.Namespace, ws: Workspace, targets: dict[str, int | None], backend: str) -> list[dict]:
+    lifter, load = _load(args, backend)
+    direction, runs = home_direction(game_config(ws).roles), []
     for stretch in args.stretch:
         rows, failed, unknown = {}, {}, []
         for pitch_id, fix in targets.items():
@@ -102,11 +107,27 @@ def compare(args: argparse.Namespace) -> int:
                 unknown.append(pitch_id)
             else:
                 rows[pitch_id] = measure(result.document, track, release.frame, release.throwing_hand)
-        summary = summarize([*rows.values()]) if rows else {}
-        runs.append({"stretch": stretch, "summary": summary, "failed": failed, "no_release": unknown, "rows": rows})
-        print(f"{stretch}倍: " + "、".join(f"{k} {v['median']}（sd {v['sd']}、{v['n']}球）" for k, v in summary.items()))
+        runs.append({"backend": backend, "stretch": stretch, "describe": lifter.describe(), "summary": summarize([*rows.values()]),
+                     "failed": failed, "no_release": unknown, "rows": rows})
+    return runs
+
+
+def compare(args: argparse.Namespace) -> int:
+    """投球の全部を推定し、リリース付近の信頼性と、モデルどうしの一致を並べる。"""
+    ws = Workspace(args.workspace / "games" / args.game)
+    targets, pairs = read_targets(ws), []
+    runs = [run for backend in args.backend for run in _compare_one(args, ws, targets, backend)]
+    for r in runs:
+        s = r["summary"]
+        print(f"{r['backend']} {r['stretch']}倍: " + "、".join(f"{k} {v['median']}（sd {v['sd']}）" for k, v in s.items() if "_2d_" not in k))
+    for a, b in ((a, b) for i, a in enumerate(runs) for b in runs[i + 1:] if a["stretch"] == b["stretch"]):
+        agree = agreement(a["rows"], b["rows"])
+        ok = [name for name in FEATURES if a["rows"] and b["rows"] and usable(name, a["summary"], b["summary"], agree)]
+        pairs.append({"a": a["backend"], "b": b["backend"], "stretch": a["stretch"], "agreement": agree, "usable": ok})
+        print(f"{a['backend']} と {b['backend']}（{a['stretch']}倍）: " + "、".join(f"{k} 相関 {v['correlation']} 差 {v['median_difference']}" for k, v in agree.items())
+              + f"。使える候補: {ok or 'なし'}")
     path = ws.reports / "pose3d-compare.json"
-    write_json(path, {"version": QUALITY_VERSION, "metrics": METRICS, "backend": lifter.describe(), "pitches": len(targets), "runs": runs})
+    write_json(path, {"version": QUALITY_VERSION, "metrics": METRICS, "pitches": len(targets), "runs": runs, "pairs": pairs})
     print(f"書き出しました: {path}")
     return 1 if any(r["failed"] for r in runs) else 0
 
@@ -126,8 +147,9 @@ def main(argv: list[str] | None = None) -> int:
         ("view", "映像と見比べるページを作る"))}
     for name, q in commands.items():
         if name != "view":
-            q.add_argument("--backend", choices=sorted(BACKENDS), default="motionbert-lite")
-            q.add_argument("--models", type=Path, default=motionbert.default_folder(), help="モデルの置き場所")
+            many = {"nargs": "+", "default": ["motionbert-lite"]} if name == "compare" else {"default": "motionbert-lite"}
+            q.add_argument("--backend", choices=sorted(BACKENDS), **many)
+            q.add_argument("--models", type=Path, default=ROOT / "models" / "pose3d", help="モデルの置き場所")
         if name not in ("fetch", "view"):
             q.add_argument("--device", required=True, help="cuda か cpu。自動では切り替えない")
         if name in ("infer", "compare", "view"):
@@ -139,11 +161,11 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     try:
         if args.command == "fetch":
-            motionbert.fetch(args.models)
-            print(f"モデルを置きました: {args.models}")
+            fetch(MODELS[args.backend].FILES, args.models / args.backend)
+            print(f"モデルを置きました: {args.models / args.backend}")
             return 0
         return {"check-env": check_env, "infer": infer, "compare": compare, "view": view}[args.command](args)
-    except (motionbert.BackendError, ModelError) as exc:
+    except (BackendError, ModelError) as exc:
         print(f"エラー: {exc}", file=sys.stderr)
         return 2
 
