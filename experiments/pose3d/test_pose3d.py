@@ -1,0 +1,104 @@
+"""モデルの重みも GPU も使わずに確かめる。重みがあるときだけ動くテストは、最後の1つ。"""
+
+import hashlib
+import json
+
+import numpy as np
+import pytest
+import torch
+
+import motionbert
+import pose3d
+
+DEFAULT = motionbert.default_folder()
+
+
+def test_左右反転は2回で元に戻り左右の関節が入れ替わる():
+    x = torch.arange(17 * 3, dtype=torch.float32).reshape(1, 1, 17, 3)
+    once = motionbert.flip(x)
+    assert torch.equal(motionbert.flip(once), x)
+    assert once[0, 0, 13].tolist() == [-x[0, 0, 16, 0], x[0, 0, 16, 1], x[0, 0, 16, 2]]
+
+
+def test_重みが無ければ取得の仕方を案内する(tmp_path):
+    with pytest.raises(motionbert.BackendError, match="fetch"):
+        motionbert.MotionBertLite(tmp_path, "cpu")
+
+
+def test_中身が違うファイルは読み込まない(tmp_path):
+    for name in motionbert.FILES:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_bytes(b"x")
+    with pytest.raises(motionbert.BackendError, match="SHA-256"):
+        motionbert.MotionBertLite(tmp_path, "cpu")
+
+
+def test_GPUが使えないときに黙ってCPUに切り替えない(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    with pytest.raises(motionbert.BackendError, match="--device cpu"):
+        motionbert.pick_device("cuda")
+
+
+class Fake:
+    max_frames = 243
+
+    def describe(self):
+        return {"id": "fake", "revision": "r", "weights": "w"}
+
+    def infer(self, x):
+        return x
+
+
+def pose_json(count=5):
+    from cap_game_analysis.backends import KEYPOINT_NAMES
+
+    points = {n: [100.0 + 7 * k, 50.0 + 11 * k, 0.9] for k, n in enumerate(KEYPOINT_NAMES)}
+    return {"schema_version": 1, "meta": {"pitch_id": "pitch-0001", "fps": 30.0, "subject": "pitcher"},
+            "frames": [{"frame_index": i, "timestamp_sec": i / 30, "keypoints": points, "track_id": 1, "box": [0, 0, 300, 300],
+                        "box_score": 0.9} for i in range(count)]}
+
+
+@pytest.fixture
+def workspace(tmp_path, monkeypatch):
+    folder = tmp_path / "games" / "g1" / "pitches" / "pitch-0001"
+    folder.mkdir(parents=True)
+    (folder / "pitcher.pose.json").write_text(json.dumps(pose_json()), encoding="utf-8")
+    monkeypatch.setitem(pose3d.BACKENDS, "fake", lambda folder, device: Fake())
+    return tmp_path
+
+
+def run(workspace, *pitches):
+    return pose3d.main(["infer", "--workspace", str(workspace), "--game", "g1", "--pitch", *pitches, "--backend", "fake", "--device", "cpu"])
+
+
+def test_コマンドから保存し計測を別のファイルに残す(workspace):
+    assert run(workspace, "pitch-0001") == 0
+    [saved] = workspace.rglob("pose3d.json")
+    measured = json.loads(saved.with_name("run.json").read_text(encoding="utf-8"))
+    assert measured["frames"] == 5 and measured["device"] == "cpu"
+    assert measured["load_sec"] >= 0 and measured["pitch_sec"] >= 0
+
+
+def test_2回目は保存済みを使い計測を上書きしない(workspace, capsys):
+    run(workspace, "pitch-0001")
+    [measured] = workspace.rglob("run.json")
+    before = measured.read_bytes()
+    assert run(workspace, "pitch-0001") == 0
+    assert "保存済み" in capsys.readouterr().out and measured.read_bytes() == before
+
+
+def test_失敗した球があれば残りを続けて終了コードで知らせる(workspace, capsys):
+    assert run(workspace, "pitch-0009", "pitch-0001") == 1
+    assert "pitch-0009" in capsys.readouterr().err
+    assert len(list(workspace.rglob("pose3d.json"))) == 1
+
+
+@pytest.mark.skipif(not all((DEFAULT / n).is_file() for n in motionbert.FILES), reason="重みが無い")
+def test_本物の重みは同じ入力に同じ答えを返し入力の長さを変えられる():
+    lifter = motionbert.MotionBertLite(DEFAULT, "cpu")
+    x = np.random.default_rng(0).uniform(-0.5, 0.5, (47, 17, 3)).astype(np.float32)
+    a = lifter.infer(x)
+    assert a.shape == (47, 17, 3) and np.isfinite(a).all()
+    assert np.array_equal(a, lifter.infer(x))
+    assert lifter.infer(x[:20]).shape == (20, 17, 3)
+    assert hashlib.sha256((DEFAULT / "best_epoch.bin").read_bytes()).hexdigest() == lifter.describe()["weights"]["sha256"]

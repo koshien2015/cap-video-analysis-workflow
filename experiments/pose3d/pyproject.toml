@@ -1,0 +1,30 @@
+# 単眼3D姿勢推定の実験環境。解析の環境（ルートの .venv）とも、学習の環境（training/）とも分ける。
+#   uv run --project experiments/pose3d python experiments/pose3d/pose3d.py check-env --device cuda
+[project]
+name = "cap-pose3d-experiment"
+version = "0.1.0"
+description = "単眼映像からの3D姿勢推定を比べる実験"
+license = "Apache-2.0"
+requires-python = "==3.12.*"
+dependencies = [
+  "numpy>=2",
+  "opencv-python-headless>=4.9",
+  "pytest>=8",
+  "torch==2.14.1",
+]
+
+[tool.uv]
+package = false
+
+# GPU 版は CUDA 12 系に留める
+[tool.uv.sources]
+torch = { index = "pytorch-cu126", marker = "sys_platform != 'darwin'" }
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.pytest.ini_options]
+testpaths = ["."]
+pythonpath = [".", "../../src"]
