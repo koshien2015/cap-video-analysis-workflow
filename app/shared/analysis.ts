@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** Python の dashboard が出す dashboard.json の形。dashboard.py の VERSION と一緒に上げる。 */
-export const DASHBOARD_VERSION = "dashboard/0.5";
+export const DASHBOARD_VERSION = "dashboard/0.6";
 
 const count = z.number().int().nonnegative();
 const pair = z.tuple([z.number(), z.number()]);
@@ -10,6 +10,15 @@ const ratio = z.tuple([count, count]);
 const joints = z.array(pair.nullable());
 /** リリースからの秒と、その時の骨格 */
 const frame = z.tuple([z.number(), joints]);
+
+const flightSchema = z.object({
+  /** [リリースからの秒, 左右, 奥行き, 高さ]（m）。奥行きはベースの前の辺が 0 で、投手側がマイナス */
+  path: z.array(z.tuple([z.number(), z.number(), z.number(), z.number()])),
+  /** ベースに届く時刻（リリースからの秒） */
+  arrival: z.number(),
+  /** 捕球のコマから球ごとの速さを決めたか。false なら、どの球も同じ時刻に届くとみなした目安 */
+  timed: z.boolean(),
+});
 
 const pitchSchema = z.object({
   key: z.string(),
@@ -35,6 +44,8 @@ const pitchSchema = z.object({
   form: z.record(z.string(), z.number().nullable()),
   /** [リリースからの秒, 左右, 高さ] */
   curve: z.array(z.tuple([z.number(), z.number(), z.number()])).nullable(),
+  /** 徐々に減速するとみなした軌道。奥行きも出すので、横や上から見られる */
+  flight: flightSchema.nullable(),
   atBat: z.string().nullable(),
   atBatPitch: count.nullable(),
   /** 投げる前のボールとストライク。確かに言えない球は null */
@@ -101,6 +112,7 @@ export const dashboardSchema = z.object({
 
 export type Dashboard = z.infer<typeof dashboardSchema>;
 export type Pitch = Dashboard["pitches"][number];
+export type Flight = z.infer<typeof flightSchema>;
 export type AtBat = Dashboard["atBats"][number];
 export type Pitcher = Dashboard["pitchers"][number];
 export type Relation = Pitcher["relations"][number];

@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 
+import { FlightChart } from "../../ui/FlightChart";
 import { Mark } from "../../ui/Mark";
 import { PoseStage } from "../../ui/PoseStage";
 import ui from "../../ui/ui.module.css";
@@ -11,7 +12,23 @@ import type { Ball } from "./list";
 import type { BallView } from "./useBallView";
 import type { ClipModel } from "./useClip";
 
-export function Course({ view, ball, onPick }: { view: BallView; ball: Ball; onPick: (key: string) => void }) {
+interface CourseProps {
+  view: BallView;
+  ball: Ball;
+  video: RefObject<HTMLVideoElement | null>;
+  clip: ClipModel;
+  onPick: (key: string) => void;
+}
+
+/** 映像の時刻に合わせて印を動かす。コマごとに描き直すので、コースの図とは分けておく。 */
+function Sides({ view, ball, video, clip }: Omit<CourseProps, "onPick">) {
+  const shown = useShownSec(video);
+  const sec = clip.missing ? clip.manual : shown;
+  const t = sec === null || view.clipSec === null ? undefined : sec - view.clipSec;
+  return <FlightChart flights={view.flights} selected={ball.key} zone={view.zone} t={t} />;
+}
+
+export function Course({ view, ball, video, clip, onPick }: CourseProps) {
   const style = view.points.find((p) => p.key === ball.key)?.style;
   return (
     <section className={zone.panel} aria-label="コース">
@@ -38,6 +55,7 @@ export function Course({ view, ball, onPick }: { view: BallView; ball: Ball; onP
         hint={view.found?.course ? "投手側から見た推定。番号は投げた順" : "この球のコースは読めていません"}
         onPick={onPick}
       />
+      {view.flights.length > 0 && <Sides view={view} ball={ball} video={video} clip={clip} />}
     </section>
   );
 }
