@@ -233,6 +233,7 @@ training/                      キャップ検出モデルの学習、書き出�
 - [フォーム分析と精度評価](docs/analysis.md): 各ページの見方、入力、軌道、コース、SQLite の表
 - [キャップ検出モデル](docs/cap-detector.md): 学習の手順と精度
 - [開発方針と検証結果](docs/development.md): 方針、限界、テスト
+- [単眼3D姿勢推定の調査結果](docs/pose3d-findings.md): 使えないと判断した理由、モデルの利用条件
 
 ## ライセンス
 
