@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .backends import KEYPOINT_NAMES
 from .catch import CATCH_FILE
 from .config import ConfigError
 from .console import tolerate_unprintable
@@ -34,7 +35,7 @@ from .store import build_database
 from .trajectory import Spot, fit, fly
 from .workspace import Workspace, read_json, write_json
 
-VERSION = "dashboard/0.6"
+VERSION = "dashboard/0.7"
 """形を変えたら上げ、app/shared/analysis.ts と app/shared/samples/dashboard.json も合わせて直す"""
 SWUNG = {label: swung for _, label, swung in OUTCOMES}
 LABELS = {key: label for key, label, _ in OUTCOMES}
@@ -84,6 +85,12 @@ def _pitch(row: sqlite3.Row, form: dict[str, float], spots: list[Spot]) -> dict:
     }
 
 
+def _hand(body: Body) -> tuple[float, float] | None:
+    """リリースのコマの、投げる手首の画面上の位置。"""
+    joints = next((joints for sec, joints in body.skeleton if sec == 0), None)
+    return joints and body.hand and joints[KEYPOINT_NAMES.index(f"{body.hand}_wrist")]
+
+
 def _flights(ws: Workspace, measured: Measures, bodies: dict[str, Body], caught: dict[str, int]) -> dict[str, dict]:
     """投球 → 徐々に減速するとみなした軌道。caught は、平均球速が出せた球の、捕球のコマ。"""
     marks = game_config(ws).marks
@@ -93,7 +100,7 @@ def _flights(ws: Workspace, measured: Measures, bodies: dict[str, Body], caught:
     for pid, body in bodies.items():
         if pid in points:
             sec = (caught[pid] - body.release) / body.fps if pid in caught else None
-            if found := fly(points[pid], body.release, body.fps, measured.camera, marks, sec, bounces.get(pid)):
+            if found := fly(points[pid], body.release, body.fps, measured.camera, marks, sec, bounces.get(pid), _hand(body)):
                 result[pid] = asdict(found)
     return result
 

@@ -1,0 +1,96 @@
+/* 色と地は、外側の ZonePanel のものを使う */
+.viewer {
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  padding-top: 10px;
+}
+.scene {
+  display: block;
+  width: 100%;
+  cursor: grab;
+  user-select: none;
+  /* 縦になぞったときは、ページを送れるようにする */
+  touch-action: pan-y;
+}
+.scene:active {
+  cursor: grabbing;
+}
+.scene path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.floor {
+  stroke: var(--line);
+  stroke-width: 0.8;
+}
+.rubber {
+  stroke: #d8c48a;
+  stroke-width: 3;
+}
+.scene .plate {
+  fill: #7d6a3a;
+  stroke: #d8c48a;
+}
+.zone {
+  stroke: #e8edf7;
+  stroke-width: 1.6;
+}
+.edge {
+  stroke: #e8edf7;
+  stroke-width: 0.7;
+  opacity: 0.55;
+}
+.shadow {
+  stroke: #000;
+  stroke-width: 3;
+  opacity: 0.8;
+}
+.path {
+  stroke-width: 3;
+}
+.unseen {
+  stroke-width: 1.6;
+  stroke-dasharray: 2 5;
+}
+.other {
+  opacity: 0.35;
+}
+.cap {
+  fill: #fff;
+  stroke: #0c1a36;
+  stroke-width: 1.4;
+}
+.capShadow {
+  fill: #000;
+  opacity: 0.7;
+}
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 6px 0;
+}
+.views {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.views button {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  color: var(--sub);
+  font-size: 12px;
+  padding: 4px 9px;
+}
+.views button[aria-pressed="true"] {
+  background: #22365f;
+  color: var(--ink);
+}
+.note {
+  color: var(--sub);
+  font-size: 13px;
+}

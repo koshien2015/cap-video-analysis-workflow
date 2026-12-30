@@ -387,23 +387,23 @@ test("映像、コース、姿勢を1つの画面に出し、姿勢は映像の�
   expect(pose.innerHTML).not.toBe(still);
 });
 
-test("横と上から見た軌道をコースの図と一緒に出し、印を映像の時刻に合わせる", async () => {
+test("3Dの軌道をコースの図と一緒に出し、キャップを映像の時刻に合わせる", async () => {
   match = { ...matchSample, rows: [{ ...firstRow, pitches: pitchesOf(["g1", 2], ["g1", 3]) }] };
   await open("pitch-0002");
-  const chart = await screen.findByRole("group", { name: "横と上から見た軌道（推定）" });
-  expect(chart.textContent).toContain("捕球のコマから");
-  const side = within(chart).getByRole("img", { name: /横から/ });
-  const mark = () => side.querySelector("circle")?.getAttribute("cx");
-  expect(side.querySelectorAll("polyline")).toHaveLength(1);
+  const viewer = await screen.findByRole("group", { name: "3Dの軌道（推定）" });
+  expect(viewer.textContent).toContain("捕球のコマから");
+  await userEvent.click(within(viewer).getByRole("button", { name: "横" }));
+  const cap = () => Number(viewer.querySelector('[data-part="cap"]')?.getAttribute("cx"));
+  expect(viewer.querySelectorAll('[data-part="path"]')).toHaveLength(1);
   const { clipSec } = dashboardSample.skeletons["g1/pitch-0002"];
-  // 映像が無くても、つまみで印を動かせる
+  // 映像が無くても、つまみで動かせる
   fireEvent.error(screen.getByLabelText("pitch-0002 の映像"));
   const slide = (sec: number) =>
     fireEvent.change(screen.getByLabelText("再生の位置"), { target: { value: String(clipSec + sec) } });
   slide(0.2);
-  const early = Number(mark());
+  const early = cap();
   slide(0.4);
-  expect(Number(mark())).toBeGreaterThan(early);
+  expect(cap()).toBeGreaterThan(early);
 });
 
 test("コースと姿勢を新しくできなくても、入力は続けられる", async () => {

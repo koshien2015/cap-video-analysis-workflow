@@ -157,6 +157,7 @@ def test_捕球までの時間が分かる球だけ球ごとの速さで軌道�
     flight = pitches["pitch-0002"]["flight"]
     assert flight["timed"] is timed
     assert flight["arrival"] == (pytest.approx(0.523, abs=0.002) if timed else 0.5)
+    assert flight["release"][1] == pytest.approx(1 - MARKS.distance_m) and len(flight["release"]) == 3
     assert len(flight["path"][0]) == 4 and pitches["pitch-0003"]["flight"] is None
 
 

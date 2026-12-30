@@ -3,7 +3,7 @@
 カメラが1台で奥行きが分からないため、進み方を仮定して奥行きを決める。仮定は2通りある。
 
 - estimate と fit: どの球も marks.arrival_sec でベースに届くまで、一定の速さで進む。コースと同じ仮定で、正面の図に使う。
-- fly: 空気抵抗で徐々に減速する。捕球のコマが分かる球は、球ごとの速さを使う。横と上から見た図に使う。
+- fly: 空気抵抗で徐々に減速する。捕球のコマが分かる球は、球ごとの速さを使う。3D の図に使う。
 
 どちらも、曲がりや落ちの大きさは測れない。形を見比べるためのもの。
 """
@@ -102,11 +102,13 @@ class Flight3D:
     """ベースに届く時刻（リリースからの秒）"""
     timed: bool
     """捕球のコマから、球ごとの速さを決めたか。False なら marks.arrival_sec で届くとみなした目安"""
+    release: tuple[float, float, float] | None
+    """リリースのときの投げる手（左右, 奥行き, 高さ）。手が見えなければ None。軌道はここから始まるが、間は見えていない"""
 
 
 def fly(points: Mapping[int, Point], release: int, fps: float, camera: Camera, marks: MarksConfig,
-        caught_sec: float | None, bounce: int | None) -> Flight3D | None:
-    """床に着く前の、ベースまでの軌道。見えた範囲の外へは延ばさない。"""
+        caught_sec: float | None, bounce: int | None, hand: Point | None = None) -> Flight3D | None:
+    """床に着く前の、ベースまでの軌道。見えた範囲の外へは延ばさない。hand は、リリースのときの投げる手の画面上の位置。"""
     pace = pace_of(marks, caught_sec)
     seen = sorted(((frame - release) / fps, at) for frame, at in points.items() if bounce is None or frame < bounce)
     seen = [(t, at) for t, at in seen if 0 <= t <= pace.arrival + AFTER_SEC]
@@ -119,4 +121,5 @@ def fly(points: Mapping[int, Point], release: int, fps: float, camera: Camera, m
     if times[-1] >= pace.arrival:
         steps.append(pace.arrival)
     path = [tuple(round(float(v), 3) for v in (t, np.polyval(x, t), pace.depth(t), np.polyval(z, t))) for t in steps]
-    return Flight3D(path, round(pace.arrival, 3), caught_sec is not None)
+    start = None if hand is None else tuple(round(float(v), 3) for v in camera.at_depth(hand, pace.start))
+    return Flight3D(path, round(pace.arrival, 3), caught_sec is not None, start)
