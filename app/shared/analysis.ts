@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** Python の dashboard が出す dashboard.json の形。dashboard.py の VERSION と一緒に上げる。 */
-export const DASHBOARD_VERSION = "dashboard/0.6";
+export const DASHBOARD_VERSION = "dashboard/0.7";
 
 const count = z.number().int().nonnegative();
 const pair = z.tuple([z.number(), z.number()]);
@@ -18,6 +18,8 @@ const flightSchema = z.object({
   arrival: z.number(),
   /** 捕球のコマから球ごとの速さを決めたか。false なら、どの球も同じ時刻に届くとみなした目安 */
   timed: z.boolean(),
+  /** リリースのときの投げる手 [左右, 奥行き, 高さ]。手が見えなければ null。path の始まりまでの間は見えていない */
+  release: z.tuple([z.number(), z.number(), z.number()]).nullable(),
 });
 
 const pitchSchema = z.object({
@@ -44,7 +46,7 @@ const pitchSchema = z.object({
   form: z.record(z.string(), z.number().nullable()),
   /** [リリースからの秒, 左右, 高さ] */
   curve: z.array(z.tuple([z.number(), z.number(), z.number()])).nullable(),
-  /** 徐々に減速するとみなした軌道。奥行きも出すので、横や上から見られる */
+  /** 徐々に減速するとみなした軌道。奥行きも出すので、3D で見られる */
   flight: flightSchema.nullable(),
   atBat: z.string().nullable(),
   atBatPitch: count.nullable(),

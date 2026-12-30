@@ -70,6 +70,14 @@ def test_見えた範囲の外へは延ばさない():
     assert flight.path[-1][0] == pytest.approx(0.4, abs=1e-3) and flight.path[-1][2] < -0.5
 
 
+def test_リリースのときの手の位置を軌道の始まりとして添える():
+    points = _seen(pace_of(MARKS, None), 30, 0.5)
+    hand = CAMERA.project(np.array([0.4, START, 1.5]))[0]
+    flight = fly(points, RELEASE, 30, CAMERA, MARKS, None, None, (float(hand[0]), float(hand[1])))
+    assert flight.release == pytest.approx((0.4, START, 1.5), abs=0.01)
+    assert fly(points, RELEASE, 30, CAMERA, MARKS, None, None).release is None
+
+
 def test_床に着いた後と少なすぎる点では軌道を出さない():
     points = _seen(pace_of(MARKS, None), 30, 0.5)
     assert fly(points, RELEASE, 30, CAMERA, MARKS, None, RELEASE + 8).path[-1][0] == pytest.approx(7 / 30, abs=1e-3)

@@ -137,31 +137,3 @@
   background: #22365f;
   color: var(--ink);
 }
-.flight {
-  border-top: 1px solid var(--line);
-  margin-top: 8px;
-  padding-top: 10px;
-}
-.flight svg + svg {
-  margin-top: 6px;
-}
-.ground {
-  stroke: #7d6a3a;
-  stroke-width: 2;
-}
-.path {
-  fill: none;
-  stroke: #fff;
-  stroke-width: 2.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.pathFaint {
-  stroke-width: 1.4;
-  opacity: 0.3;
-}
-.now {
-  fill: var(--c2);
-  stroke: #fff;
-  stroke-width: 1.4;
-}
