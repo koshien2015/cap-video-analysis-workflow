@@ -161,8 +161,8 @@ function size(s) {
   return own && base ? (px * (base * runOf(A).crop[2] / 2)) / (own * px) : px;
 }
 function solid(canvas, group, mixed) {
-  const [c, w, h, r] = fit(canvas), first = group.find((s) => usable(runOf(s)));
-  const unit = first ? (Math.min(w, h) / runOf(first).crop[2]) * 0.92 * zoom : 0, cx = w / 2, cy = h * 0.5;
+  const [c, w, h, r] = fit(canvas), first = [A, ...group].find((s) => s.data && s.data.extent);
+  const unit = first ? (Math.min(w, h) / first.data.extent) * 0.92 * zoom : 0, cx = w / 2, cy = h * 0.5;
   c.strokeStyle = css("--line"); c.lineWidth = r; c.beginPath(); c.moveTo(cx, 0); c.lineTo(cx, h); c.moveTo(0, cy); c.lineTo(w, cy); c.stroke();
   c.font = 13 * r + "px system-ui"; c.fillStyle = css("--sub"); let row = 0;
   for (const s of group) {

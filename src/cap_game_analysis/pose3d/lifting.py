@@ -63,7 +63,8 @@ def _states(seen: np.ndarray, max_gap: int) -> np.ndarray:
     return state
 
 
-def prepare(track: PoseTrack, fps: float) -> LiftInput:
+def prepare(track: PoseTrack, fps: float, screen: tuple[int, int] | None = None) -> LiftInput:
+    """screen に画面の幅と高さを渡すと、人物の範囲でなく画面の幅で正規化する。"""
     frames = np.array([s.frame_index for s in track.samples], dtype=int)
     if not len(frames) or (np.diff(frames) != 1).any():
         raise LiftError("骨格のコマが連続していません")
@@ -90,6 +91,8 @@ def prepare(track: PoseTrack, fps: float) -> LiftInput:
     low, high = np.nanmin(points, axis=(0, 1)), np.nanmax(points, axis=(0, 1))
     side = float((high - low).max())
     x, y = (float(v) for v in (low + high - side) / 2)
+    if screen is not None:
+        x, y, side = 0.0, (screen[1] - screen[0]) / 2, float(screen[0])
     xy = np.clip((filled - [x, y]) / side * 2 - 1, -1, 1)
     return LiftInput(
         frames, np.array([s.timestamp for s in track.samples]),

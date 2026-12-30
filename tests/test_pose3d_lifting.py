@@ -59,6 +59,13 @@ def test_入力は縦横比を保って正負1の範囲に収める():
     assert list(got.frames) == [1000, 1001]
 
 
+def test_画面の幅で正規化する公式の式と同じ値にもできる():
+    got = prepare(track([person(), person(dx=10)]), fps=30.0, screen=(320, 240))
+    x, y = STANDING["right_wrist"]
+    assert got.model_input[0, J("right_wrist"), :2] == pytest.approx([x / 320 * 2 - 1, y / 320 * 2 - 240 / 320])
+    assert got.to_pixels(got.model_input[0, J("right_wrist"), :2]) == pytest.approx([x, y], abs=1e-4)
+
+
 def test_短い欠損は前後から補い補ったことを残す():
     got = prepare(track([person(), without("right_wrist", 5), person(dx=10)]), fps=30.0)
     w = J("right_wrist")

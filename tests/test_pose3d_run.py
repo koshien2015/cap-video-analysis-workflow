@@ -136,6 +136,31 @@ def test_引き伸ばしは条件に含め保存するのは元のコマだけ(w
     assert [f["source_frame"] for f in slow.document["frames"]] == list(range(600, 607))
 
 
+class ScreenLifter(FakeLifter):
+    def describe(self):
+        return {**super().describe(), "settings": {"normalize": "screen", "root": "input_2d"}}
+
+    def infer(self, model_input):
+        out = super().infer(model_input)
+        out[..., :2] -= out[:, :1, :2]
+        out[..., 2] -= out[:, :1, 2]
+        return out
+
+
+def test_骨盤の位置を出さないモデルは2Dの骨盤を使いそう記録する(ws, monkeypatch):
+    monkeypatch.setattr("cap_game_analysis.pose3d.run.probe", lambda path: type("Info", (), {"width": 320, "height": 240}))
+    doc = infer_pitch(ws, "pitch-0001", ScreenLifter()).document
+    assert doc["preprocess"]["crop_px"] == {"x": 0.0, "y": -40.0, "side": 320.0}
+    root = doc["frames"][0]["root"]
+    assert [(root[0] + 1) / 2 * 320, (root[1] + 1) / 2 * 320 - 40] == pytest.approx([100, 120], abs=1e-3)
+    assert root[2] == 0 and "2D" in doc["coordinate_system"]["root"]
+
+
+def test_画面の大きさが要るモデルで動画が無ければ断る(ws):
+    with pytest.raises(LiftError, match="動画"):
+        infer_pitch(ws, "pitch-0001", ScreenLifter())
+
+
 def test_モデルの上限より長い球は窓に分ける(ws):
     lifter = FakeLifter()
     lifter.max_frames = 6

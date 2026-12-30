@@ -17,7 +17,7 @@ from ..pitches import game_config
 from ..posetrack import PoseTrack, from_pose_json, joint
 from ..render import EDGES
 from ..workspace import Workspace, read_json, write_json
-from .lifting import INTERPOLATED, MIN_SCORE, MISSING, PREPARE_VERSION
+from .lifting import INTERPOLATED, MIN_SCORE, MISSING, PREPARE_VERSION, LiftError, prepare
 from .run import SCHEMA_VERSION
 from .skeleton import H36M_NAMES
 from .targets import read_labels, read_targets
@@ -94,6 +94,14 @@ def _pose2d(track: PoseTrack) -> list[list | None]:
     return frames
 
 
+def _extent(track: PoseTrack, fps: float) -> float | None:
+    """人物を囲む正方形の一辺。正規化の仕方が違うモデルを、同じ大きさで描くのに使う。"""
+    try:
+        return prepare(track, fps).crop[2]
+    except LiftError:
+        return None
+
+
 def _script(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).replace("<", "\\u003c")
 
@@ -117,7 +125,7 @@ def write_view(ws: Workspace) -> Path:
             "id": pid, "video": f"../pitches/{pid}/clip.mp4", "fps": pose["meta"]["fps"],
             "first": track.samples[0].frame_index, "count": len(track.samples),
             "release": release.frame, "releaseBy": "自動" if fix is None else "人が修正", "hand": release.throwing_hand,
-            "pose2d": _pose2d(track), "runs": runs,
+            "extent": _extent(track, pose["meta"]["fps"]), "pose2d": _pose2d(track), "runs": runs,
         }
         (folder / f"{pid}.js").write_text(f"POSE3D[{json.dumps(pid)}]={_script(data)};\n", encoding="utf-8", newline="\n")
     order = sorted(names, key=lambda n: (n.rsplit(" x", 1)[0], int(n.rsplit(" x", 1)[1])))

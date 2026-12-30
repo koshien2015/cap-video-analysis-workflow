@@ -16,6 +16,7 @@ from typing import Any, Protocol
 import numpy as np
 
 from ..posetrack import from_pose_json
+from ..video import VideoError, probe
 from ..workspace import Workspace, read_json, write_json
 from .lifting import INTERPOLATED, MAX_GAP_SEC, MIN_SCORE, MISSING, PREPARE_VERSION, LiftError, LiftInput, prepare
 from .skeleton import H36M_NAMES, RECIPE
@@ -28,7 +29,10 @@ class Lifter(Protocol):
     max_frames: int
 
     def describe(self) -> dict[str, Any]:
-        """id、revision、weights と、結果を変える設定のすべて。"""
+        """id、revision、weights と、結果を変える設定のすべて。
+
+        settings の normalize が screen なら画面の幅で正規化した入力を渡す。root が input_2d なら骨盤の位置を2Dから補う。
+        """
         ...
 
     def infer(self, model_input: np.ndarray) -> np.ndarray:
@@ -51,6 +55,24 @@ def _run_id(backend: dict, stretch: int, source_sha256: str) -> str:
     inference = _inference(stretch)
     key = json.dumps([SCHEMA_VERSION, PREPARE_VERSION, backend, inference, source_sha256], sort_keys=True)
     return hashlib.sha256(key.encode()).hexdigest()[:12]
+
+
+_ROOTS = {
+    None: "pelvis。root はモデルの出力のままの骨盤の位置で、モデルは最初のコマの骨盤の奥行きが0に近くなるよう学習されている",
+    "input_2d": "pelvis。モデルは骨盤の位置を出さないので、root の x と y は2Dの骨格の値、z は0。奥への移動は分からない",
+}
+
+
+def _setting(backend: dict, name: str) -> str | None:
+    return backend.get("settings", {}).get(name)
+
+
+def _screen(ws: Workspace, pitch_id: str) -> tuple[int, int]:
+    try:
+        info = probe(ws.pitch_dir(pitch_id) / "clip.mp4")
+    except VideoError as exc:
+        raise LiftError(f"{pitch_id} の動画から画面の大きさを読めません: {exc}") from exc
+    return info.width, info.height
 
 
 def _point(values: np.ndarray) -> list[float]:
@@ -97,7 +119,7 @@ def _document(ws: Workspace, pitch_id: str, fps: float, lift: LiftInput, output:
         "fps_inference": fps * stretch,
         "coordinate_system": {
             "space": "root_relative",
-            "root": "pelvis。root はモデルの出力のままの骨盤の位置で、モデルは最初のコマの骨盤の奥行きが0に近くなるよう学習されている",
+            "root": _ROOTS[_setting(backend, "root")],
             "axes": "x は画像の右、y は画像の下、z はカメラから奥",
             "unit": "normalized",
             "scale": "x と y の1は crop_px.side の半分。z の縮尺はモデルの推定で、実際の長さではない",
@@ -121,10 +143,13 @@ def infer_pitch(ws: Workspace, pitch_id: str, lifter: Lifter, stretch: int = 1) 
 
     pose = json.loads(raw)
     fps = float(pose["meta"]["fps"])
-    lift = prepare(from_pose_json(pose), fps)
+    screen = _screen(ws, pitch_id) if _setting(backend, "normalize") == "screen" else None
+    lift = prepare(from_pose_json(pose), fps, screen)
     output = infer_long(lifter, lift.model_input, stretch)
     if output.shape != lift.model_input.shape or not np.isfinite(output).all():
         raise LiftError(f"{pitch_id} の推定結果の形が違うか、数でない値があります")
+    if _setting(backend, "root") == "input_2d":
+        output[..., :2] += lift.model_input[:, :1, :2]
     document = _document(ws, pitch_id, fps, lift, output, backend, stretch, source)
     write_json(path, document)
     return Result(path, False, document)

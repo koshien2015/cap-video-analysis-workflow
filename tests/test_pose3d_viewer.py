@@ -87,6 +87,7 @@ def test_1球の中身はコマの番号とリリースと欠損を持つ(ws):
     assert run["joints"][3][16] is None and len(run["joints"][0][16]) == 3
     assert run["state"][3][16] == "2" and run["state"][0] == "0" * 17
     assert run["fpsInference"] == 30.0
+    assert got["extent"] == 164
 
 
 def test_メモと動画の場所は載せない(ws):
