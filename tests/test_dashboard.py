@@ -147,6 +147,19 @@ def test_コースと軌道とフォームを1球ずつまとめる(tmp_path):
     assert skeleton["frames"][0][0] >= -1.0 and skeleton["frames"][-1][0] <= 0.6 and len(skeleton["frames"][0][1]) == 17
 
 
+@pytest.mark.parametrize("outcome, timed", [("called_strike", True), ("foul", False)])
+def test_捕球までの時間が分かる球だけ球ごとの速さで軌道を出す(tmp_path, outcome, timed):
+    ws = _marked(tmp_path, "g1", count=3)
+    _points(ws)
+    (ws.reports / "pitch-results.csv").write_text(f"pitch_id,outcome,pitch_type,memo\npitch-0002,{outcome},,", encoding="utf-8")
+    write_json(ws.reports / CATCH_FILE, {"version": "x", "frames": {"pitch-0002": RELEASE + 18}})
+    pitches = {p["id"]: p for p in _build(tmp_path)["pitches"]}
+    flight = pitches["pitch-0002"]["flight"]
+    assert flight["timed"] is timed
+    assert flight["arrival"] == (pytest.approx(0.523, abs=0.002) if timed else 0.5)
+    assert len(flight["path"][0]) == 4 and pitches["pitch-0003"]["flight"] is None
+
+
 def test_打席とカウントを投球に付ける(tmp_path):
     ws = _game(tmp_path, "g1", SELF, 5)
     outcomes = ["no_batter", "ball", "in_play_hit", "called_strike", "ball"]
@@ -211,6 +224,7 @@ def test_印も結果も無い試合も止まらず状況を出す(tmp_path):
     status = data["games"][0]["status"]
     assert (status["pitches"], status["results"], status["typed"], status["course"], status["marks"]) == (4, 0, 0, 0, False)
     assert data["pitches"][0]["outcome"] == "" and data["pitches"][0]["ball"] is None
+    assert data["pitches"][0]["flight"] is None
     assert {r["verdict"] for r in data["pitchers"][0]["relations"]} == {"few"}
 
 

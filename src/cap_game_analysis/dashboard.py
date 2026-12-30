@@ -13,6 +13,7 @@ import json
 import os
 import sqlite3
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -23,17 +24,17 @@ from .console import tolerate_unprintable
 from .course import AUTO_POINTS, METRICS
 from .course_rows import PRACTICE
 from .evaluate import TruthError
-from .inputs import FILE, load_inputs
+from .inputs import FILE, all_points, load_inputs
 from .labels import OUTCOMES
 from .pitches import game_config, iter_throws
 from .insights import MIN_PER_TYPE
-from .measures import measures
+from .measures import Body, Measures, measures
 from .relations import relate_ball, spread
 from .store import build_database
-from .trajectory import Spot, fit
+from .trajectory import Spot, fit, fly
 from .workspace import Workspace, read_json, write_json
 
-VERSION = "dashboard/0.5"
+VERSION = "dashboard/0.6"
 """形を変えたら上げ、app/shared/analysis.ts と app/shared/samples/dashboard.json も合わせて直す"""
 SWUNG = {label: swung for _, label, swung in OUTCOMES}
 LABELS = {key: label for key, label, _ in OUTCOMES}
@@ -77,10 +78,24 @@ def _pitch(row: sqlite3.Row, form: dict[str, float], spots: list[Spot]) -> dict:
         "bounced": bool(row["bounced"]), "extended": bool(row["extended"]),
         "zone": None if row["zone_top"] is None else [round(row["zone_bottom"], 3), round(row["zone_top"], 3)],
         "inZone": None if row["in_zone"] is None else bool(row["in_zone"]),
-        "form": {key: form.get(key) for key, _, _ in METRICS}, "curve": fit(spots),
+        "form": {key: form.get(key) for key, _, _ in METRICS}, "curve": fit(spots), "flight": None,
         "atBat": row["at_bat_key"], "atBatPitch": row["at_bat_pitch"], "count": None if row["balls"] is None else [row["balls"], row["strikes"]],
         "speed": row["speed_kmh"], "meanSpeed": row["mean_kmh"],
     }
+
+
+def _flights(ws: Workspace, measured: Measures, bodies: dict[str, Body], caught: dict[str, int]) -> dict[str, dict]:
+    """投球 → 徐々に減速するとみなした軌道。caught は、平均球速が出せた球の、捕球のコマ。"""
+    marks = game_config(ws).marks
+    if marks is None:
+        return {}
+    points, bounces, result = all_points(ws), load_inputs(ws).bounces, {}
+    for pid, body in bodies.items():
+        if pid in points:
+            sec = (caught[pid] - body.release) / body.fps if pid in caught else None
+            if found := fly(points[pid], body.release, body.fps, measured.camera, marks, sec, bounces.get(pid)):
+                result[pid] = asdict(found)
+    return result
 
 
 def _pitcher(row: sqlite3.Row, pitches: list[dict], errors: dict[str, dict[str, float | None]]) -> dict:
@@ -124,20 +139,25 @@ def build_data(database: Path, games: Path) -> dict:
     finally:
         db.close()
     played, skeletons = [], {}
+    # 平均球速が出ていない球の捕球のコマは、打球や床に着いた球のものかもしれないので使わない
+    caught = {r["pitch_key"]: r["catch_frame"] for r in rows if r["mean_kmh"] is not None}
     shown = {p["key"] for p in pitches}
     for g in found:
         ws, own = Workspace(games / g["game_id"]), [p for p in pitches if p["game"] == g["game_id"]]
-        releases = 0
+        bodies: dict[str, Body] = {}
         with measures(ws) as measured:
             for throw in iter_throws(ws):
                 key = f"{g['game_id']}/{throw.pitch_id}"
                 if key in shown and (body := measured.body(throw)).release is not None:
-                    releases += 1
+                    bodies[throw.pitch_id] = body
                     skeletons[key] = {"frames": body.skeleton, "cap": [[s.at_sec, round(s.px), round(s.py)] for s in spots.get(key, [])],
                                       "clipSec": round((body.release - throw.start_frame) / body.fps, 3)}
+            flights = _flights(ws, measured, bodies, {p["id"]: caught[p["key"]] for p in own if p["key"] in caught})
+        for p in own:
+            p["flight"] = flights.get(p["id"])
         played.append({"id": g["game_id"], "match": g["match_name"], "number": g["video_number"], "playedOn": g["played_on"] or "", "venue": g["venue"] or "", "status": {
             "pitches": len(own), "confirmed": load_inputs(ws).truth is not None, "marks": game_config(ws).marks is not None,
-            "released": releases, "results": sum(bool(p["outcome"]) for p in own), "typed": sum(bool(p["type"]) for p in own),
+            "released": len(bodies), "results": sum(bool(p["outcome"]) for p in own), "typed": sum(bool(p["type"]) for p in own),
             "course": sum(p["course"] is not None or p["bounced"] for p in own)}})
     return {"version": VERSION, "games": played, "metrics": [{"key": k, "label": label, "help": text} for k, label, text in METRICS],
             "pitchers": [_pitcher(r, own, errors) for r in people if (own := [p for p in pitches if p["pitcher"] == r["pitcher_id"]])],

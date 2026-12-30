@@ -56,6 +56,9 @@ export function useBallView(data: Dashboard | null, ball: Ball, mates: Ball[]) {
         const curve = b.found && upToPlate(b.found.curve, b.found.course);
         return curve ? [{ key: b.key, curve }] : [];
       }),
+    flights: own
+      .filter((b) => trails || b.key === ball.key)
+      .flatMap((b) => (b.found?.flight ? [{ key: b.key, flight: b.found.flight }] : [])),
     facts: found
       ? [
           { label: "コース", value: courseText(found), help: "" },

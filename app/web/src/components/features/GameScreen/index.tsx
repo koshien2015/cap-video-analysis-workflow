@@ -91,7 +91,14 @@ function Stage({ model, data, ball, sheet, pitch, clipView, lack }: StageProps) 
           <p className={ui.card}>{lack}</p>
         ) : (
           <>
-            <Course view={view} ball={ball} onPick={model.pick} />
+            <Course
+              key={`course-${model.fixing}`}
+              view={view}
+              ball={ball}
+              video={video}
+              clip={clip}
+              onPick={model.pick}
+            />
             <Pose key={String(model.fixing)} view={view} video={video} clip={clip} />
             <Facts view={view} />
           </>
