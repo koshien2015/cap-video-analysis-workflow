@@ -93,6 +93,22 @@ def test_失敗した球があれば残りを続けて終了コードで知ら�
     assert len(list(workspace.rglob("pose3d.json"))) == 1
 
 
+def test_引き伸ばしを変えて同じ球を比べ測れなかった数も残す(workspace, capsys):
+    game = workspace / "games" / "g1"
+    roles = {"pitcher_roi": [0.0, 0.0, 0.4, 1.0], "batter_roi": [0.6, 0.0, 0.4, 1.0]}
+    (game / "config.json").write_text(json.dumps({"roles": roles}), encoding="utf-8")
+    (game / "detection").mkdir()
+    events = [{"pitch_id": p, "is_pitch": True} for p in ("pitch-0001", "pitch-0002")]
+    (game / "detection" / "pitch-events.json").write_text(json.dumps({"fps": 30.0, "events": events}), encoding="utf-8")
+    assert pose3d.main(["compare", "--workspace", str(workspace), "--game", "g1", "--backend", "fake", "--device", "cpu",
+                        "--stretch", "1", "3"]) == 1
+    report = json.loads((game / "reports" / "pose3d-compare.json").read_text(encoding="utf-8"))
+    assert [r["stretch"] for r in report["runs"]] == [1, 3]
+    assert report["pitches"] == 2 and report["runs"][0]["failed"].keys() == {"pitch-0002"}
+    assert report["runs"][0]["no_release"] == ["pitch-0001"]
+    assert "3倍" in capsys.readouterr().out
+
+
 @pytest.mark.skipif(not all((DEFAULT / n).is_file() for n in motionbert.FILES), reason="重みが無い")
 def test_本物の重みは同じ入力に同じ答えを返し入力の長さを変えられる():
     lifter = motionbert.MotionBertLite(DEFAULT, "cpu")
