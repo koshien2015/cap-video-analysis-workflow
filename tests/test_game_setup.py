@@ -2,6 +2,7 @@ import io
 import json
 import os
 import shutil
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,16 +11,17 @@ import numpy as np
 import pytest
 
 from cap_game_analysis import cli
+from cap_game_analysis.camera import Camera
 from cap_game_analysis.config import ConfigError, load_config
 from cap_game_analysis.engine import main
 from cap_game_analysis.evaluate import TruthError
 from cap_game_analysis.game_setup import frame_jpeg, list_videos, register, relocate, save_settings, settings
-from cap_game_analysis.inputs import load_video
+from cap_game_analysis.inputs import load_video, save_video
 from cap_game_analysis.matches import Match, load_matches
 from cap_game_analysis.video import VideoError
 from cap_game_analysis.workspace import Workspace, read_json, write_json
-from conftest import stamped, write_video
-from test_course import MARKS
+from conftest import stamped, write_turned, write_video
+from test_course import CORNERS, MARKS
 from test_pipeline import FakeBackend, frames
 
 SAMPLES = Path(__file__).parent.parent / "app" / "shared" / "samples"
@@ -97,6 +99,35 @@ def test_同じ会場の試合から位置だけを写す(tmp_path):
     assert values["pitcherRoi"] == (0.0, 0.5, 0.5, 0.5) and len(values["rubber"]) == 2
     assert values["pitchers"] == []
     assert settings(tmp_path, "g2")["people"] == [{"person": "yamada", "name": "山田"}]
+
+
+def test_向きの違う映像からは位置を写さない(tmp_path):
+    register(tmp_path, "g1", _video(tmp_path / "動画"))
+    phone = write_turned(tmp_path / "動画" / "phone.mov", [stamped(i, 240, 320) for i in range(5)])
+    with pytest.raises(ConfigError, match="新しく決める"):
+        register(tmp_path, "g2", phone, copy_from="g1")
+    assert not (tmp_path / "games" / "g2").exists()
+    register(tmp_path, "g2", phone)
+    video = settings(tmp_path, "g2")["video"]
+    assert (video["width"], video["height"]) == (240, 320)
+    image = cv2.imdecode(np.frombuffer(frame_jpeg(tmp_path, "g2", 0), np.uint8), cv2.IMREAD_COLOR)
+    assert image.shape == (320, 240, 3)
+
+
+def test_縦横を逆に登録してある前の版の試合でも正しい大きさで位置を決める(tmp_path):
+    phone = write_turned(tmp_path / "phone.mov", [stamped(i, 240, 320) for i in range(5)])
+    register(tmp_path, "g1", phone)
+    ws = Workspace(tmp_path / "games" / "g1")
+    save_video(ws, replace(load_video(ws), width=320, height=240))
+    video = settings(tmp_path, "g1")["video"]
+    assert (video["width"], video["height"]) == (240, 320)
+    true = Camera(300, (0.5, -14.5, 1.6), (-0.05, 0.1, 0.0), (240, 320))
+    seen = (true.project(CORNERS) / (240, 320)).round(4).tolist()
+    _save(tmp_path, rubber=seen[:2], plate=seen[2:])  # 逆の大きさで計算すると、カメラが決まらない
+    with pytest.raises(ConfigError, match="新しく決める"):
+        register(tmp_path, "g2", _video(tmp_path / "動画"), copy_from="g1")
+    phone.unlink()
+    assert settings(tmp_path, "g1")["video"]["found"] is False
 
 
 def test_ある試合に映像を足すと日付と会場を入れ直さずに済む(tmp_path):

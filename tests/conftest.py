@@ -27,6 +27,14 @@ def write_video(path: Path, frames: Sequence[np.ndarray], fps: float = 30.0) -> 
     return path
 
 
+def write_turned(path: Path, frames: Sequence[np.ndarray], fps: float = 30.0) -> Path:
+    """frames の向きで見える、スマホの縦撮りと同じ形の動画。画素は横倒しで、起こす向きの印だけが付く。"""
+    lying = write_video(path.with_suffix(".lying.mkv"), [np.rot90(f, -1) for f in frames], fps)
+    subprocess.run([find_tool("ffmpeg"), "-v", "error", "-y", "-display_rotation", "90", "-i", str(lying), "-c", "copy", str(path)], check=True)
+    lying.unlink()
+    return path
+
+
 def stamped(index: int, width: int = 320, height: int = 240, base: int = 60) -> np.ndarray:
     """左上 8x8 に番号（下位8ビット）を書いた灰色の画像。"""
     frame = np.full((height, width, 3), base, np.uint8)

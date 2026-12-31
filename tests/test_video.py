@@ -1,7 +1,8 @@
+import numpy as np
 import pytest
 
-from cap_game_analysis.video import VideoError, fingerprint, iter_frames, probe
-from conftest import stamped
+from cap_game_analysis.video import VideoError, fingerprint, iter_frames, iter_picked, probe
+from conftest import stamped, write_turned
 
 
 def test_番号は先頭から順にデコードした順で時刻は先頭を0とする(video_factory):
@@ -36,3 +37,12 @@ def test_指紋は中身が変われば変わる(tmp_path):
     b.write_bytes(b"x" * 2_999_999 + b"y")
     assert fingerprint(a) != fingerprint(b)
     assert fingerprint(a) == fingerprint(a)
+
+
+def test_横倒しで記録した縦の動画は起こした向きで読む(tmp_path):
+    upright = [stamped(i, 240, 320) for i in range(6)]
+    info = probe(write_turned(tmp_path / "phone.mov", upright))
+    assert (info.width, info.height) == (240, 320)
+    assert all(np.array_equal(frame, upright[i]) for i, frame in iter_frames(info))
+    assert [(i, int(frame[0, 0, 0])) for i, frame in iter_picked(info, [1, 4])] == [(1, 1), (4, 4)]
+    assert [f.shape for _, f in iter_frames(info, long_edge=160, gray=True)] == [(160, 120)] * 6

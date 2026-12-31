@@ -36,6 +36,7 @@ _PAGE = """<!DOCTYPE html>
 body {{ font-family: system-ui, sans-serif; margin: 12px auto; max-width: 1200px; padding: 0 16px; color: #222; background: #f6f6f6; }}
 #frame {{ overflow: hidden; background: #000; }}
 video {{ display: block; width: 100%; }}
+video.tall {{ width: auto; height: 80vh; margin: 0 auto; }}
 .bar {{ display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }}
 button, select, input {{ font: inherit; padding: 6px 12px; }}
 button[aria-pressed=true] {{ background: #0a6; color: #fff; }}
@@ -45,7 +46,7 @@ button[aria-pressed=true] {{ background: #0a6; color: #fff; }}
 </style></head><body>
 <div class="bar"><strong>{title}</strong><span id="name"></span><span>入力した数 <span id="progress"></span></span>
 <button id="export">CSV を書き出す</button></div>
-<div id="frame"><video id="video" muted playsinline></video></div>
+<div id="frame"><video{tall} id="video" muted playsinline></video></div>
 <div class="bar"><button id="replay">もう一度再生（R）</button>
 <button id="back">1コマ戻す（←）</button><button id="step">1コマ進める（→）</button>
 <label>速さ <select id="speed"><option value="1">1倍</option><option value="0.5" selected>0.5倍</option><option value="0.25">0.25倍</option></select></label>
@@ -166,7 +167,7 @@ def write_page(ws: Workspace) -> Path:
     path = ws.reports / "pitches.html"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(_PAGE.format(
-        title=html.escape(ws.root.name), pitches=json.dumps(pitches), fps=fps, key=json.dumps(data["video_id"]),
+        title=html.escape(ws.root.name), tall=' class="tall"' if size and size[0] < size[1] else "", pitches=json.dumps(pitches), fps=fps, key=json.dumps(data["video_id"]),
         outcome_keys=json.dumps([key for key, _, _ in OUTCOMES]),
         outcomes="".join(f'<button data-key="{key}">{i} {label}</button>' for i, (key, label, _) in enumerate(OUTCOMES, 1)),
         types="".join(f'<option value="{i}">{label}</option>' for i, label in enumerate(PITCH_TYPES)),

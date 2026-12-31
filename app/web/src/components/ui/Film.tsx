@@ -3,6 +3,7 @@ import { useRef, useState, type RefObject, type VideoHTMLAttributes } from "reac
 import type { Joints, Motion } from "../../../../shared/motion";
 import { videoSrc } from "../../lib/api";
 import { frameAt } from "../../lib/clip";
+import { tall } from "../../lib/tall";
 import { setupHref } from "../../useRoute";
 import styles from "./Film.module.css";
 import { BONES } from "./PoseStage";
@@ -47,7 +48,7 @@ export function Film({ game, pitch, video, zoom = null, onLoadedMetadata, ...res
       <div className={styles.frame}>
         <div
           className={styles.film}
-          style={zoom ? { transformOrigin: `${zoom[0]}% ${zoom[1]}%`, transform: "scale(3)" } : undefined}
+          {...tall(size, zoom ? { transformOrigin: `${zoom[0]}% ${zoom[1]}%`, transform: "scale(3)" } : undefined)}
         >
           <video
             ref={film}
@@ -104,7 +105,7 @@ function Overlay({ video, motion, size: [width, height], pose, cap }: OverlayPro
   if (sec === null) return null;
   const { start, fps, pitcher, batter } = motion;
   const frame = frameAt(sec, fps, { startFrame: start, endFrame: start + pitcher.length });
-  const unit = width / 960;
+  const unit = Math.max(width, height) / 960;
   const seen = cap ? motion.cap.filter((p) => p.frame <= frame) : [];
   const now = seen.at(-1);
   return (

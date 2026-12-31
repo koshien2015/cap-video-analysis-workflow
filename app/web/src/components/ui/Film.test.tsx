@@ -24,10 +24,10 @@ afterEach(() => {
 });
 
 const check = (name: RegExp) => screen.getByRole<HTMLInputElement>("checkbox", { name });
-async function open() {
+async function open([width, height] = [960, 540]) {
   const { container } = render(<Film game="g1" pitch="pitch-0001" />);
   const film = screen.getByLabelText<HTMLVideoElement>("pitch-0001 の映像");
-  Object.defineProperties(film, { videoWidth: { value: 960 }, videoHeight: { value: 540 } });
+  Object.defineProperties(film, { videoWidth: { value: width }, videoHeight: { value: height } });
   fireEvent.loadedMetadata(film);
   await screen.findByRole("checkbox", { name: /骨格/ });
   await act(async () => undefined);
@@ -50,6 +50,20 @@ test("映っているコマの骨格と、そこまでの軌道を重ねる", as
   expect(count("circle")).toBe(17 + 2); // 打者は写っていない
   show(9);
   expect(svg()?.getAttribute("data-frame")).toBe("102"); // 終わりを越えない
+});
+
+test("縦の映像は、映像の形のまま画面の高さに収め、重ねる線の太さは横と同じにする", async () => {
+  const wide = await open();
+  wide.show(0);
+  const width = wide.svg()?.querySelector("g")?.getAttribute("stroke-width");
+  expect(wide.film.parentElement?.style.getPropertyValue("--ratio")).toBe("");
+  cleanup();
+  const tall = await open([540, 960]);
+  tall.show(0);
+  expect(tall.film.parentElement?.style.getPropertyValue("--ratio")).toBe("0.5625");
+  expect(tall.film.parentElement?.hasAttribute("data-tall")).toBe(true);
+  expect(tall.svg()?.getAttribute("viewBox")).toBe("0 0 540 960");
+  expect(tall.svg()?.querySelector("g")?.getAttribute("stroke-width")).toBe(width);
 });
 
 test("コマの時刻をもらえるブラウザでは、それを使う", async () => {

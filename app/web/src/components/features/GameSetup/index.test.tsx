@@ -172,3 +172,13 @@ test("失敗したら理由と記録を出す。範囲が無ければ始めさ�
   expect((screen.getByRole("button", { name: "解析する" }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByText("投手と打者の範囲を決めると解析できます")).toBeTruthy();
 });
+
+test("縦の映像は、画面の高さに収めて位置を決める", async () => {
+  if (!base.video) throw new Error("見本に動画がありません");
+  stored = { ...base, video: { ...base.video, width: 1080, height: 1920 } };
+  render(<GameSetup gameId="g1" />);
+  const stage = await screen.findByTestId("stage");
+  expect(stage.getAttribute("viewBox")).toBe("0 0 1080 1920");
+  expect(stage.parentElement?.style.getPropertyValue("--ratio")).toBe("0.5625");
+  expect(stage.parentElement?.hasAttribute("data-tall")).toBe(true);
+});

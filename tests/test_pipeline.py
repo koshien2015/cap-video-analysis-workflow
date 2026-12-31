@@ -8,8 +8,10 @@ import numpy as np
 import pytest
 
 from cap_game_analysis import cli
+from cap_game_analysis.config import GameConfig
+from cap_game_analysis.preview import write_preview
 from cap_game_analysis.video import probe
-from conftest import stamped
+from conftest import stamped, write_turned
 from helpers import person, read_image
 
 MOVING = range(50, 80)
@@ -216,6 +218,22 @@ def test_判定のしきい値だけ変えたら推論せずに判定をやり�
     assert event["is_pitch"] is False
     stages = {s["stage"]: s["skipped"] for s in read(game["out"] / "reports" / "summary.json")["stages"]}
     assert stages == {"detect": True, "pose": True, "verify": False, "render": False}
+
+
+def test_縦の映像の範囲の画像は縦に長くなりすぎない(tmp_path, video_factory):
+    path = write_preview(probe(video_factory([stamped(i, 240, 320) for i in range(10)])), GameConfig(), tmp_path / "a.jpg")
+    assert read_image(path).shape == (1920, 1440, 3)
+
+
+def test_横倒しで記録した動画も起こした向きで解析する(game, tmp_path):
+    turned, out = write_turned(tmp_path / "phone.mov", frames()), tmp_path / "turned"
+    assert cli.main(["--video", str(turned), "--game-id", "g2", "--config", game["args"][game["args"].index("--config") + 1], "--out", str(out)]) == 0
+    assert cli.main(game["args"]) == 0
+    events = [[{k: e[k] for k in ("start_frame", "end_frame", "is_pitch")} for e in read(o / "detection" / "pitch-events.json")["events"]]
+              for o in (out, game["out"])]
+    assert events[0] == events[1]
+    clip = probe(out / "pitches" / "pitch-0001" / "clip.mp4")
+    assert (clip.height, clip.width) == frames()[0].shape[:2]
 
 
 def test_previewは範囲を重ねた画像だけを作り解析しない(game):
