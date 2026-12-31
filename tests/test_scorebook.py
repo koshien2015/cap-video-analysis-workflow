@@ -59,6 +59,21 @@ def test_打順の順に並べアウトの数で回を分ける(online):
     assert "記録者" not in str(book)
 
 
+def test_先発の名簿にいない交代選手は登録選手の一覧から名前を引く(online):
+    online[f"batting_detail/{ID}/0"][0][1]["player_id"] = 7
+    online["player/list"] = [{"id": n, "name": f"登録{n}", "batting_side": 1, "team_name": "所属"} for n in (1, 7, 8)]
+    book = scorebook.fetch(ID)
+    assert [(a.batter, a.side) for a in scorebook.at_bats(book, "bottom", 1)] == [
+        ("選手1", "右打者"), ("選手2", "左打者"), ("選手3", "右打者"), ("登録7", "右打者")]
+    assert set(book["players"]) == {"1", "2", "3", "7"}
+
+
+def test_登録選手の一覧にもいない打者は不明とする(online):
+    online[f"batting_detail/{ID}/0"][0][1]["player_id"] = 7
+    online["player/list"] = []
+    assert scorebook.at_bats(scorebook.fetch(ID), "bottom", 2)[0].batter == "不明"
+
+
 def test_1球ごとの記録は投げた順に並べ見逃しはコースで分けボークは除く(online):
     online[f"pitching_detail/{ID}/detail"] = [_pitch(2, 1, 3, 1, kind=5), _pitch(2, 1, 1, 9), _pitch(2, 1, 2, 9, zone=0), _pitch(2, 1, 4, 17)]
     hit = scorebook.at_bats(scorebook.fetch(ID), "bottom", 1)[1]

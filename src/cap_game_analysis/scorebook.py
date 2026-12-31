@@ -57,15 +57,24 @@ def _get(url: str):
         raise TruthError(f"スコアブックから読めませんでした: {url}（{exc}）") from exc
 
 
+def _players(game_id: str, batters: set, api: str) -> dict:
+    """game_member は先発だけの名簿。途中から出た打者がいるときは、登録選手の一覧から、その選手だけを足す。"""
+    found = {p["player_id"]: p for p in _get(f"{api}/game_member/{game_id}")}
+    late = batters - set(found)
+    if late:
+        found.update({p["id"]: p for p in _get(f"{api}/player/list") if p["id"] in late})
+    return {str(n): {"name": p["name"], "side": SIDES.get(p.get("batting_side"))} for n, p in found.items()}
+
+
 def fetch(game_id: str, api: str = API) -> dict:
     """公開画面と同じ、ログインの要らない口から読む。使う項目だけを残す。"""
     game = _get(f"{api}/game/{game_id}")
+    batting = {half: [[a and {"player": a["player_id"], "result": a["result"]} for a in row or []]
+                      for row in _get(f"{api}/batting_detail/{game_id}/{flag}")] for half, flag in HALVES.items()}
     book = {
         "date": game.get("game_date"), "teams": {"top": game.get("first_team_name"), "bottom": game.get("last_team_name")},
-        "players": {str(p["player_id"]): {"name": p["name"], "side": SIDES.get(p.get("batting_side"))}
-                    for p in _get(f"{api}/game_member/{game_id}")},
-        "batting": {half: [[a and {"player": a["player_id"], "result": a["result"]} for a in row or []]
-                           for row in _get(f"{api}/batting_detail/{game_id}/{flag}")] for half, flag in HALVES.items()},
+        "players": _players(game_id, {a["player"] for rows in batting.values() for row in rows for a in row if a}, api),
+        "batting": batting,
         "pitches": [{k: p[k] for k in ("is_first", "row_number", "col_number", "count", "row", "col", "type", "batting")}
                     for p in _get(f"{api}/pitching_detail/{game_id}/detail")],
     }
