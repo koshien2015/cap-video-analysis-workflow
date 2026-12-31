@@ -77,6 +77,13 @@ def test_ページはリリースの少し前から再生し打者を中心に�
     assert '<option value="8">ライズ</option>' in page
 
 
+@pytest.mark.parametrize("size, tall", [((200, 400), True), ((400, 200), False)])
+def test_縦の映像は画面の高さに収める(ws, size, tall):
+    write_json(ws.reports / "summary.json", {"video": {"width": size[0], "height": size[1]}})
+    assert main(["--out", str(ws.root)]) == 0
+    assert ('<video class="tall"' in (ws.reports / "pitches.html").read_text(encoding="utf-8")) is tall
+
+
 def test_スイングと打者の有無の正解数を出す(ws):
     (ws.reports / "pitch-results.csv").write_text(
         "pitch_id,outcome,pitch_type,memo\npitch-0001,foul,0,\npitch-0002,ball,,\npitch-0003,no_batter,,\n", encoding="utf-8")

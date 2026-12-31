@@ -60,3 +60,8 @@ button {
 a {
   color: var(--accent);
 }
+/* 縦の映像は、幅いっぱいに広げると画面に収まらない */
+[data-tall] {
+  width: min(100%, 78vh * var(--ratio));
+  margin-inline: auto;
+}

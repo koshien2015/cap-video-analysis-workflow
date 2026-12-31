@@ -65,3 +65,12 @@ def test_範囲の外と小さい人は姿勢推定の対象にしない():
     assert not assigner.eligible((600, 300, 700, 390))
     assert not assigner.eligible((300, 360, 320, 380))
     assert not RoleAssigner(RoleConfig(), 1000, 400).eligible((100, 100, 200, 390))
+
+
+def test_人の大きさの下限は縦の映像でも横と同じ画素数になる():
+    config = RoleConfig(pitcher_roi=(0.0, 0.0, 1.0, 1.0), min_box_height=0.1)
+    for size in ((1920, 1080), (1080, 1920)):
+        assigner = RoleAssigner(config, *size)
+        assert assigner.eligible((100, 100, 150, 210))
+        assert not assigner.eligible((100, 100, 150, 205))
+        assert "pitcher" in assigner.assign([tracked(1, box=(100, 100, 150, 210))])

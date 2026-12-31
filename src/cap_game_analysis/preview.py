@@ -62,7 +62,8 @@ def write_preview(info: VideoInfo, config: GameConfig, path: Path) -> Path:
         draw_rect(image, config.roles.batter_roi, "batter_roi")
         cv2.putText(image, f"t={duration * ratio:.0f}s", (10, info.height - 12), cv2.FONT_HERSHEY_SIMPLEX, 1.0,
                     (0, 0, 255), 2)
-        tiles.append(cv2.resize(image, (960, round(info.height * 960 / info.width))))
+        scale = 960 / max(info.width, info.height)
+        tiles.append(cv2.resize(image, (round(info.width * scale), round(info.height * scale))))
     grid = np.vstack([np.hstack(tiles[:2]), np.hstack(tiles[2:])])
     path.parent.mkdir(parents=True, exist_ok=True)
     write_jpeg(path, grid, 85)

@@ -16,7 +16,7 @@ from .config import ConfigError, MarksConfig
 RUBBER_M, PLATE_M = 0.61, 0.432
 """投手板と、ホームベースの前の辺の長さ"""
 MAX_ERROR = 0.01
-"""当てはめのずれの上限（画面の幅に対する比）。これを超えたら、位置の書き間違いとみなす"""
+"""当てはめのずれの上限（画面の長い辺に対する比）。これを超えたら、位置の書き間違いとみなす"""
 STEPS = 200
 
 
@@ -67,7 +67,7 @@ def _fit(start: np.ndarray, world: np.ndarray, image: np.ndarray, size: tuple[in
     units = np.array([1000, 1, 1, 1, 0.1, 0.1, 0.1])
 
     def residual(p: np.ndarray) -> np.ndarray:
-        return np.append((Camera(p[0], tuple(p[1:4]), tuple(p[4:]), size).project(world) - image).ravel(), p[6] * size[0] / 6)
+        return np.append((Camera(p[0], tuple(p[1:4]), tuple(p[4:]), size).project(world) - image).ravel(), p[6] * max(size) / 6)
 
     p, damping = start, 1e-3
     r = residual(p)
@@ -87,12 +87,12 @@ def _fit(start: np.ndarray, world: np.ndarray, image: np.ndarray, size: tuple[in
 
 def solve_camera(marks: MarksConfig, size: tuple[int, int]) -> Camera:
     image = np.array([*marks.rubber, *marks.plate]) * size
-    d = marks.distance_m
+    d, long_edge = marks.distance_m, max(size)  # 縦に構えても、同じレンズなら焦点距離の画素数は変わらない
     world = np.array([(-RUBBER_M / 2, -d, 0), (RUBBER_M / 2, -d, 0), (-PLATE_M / 2, 0, 0), (PLATE_M / 2, 0, 0)])
-    starts = [np.array([size[0] * f, x, -d - back, 1.6, 0.0, 0.05, 0.0]) for f in (0.8, 1.3, 2.1) for back in (3, 6) for x in (-1.5, 0, 1.5)]
+    starts = [np.array([long_edge * f, x, -d - back, 1.6, 0.0, 0.05, 0.0]) for f in (0.8, 1.3, 2.1) for back in (3, 6) for x in (-1.5, 0, 1.5)]
     _, p = min((_fit(s, world, image, size) for s in starts), key=lambda r: r[0])
     camera = Camera(float(p[0]), tuple(map(float, p[1:4])), tuple(map(float, p[4:])), size)
     error = float(np.abs(camera.project(world) - image).max())
-    if error > MAX_ERROR * size[0] or camera.position[2] <= 0 or camera.position[1] >= -d:
+    if error > MAX_ERROR * long_edge or camera.position[2] <= 0 or camera.position[1] >= -d:
         raise ConfigError(f"marks の投手板とホームベースの位置から、カメラの位置が決まりません（ずれ {error:.0f}px）")
     return Camera(camera.focal, camera.position, camera.angles, size, error)

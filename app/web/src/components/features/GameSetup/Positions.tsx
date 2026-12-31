@@ -1,4 +1,5 @@
 import type { GameVideo, Point, Values } from "../../../../../shared/setup";
+import { tall } from "../../../lib/tall";
 import ui from "../../ui/ui.module.css";
 import styles from "./index.module.css";
 import { isSet, numbersOf, SHAPES, type Shape } from "./shapes";
@@ -34,7 +35,7 @@ function Drawn({ shape, values, size, on }: { shape: Shape; values: Values; size
     <>
       {a && b && <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} {...stroke} />}
       {ends.map(([x, y], i) => (
-        <circle key={i} cx={x} cy={y} r={width / 240} fill="none" {...stroke} />
+        <circle key={i} cx={x} cy={y} r={Math.max(width, height) / 240} fill="none" {...stroke} />
       ))}
     </>
   );
@@ -81,7 +82,7 @@ export function Positions({ gameId, video, values, onChange }: Props) {
         {shape.kind === "rect" ? "左上から右下へドラッグする。" : "押したまま動かすと、細かく合わせられる。"}
       </p>
       <div className={styles.stage}>
-        <div className={styles.screen}>
+        <div className={styles.screen} {...tall(size)}>
           <img
             src={model.src}
             alt={`${clock(sec)} の画面`}

@@ -20,7 +20,7 @@ from .evaluate import TruthError
 from .inputs import Video, load_inputs, load_video, save_video
 from .matches import Match, check_match, load_matches, write_match
 from .pipeline import stale_stages
-from .video import VideoError, find_tool, fingerprint, probe
+from .video import VideoError, find_tool, fingerprint, probe, shown_size
 from .workspace import Workspace, read_json, write_json
 
 SUFFIXES = {".mp4", ".mov", ".mkv", ".avi", ".m4v"}
@@ -69,6 +69,18 @@ def _open_video(path: Path) -> Video:
     return Video(str(path.resolve()), fingerprint(path), info.width, info.height, round(info.timestamps[-1], 3))
 
 
+def _shown_video(ws: Workspace) -> Video | None:
+    """登録した動画。前の版は縦撮りの動画の縦横を逆に登録していたので、大きさは動画から読み直す。"""
+    video = load_video(ws)
+    if video is None or not Path(video.path).is_file():
+        return video
+    try:
+        width, height = shown_size(Path(video.path))
+    except VideoError:
+        return video
+    return replace(video, width=width, height=height)
+
+
 def _free_folder(workspace: Path, match: Match) -> str:
     """1本目は試合の名前のまま、2本目からは番号を付ける。"""
     used = {ws.root.name.lower() for ws in _games(workspace)}
@@ -79,7 +91,7 @@ def _free_folder(workspace: Path, match: Match) -> str:
 def register(workspace: Path, name: str, path: Path, played_on: str = "", venue: str = "", copy_from: str = "", add: bool = False) -> str:
     """新しい試合か、add ならある試合に映像を足し、映像のフォルダの名前を返す。
 
-    copy_from を渡すと、同じ会場で撮った映像の範囲と位置を写す。
+    copy_from を渡すと、同じ会場で撮った映像の範囲と位置を写す。範囲と位置は画面に対する比率なので、縦と横の映像の間では写せない。
     """
     matches = load_matches(workspace)
     known = next((m for m in matches if m.name.lower() == name.lower()), None)
@@ -93,12 +105,15 @@ def register(workspace: Path, name: str, path: Path, played_on: str = "", venue:
     game = _free_folder(workspace, known)
     raw: dict[str, Any] = {"camera_view": "behind_pitcher", **_runtime()}
     if copy_from:
-        source = read_json(game_of(workspace, copy_from).root / "config.json") or {}
+        origin = game_of(workspace, copy_from)
+        source = read_json(origin.root / "config.json") or {}
         raw |= {k: source[k] for k in ("camera_view", "activity_roi", "activity", "roles", "verify", "marks") if k in source}
     parse_config(raw)
     video = _open_video(path)
     if owner := _owners(workspace).get(video.video_id):
         raise ConfigError(f"この動画は {owner} として登録済みです")
+    if copy_from and (copied := _shown_video(origin)) and (copied.width < copied.height) != (video.width < video.height):
+        raise ConfigError(f"{copy_from} とは映像の向き（縦と横）が違うので、位置を写せません。「位置の設定」で「新しく決める」を選んでください")
     ws = Workspace(workspace / "games" / game)
     # 先に書く。ここで失敗しても、中身の無い試合が一覧に残らない
     save_video(ws, video)
@@ -147,7 +162,7 @@ def has_inputs(ws: Workspace) -> bool:
 
 def settings(workspace: Path, game: str) -> dict:
     ws = game_of(workspace, game)
-    config, video = parse_config(_raw(ws)), load_video(ws)
+    config, video = parse_config(_raw(ws)), _shown_video(ws)
     people = {}
     for other in _games(workspace):
         try:
@@ -218,7 +233,7 @@ def save_settings(workspace: Path, game: str, values: dict[str, Any], revision: 
         raise ConfigError("この試合の設定は、ほかの画面か手で先に変わっています。読み直してください")
     raw = _raw(ws)
     new = _merged(raw, values)
-    old_config, config, video = parse_config(raw), parse_config(new), load_video(ws)
+    old_config, config, video = parse_config(raw), parse_config(new), _shown_video(ws)
     _check_pitchers(ws, config)
     if config.marks and video:
         solve_camera(config.marks, (video.width, video.height))  # 押し間違いなら、ここで止まる

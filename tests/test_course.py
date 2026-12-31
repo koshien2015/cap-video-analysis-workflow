@@ -46,6 +46,18 @@ def test_投手板とベースの見え方からカメラの位置を求め画�
     assert camera.at_height(CAMERA.project(np.array(foot))[0], 0.08) == pytest.approx(foot, abs=0.05)
 
 
+@pytest.mark.parametrize("focal, x, yaw", [(1400, 0.5, -0.05), (2500, 1.0, -0.12), (2000, 0.3, -0.03)])
+def test_縦の映像でも横と同じ精度でカメラの位置を求める(focal, x, yaw):
+    found = []
+    for size in (SIZE, SIZE[::-1]):
+        true = Camera(focal, (x, -14.5, 1.6), (yaw, 0.1, 0.02), size)
+        seen = true.project(CORNERS) / size
+        assert ((0 < seen) & (seen < 1)).all()
+        camera = solve_camera(MarksConfig((tuple(seen[0]), tuple(seen[1])), (tuple(seen[2]), tuple(seen[3]))), size)
+        found.append([*camera.position, *camera.angles, camera.focal / 1000])
+    assert found[1] == pytest.approx(found[0], abs=1e-3)
+
+
 def test_位置の書き間違いでカメラが決まらなければ知らせる():
     with pytest.raises(ConfigError):
         solve_camera(MarksConfig(((0.1, 0.2), (0.9, 0.9)), ((0.2, 0.9), (0.3, 0.1))), SIZE)

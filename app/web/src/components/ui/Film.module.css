@@ -11,6 +11,9 @@
   width: 100%;
   aspect-ratio: 16 / 9;
 }
+.film[data-tall] video {
+  aspect-ratio: var(--ratio);
+}
 /* 動画の操作の邪魔をしない */
 .film svg {
   position: absolute;

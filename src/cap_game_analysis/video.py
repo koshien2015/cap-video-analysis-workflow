@@ -46,6 +46,7 @@ class VideoInfo:
     path: str
     width: int
     height: int
+    """見るときの向きでの大きさ。スマホの縦撮りは画素が横倒しで記録されるので、記録の大きさとは縦横が逆になる"""
     fps: float
     timestamps: tuple[float, ...]
     """各フレームの時刻（秒）。先頭フレームを 0 とする。"""
@@ -65,24 +66,44 @@ def _rational(text: str) -> float:
     return float(num) / float(den or 1) if float(den or 1) else 0.0
 
 
-def probe(path: Path) -> VideoInfo:
+def _is_turned(stream: dict) -> bool:
+    """90度か270度回して見る動画か。ffmpeg はこの印のとおりに起こした画像を渡してくる。"""
+    marks = [d["rotation"] for d in stream.get("side_data_list", []) if "rotation" in d]
+    angle = marks[0] if marks else stream.get("tags", {}).get("rotate", 0)  # 古い ffprobe はタグに書く
+    return round(float(angle)) % 180 == 90
+
+
+def _stream(path: Path) -> dict:
     if not Path(path).is_file():
         raise VideoError(f"動画が見つかりません: {path}")
-    ffprobe = find_tool("ffprobe")
-    stream = subprocess.run(
-        [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
-         "stream=width,height,avg_frame_rate,r_frame_rate", "-of", "json", str(path)],
+    found = subprocess.run(
+        [find_tool("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries",
+         "stream=width,height,avg_frame_rate,r_frame_rate:stream_side_data=rotation:stream_tags=rotate", "-of", "json", str(path)],
         capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     )
-    if stream.returncode != 0:
-        raise VideoError(f"ffprobe が動画を読めません: {stream.stderr.strip()[:300]}")
-    streams = json.loads(stream.stdout).get("streams", [])
+    if found.returncode != 0:
+        raise VideoError(f"ffprobe が動画を読めません: {found.stderr.strip()[:300]}")
+    streams = json.loads(found.stdout).get("streams", [])
     if not streams:
         raise VideoError(f"映像のストリームがありません: {path}")
-    s = streams[0]
+    return streams[0]
+
+
+def _shown_size(stream: dict) -> tuple[int, int]:
+    width, height = int(stream["width"]), int(stream["height"])
+    return (height, width) if _is_turned(stream) else (width, height)
+
+
+def shown_size(path: Path) -> tuple[int, int]:
+    """見るときの向きでの幅と高さ。時刻を読まないので、probe より速い。"""
+    return _shown_size(_stream(path))
+
+
+def probe(path: Path) -> VideoInfo:
+    s = _stream(path)
     fps = _rational(s.get("avg_frame_rate", "0/1")) or _rational(s.get("r_frame_rate", "0/1"))
     packets = subprocess.run(
-        [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
+        [find_tool("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
          "-of", "csv=p=0", str(path)],
         capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     )
@@ -92,7 +113,7 @@ def probe(path: Path) -> VideoInfo:
     if fps <= 0:
         fps = (len(pts) - 1) / (pts[-1] - pts[0]) if pts[-1] > pts[0] else 30.0
     timestamps = tuple(round(t - pts[0], 6) for t in pts)
-    return VideoInfo(str(path), int(s["width"]), int(s["height"]), fps, timestamps)
+    return VideoInfo(str(path), *_shown_size(s), fps, timestamps)
 
 
 def scaled_size(info: VideoInfo, long_edge: int | None) -> tuple[int, int]:
