@@ -11,6 +11,10 @@
   width: 100%;
   aspect-ratio: 16 / 9;
 }
+/* 下のつまみと操作まで、1画面に入れる */
+.film[data-tall] {
+  width: min(100%, 62vh * var(--ratio));
+}
 .film[data-tall] video {
   aspect-ratio: var(--ratio);
 }
